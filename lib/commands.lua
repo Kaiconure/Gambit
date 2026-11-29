@@ -253,6 +253,47 @@ handlers['waypoint'] = function(args)
     if not ok then writeError(tostring(message)) end
 end
 
+handlers['aggrolist'] = function()
+    if not settings or not settings.enhancedAggroDetection then
+        writeMessage('Enhanced aggro detection is off. Enable it with gbt config -enhanced-aggro on.')
+        return
+    end
+    local ffxi=windower.ffxi
+    local player, party=ffxi.get_player(),ffxi.get_party()
+    if not player or not party then
+        writeMessage('Aggro list unavailable while the party roster is loading.')
+        return
+    end
+    partyInfo:refresh(player,party,true)
+    local entries=require('./lib/party-aggro').list(ffxi,partyInfo,os.time())
+    if #entries==0 then
+        writeMessage('No mobs currently qualify as party aggro.')
+        return
+    end
+    writeMessage('Party aggro (' .. text_number(tostring(#entries)) .. ')')
+    for _, entry in ipairs(entries) do
+        local id=entry.related_id
+        local member=partyInfo:isMember(id)
+        local related=ffxi.get_mob_by_id(id)
+        local name=(related and related.name) or (type(member)=='table' and member.name)
+            or (id==player.id and player.name)
+        local relatedText=text_number(tostring(id))
+        if name then
+            if member or id==player.id or isMobPlayer(related) or related.spawn_type==SPAWN_TYPE_TRUST then
+                relatedText=text_player(name)
+            elseif related.spawn_type==SPAWN_TYPE_MOB then
+                relatedText=text_mob(name)
+            else
+                relatedText=text_npc(name)
+            end
+        end
+        local distance=entry.distance and (' at %s yalms'):format(text_number(('%.1f'):format(entry.distance))) or ''
+        local expiry=entry.remaining and (' (%s left)'):format(text_number(tostring(entry.remaining..'s'))) or ''
+        writeMessage(('- %s [%s]%s | %s: %s%s'):format(
+            text_mob(entry.name or 'Unknown mob'),text_number(tostring(entry.id)),distance,entry.source,relatedText,expiry))
+    end
+end
+
 handlers['moblist'] = function(args)
     local usage='Usage: gbt moblist [-f <name-prefix>] [-d <range>] [-t <npc|mob|player|all|spawn-type>]'
     local ok,message=pcall(function()
@@ -494,9 +535,11 @@ handlers['events'] = function(args)
 end
 
 handlers['eval'] = function(args)
-    local code = table.concat(args or {}, ' ')
+    args = args or {}
+    local silent = (args[1] or ''):lower() == '-silent'
+    local code = table.concat(args, ' ', silent and 2 or 1)
     if not code:match('%S') then
-        writeMessage('Usage: gbt eval <Lua expression or script>')
+        writeMessage('Usage: gbt eval [-silent] <Lua expression or script>')
         return
     end
     local created, context = pcall(ActionContext.createTemporary, 'gbt eval')
@@ -512,7 +555,7 @@ handlers['eval'] = function(args)
     local ok, value = actionErrors.evaluate(action, context, function()
         return context.execute(code)
     end, 'eval', code)
-    if ok then
+    if ok and not silent then
         valueOutput.write('result', value, 'Eval')
     end
 end

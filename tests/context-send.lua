@@ -92,7 +92,36 @@ sender.ffxi.get_mob_by_target=function() return {x=1,y=2,z=3} end
 globals={ipc_positions={
     ['300']={id=300,name='Neighbor',zone=1,x=61,y=82,z=7,t=os.clock()},
     ['200']={id=200,name='Healer',zone=2,x=4,y=6,z=8,t=os.clock()},
+},ipc_job_info={
+    Healer={main_job='WHM',main_job_level=75,sub_job='RDM',sub_job_level=49},
+    Neighbor={main_job='WHM',main_job_level=75,sub_job='RDM',sub_job_level=49},
+    Leaderchar={main_job='PLD',main_job_level=75,sub_job='WAR',sub_job_level=37},
 }}
+local weaponSkillInfo=require('./lib/weapon-skill-info')
+assert(weaponSkillInfo.apply('Healer','44,45'))
+assert(not ipc.send(sender,'all','inspect jobs','Healer',nil,function(recipient)
+    assert(recipient.main_job=='WHM' and recipient.main_job_level==99)
+    assert(recipient.sub_job=='RDM' and recipient.sub_job_level==49)
+    assert(recipient.weapon_skill_ids[1]==44 and recipient.weapon_skill_ids[2]==45)
+    recipient.weapon_skill_ids[1]=99
+    return false
+end))
+assert(weaponSkillInfo.records.Healer.ids[1]==44)
+assert(not ipc.send(sender,'all','inspect jobs','Neighbor',nil,function(recipient)
+    assert(recipient.main_job=='BLM' and recipient.main_job_level==99)
+    assert(recipient.sub_job==nil and recipient.sub_job_level==nil and recipient.weapon_skill_ids==nil)
+    return false
+end))
+leader.sub_job,leader.sub_job_level='BLU',49
+assert(not ipc.send(sender,'all','inspect jobs','me',nil,function(recipient)
+    assert(recipient.sub_job=='BLU' and recipient.sub_job_level==49)
+    return false
+end))
+leader.sub_job,leader.sub_job_level=nil,nil
+assert(not ipc.send(sender,'all','inspect jobs','me',nil,function(recipient)
+    assert(recipient.sub_job==nil and recipient.sub_job_level==nil)
+    return false
+end))
 sender.ffxi.get_mob_by_id=function(id)
     if id==300 then return {name='Neighbor',valid_target=false,distance=0} end
 end

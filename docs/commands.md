@@ -67,9 +67,10 @@ This reference describes the commands registered in [commands.lua](../lib/comman
 | Load from a namespace | `//gbt r -a <name> -ns <namespace>` |
 | Toggle action execution separately | `//gbt actions -toggle` |
 | Inspect a variable | `//gbt varget <name>` |
-| Evaluate a Lua expression | `//gbt eval <expression>` |
+| Evaluate a Lua expression | `//gbt eval [-silent] <expression>` |
 | Set or clear the waypoint indicator | `//gbt waypoint [options]` / `//gbt waypoint -clear` |
 | List nearby entities | `//gbt moblist [-f <prefix>] [-d <range>] [-t <type>]` |
+| List tracked party aggro | `//gbt aggrolist` |
 
 ## Automation and actions
 
@@ -274,7 +275,7 @@ List functions with `//gbt func -list`. Filter by a case-insensitive, literal pr
 | --- | --- |
 | `varget <name>` | Read a variable from the latest available action context. |
 | `varset <name> <value>` | Set a variable. Converts numbers, `true`, `false`, and `nil`; other values are strings. Always supply a value. |
-| `eval <Lua expression or script>` | Execute the rest of the command using a fresh temporary action context and print the first returned value. |
+| `eval [-silent] <Lua expression or script>` | Execute Lua in a fresh temporary action context. A leading `-silent` suppresses the returned value. Errors and output from the Lua code still appear. |
 
 ```text
 //gbt varget keep_silence.targets
@@ -282,6 +283,7 @@ List functions with `//gbt func -list`. Filter by a case-insensitive, literal pr
 //gbt eval 2 + 5
 //gbt eval partyHasJob('WHM', 'SCH')
 //gbt eval vars.keep_silence.targets
+//gbt eval -silent setVar('vars.example_enabled', true)
 ```
 
 `eval` supports normal context helpers and guarded error reporting. It is not read-only: calling a movement, casting, or variable-setting helper performs that operation. Expressions return their value; scripts need an explicit `return` to produce a result. Windower command parsing still applies, so avoid assuming a semicolon will reach Lua unchanged.
@@ -393,6 +395,7 @@ Enable the setting on each character that should participate.
 | `rollinfo` | `ri` | Show tracked Corsair rolls; the latest roll is marked with `*`. |
 | `buffs` | — | List your active buffs and their IDs. |
 | `mobbuffs [-limit bt/trust/mob]` | `mb`; option `-l` | Show tracked effects and their sources, optionally filtered to battle target, trusts, or enemies. This is observed effect history, not a complete server buff query. |
+| `aggrolist` | — | Show engaged mobs that qualify through party claim, shared claim, or a recent hostile action. Fresh hits for mobs outside local target data appear as cached hits. Hit evidence expires 15 seconds after the last qualifying action. Requires enhanced aggro detection. |
 | `equipment -slot <slot> [-verbose]` | Options `-s`, `-v` | Show the equipped item and augments in a slot; verbose adds bag and item IDs. |
 | `cancelbuff -name <buff>` | `cb` | Queue cancellation of a buff. Option aliases: `-names`, `-buff`, `-buffs`, `-n`, `-b`. Always supply one of these options. |
 | `colortest [number]` | — | Display the chat color palette, optionally printing a selected color first. |

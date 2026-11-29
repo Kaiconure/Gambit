@@ -50,8 +50,9 @@ evaluates the filter using its action context, with `recipient` set to the
 candidate. Filtered sends use the live Gambit IPC roster, refreshed by
 heartbeats. A newly joined client becomes eligible when its presence arrives.
 For an out-of-zone recipient, `has_mob_data`, `valid_target`, and
-`is_participant` are false and `distance` is nil. The recipient's advertised
-job and level can still be used.
+`is_participant` are false and `distance` is nil. When known, recipients
+include `main_job`, `main_job_level`, `sub_job`, `sub_job_level`, and
+`weapon_skill_ids`. Those fields can be used for out-of-zone recipients too.
 
 ```lua
 sendParty('gbt config -strat nearest', '~me', {

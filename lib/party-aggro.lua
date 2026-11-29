@@ -145,17 +145,65 @@ function aggro.inLocalRange(mob, me, settings)
         and math.abs(me.z - mob.z) <= settings.maxDistanceZ
 end
 
+local function currentSighting(id, partyInfo, timestamp)
+    local record = sightings[id]
+    if record and timestamp - record.timestamp < lifetime and partyInfo:isMember(record.target) then
+        return record
+    end
+end
+
 -- Claim is checked live so a report cannot override a new outside claim.
-function aggro.eligible(mob, partyInfo, timestamp)
+local function evidence(mob, partyInfo, timestamp, clearOutsideClaim)
     local claim = mob.claim_id or 0
     if claim > 0 then
-        if partyInfo:isMember(claim) then return true end
-        sightings[mob.id], pending[mob.id] = nil, nil
-        return partyInfo:canShareClaim(claim)
+        if partyInfo:isMember(claim) then return 'party claim', claim end
+        if clearOutsideClaim then sightings[mob.id], pending[mob.id] = nil, nil end
+        if partyInfo:canShareClaim(claim) then return 'shared claim', claim end
+    else
+        local record = currentSighting(mob.id, partyInfo, timestamp)
+        if record then return 'recent hit', record.target, lifetime - (timestamp - record.timestamp) end
     end
-    local record = sightings[mob.id]
-    return record ~= nil and timestamp - record.timestamp < lifetime
-        and not not partyInfo:isMember(record.target)
+end
+
+function aggro.eligible(mob, partyInfo, timestamp)
+    return evidence(mob, partyInfo, timestamp, true) ~= nil
+end
+
+function aggro.list(ffxi, partyInfo, timestamp)
+    local result, visible = {}, {}
+    if not zone then return result end
+    local function addVisible(mob)
+        visible[mob.id] = true
+        if mob.spawn_type ~= 16 or mob.status ~= 1 or not mob.hpp or mob.hpp <= 0 or mob.charmed then return end
+        local source, relatedId, remaining = evidence(mob, partyInfo, timestamp)
+        if source then
+            result[#result + 1] = {id=mob.id, name=mob.name, source=source, related_id=relatedId,
+                remaining=remaining, distance=mob.distance and math.sqrt(mob.distance)}
+        end
+    end
+    for _, mob in pairs(ffxi.get_mob_array() or {}) do
+        if mob.id and mob.valid_target then addVisible(mob) end
+    end
+    for id in pairs(sightings) do
+        if not visible[id] then
+            local record = currentSighting(id, partyInfo, timestamp)
+            if record then
+                local mob = ffxi.get_mob_by_id(id)
+                if mob and mob.valid_target then
+                    addVisible(mob)
+                else
+                    result[#result + 1] = {id=id, name=mob and mob.name, source='cached hit',
+                        related_id=record.target, remaining=lifetime - (timestamp - record.timestamp)}
+                end
+            end
+        end
+    end
+    table.sort(result, function(a,b)
+        local ad,bd = a.distance or math.huge,b.distance or math.huge
+        if ad ~= bd then return ad < bd end
+        return a.id < b.id
+    end)
+    return result
 end
 
 aggro.reset()

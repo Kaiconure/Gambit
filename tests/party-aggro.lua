@@ -14,6 +14,7 @@ local function client(id, roster, zone)
             get_player=function() return {id=id} end,
             get_party=function() return roster end,
             get_mob_by_id=function(mobId) return mobs[mobId] end,
+            get_mob_array=function() return mobs end,
         },
         send_ipc_message=function(message) sent[#sent + 1] = message end,
     }
@@ -90,6 +91,28 @@ assert(observer.eligible(fallbackMob, info, 104))
 info.shared = false
 fallbackMob.claim_id = 0
 assert(not observer.eligible(fallbackMob, info, 104))
+
+local listing, listingWindower = client(10, party)
+local partyClaim = enemy(125, 9, 100, 40)
+local sharedClaim = enemy(126, 16, 100, 50)
+local hitMob = enemy(127, 25, 100)
+local cachedMob = enemy(128, 36, 100)
+local outsideClaim = enemy(129, 49, 100, 50)
+hit(listing, listingWindower, hitMob, 10, 1, 100)
+hit(listing, listingWindower, cachedMob, 20, 1, 100)
+hit(listing, listingWindower, outsideClaim, 40, 1, 100)
+mobs[cachedMob.id]=nil
+local entries=listing.list(listingWindower.ffxi, info, 104)
+assert(#entries==3 and entries[1].id==partyClaim.id and entries[1].source=='party claim')
+assert(entries[2].id==hitMob.id and entries[2].source=='recent hit' and entries[2].remaining==11)
+assert(entries[3].id==cachedMob.id and entries[3].source=='cached hit' and entries[3].distance==nil)
+info.shared=true
+entries=listing.list(listingWindower.ffxi, info, 115)
+assert(#entries==3 and entries[2].id==sharedClaim.id and entries[2].source=='shared claim')
+info.shared=false
+listing.tick(listingWindower, 16, 115)
+assert(#listing.list(listingWindower.ffxi, info, 115)==1 and not listing.eligible(hitMob,info,115))
+for id=125,129 do mobs[id]=nil end
 
 -- Exercise the normal strategy loop with nearby outsiders and a distant party pull.
 local file = assert(io.open('lib/target-processing.lua'))
