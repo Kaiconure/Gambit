@@ -6,6 +6,7 @@ local variableValues = require('./lib/variable-values')
 local resourceNameAliases = require('./lib/resource-name-aliases')
 local targetSelectors = require('./lib/target-selectors')
 local contextSend = require('./lib/context-send')
+local entityPosition = require('./lib/entity-position')
 local multiStageParticipants = require('./lib/multi-stage-participants')
 local targetedAction = require('./lib/targeted-action')
 local actionCategories = require('./meta/outgoing-action-categories')
@@ -981,12 +982,14 @@ local function getNextMemberEnumerator(context)
             -- Validate the new result
             local member = enumerator.data[enumerator.at]
             if member then
-                local mob = windower.ffxi.get_mob_by_index(member.index)
+                local mob = member.index and windower.ffxi.get_mob_by_index(member.index)
+                local current = context[member.symbol]
                 if 
-                    mob and
-                    mob.valid_target
+                    (mob and mob.valid_target) or
+                    (current and current.id == member.id and current.position_source == 'ipc'
+                        and entityPosition.byId(current.id, context.zone_id))
                 then
-                    context.member = member
+                    context.member = current and current.id == member.id and current or member
                     context.member_count = #enumerator.data
                     return context.member
                 end
@@ -1696,11 +1699,6 @@ local function initContextTargetSymbol(context, symbol, debug)
         Enemy = symbol.mob.spawn_type == SPAWN_TYPE_MOB
     }
 
-    -- We'll always put player mobs through the override filter
-    if symbol.targets.Player then
-        applyMobOverrides(symbol.mob)
-    end
-
     -- TODO: Figure out what pets show as under the targets flags
 
     if symbol.targets.Self then
@@ -1773,6 +1771,9 @@ local function initContextTargetSymbol(context, symbol, debug)
     end
 
     -- Set the shared properties
+    if symbol.targets.Player and symbol.mob.valid_target and entityPosition.byId(symbol.mob.id, context.zone_id) then
+        applyMobOverrides(symbol.mob)
+    end
     symbol.name = symbol.mob.name
     symbol.id = symbol.mob.id
     symbol.index = symbol.mob.index
@@ -1782,14 +1783,19 @@ local function initContextTargetSymbol(context, symbol, debug)
     symbol.model_scale = symbol.mob.model_scale
 
     targetMetadata.apply(symbol,symbol.mob,context.player.id)
+    if symbol.targets.Player then
+        entityPosition.apply(symbol,symbol.mob,context.me,context.zone_id)
+        symbol.center_distance = symbol.distance
+        symbol.has_mob_data = not symbol.mob.position_only
+    end
 
     if symbol.is_player then
     end
 
 
-    if not settings.useRawDistances then
+    if not settings.useRawDistances and (not symbol.targets.Player or symbol.valid_target) then
         if
-            symbol.distance ~= 0
+            symbol.distance and symbol.distance ~= 0
         then
             local my_size = context.me and context.me.model_size or 0
             local mob_size = symbol.model_size or 0
@@ -1862,8 +1868,10 @@ local function initContextTargetSymbol(context, symbol, debug)
         end
     end
 
-    symbol.in_spell_range   = symbol.center_distance <= 20
-    symbol.in_ra_range      = symbol.center_distance <= 25
+    symbol.in_spell_range   = not not (symbol.center_distance and symbol.center_distance <= 20
+        and (not symbol.targets.Player or symbol.valid_target))
+    symbol.in_ra_range      = not not (symbol.center_distance and symbol.center_distance <= 25
+        and (not symbol.targets.Player or symbol.valid_target))
     symbol.is_participant   = not not symbol.valid_target and not symbol.is_dead and symbol.in_spell_range
     
     -- symbol.checkAbilityRange = function(ability)
@@ -1881,6 +1889,23 @@ local function initContextTargetSymbol(context, symbol, debug)
         return context.hasBuff(symbol, buffs)
     end
     symbol.hasEffect = symbol.hasBuff
+    if symbol.mob.position_only then symbol.mob = nil end
+end
+
+local function positionOnlyPlayer(position, name, inParty, inAlliance)
+    return {id=position.id, name=name, spawn_type=SPAWN_TYPE_PLAYER, valid_target=false,
+        in_party=inParty, in_alliance=inAlliance, position_only=true}
+end
+
+local function rosterMob(context, member, inParty)
+    if not member then return end
+    if member.mob then return member.mob end
+    if member.zone and member.zone ~= context.zone_id then return end
+    local cached = entityPosition.byId(member.id, context.zone_id)
+        or entityPosition.byName(member.name, context.zone_id)
+    if cached then
+        return positionOnlyPlayer(cached, member.name, inParty, true)
+    end
 end
 
 -----------------------------------------------------------------------------------------
@@ -2014,16 +2039,17 @@ local function loadContextTargetSymbols(context, target)
         local a2 = 'a2' .. i
 
         context[p] = nil
-        if context.party[p] and context.party[p].mob then
-            local mob = context.party[p].mob
+        local partyMob = rosterMob(context, context.party[p], true)
+        if partyMob then
+            local mob = partyMob
             context[p] = { symbol = p, mob = mob, member = context.party[p], targets = {}, in_party = true, in_alliance = true }
             initContextTargetSymbol(context, context[p])
 
             context.party1_by_id[mob.id] = context[p]
-            context.party1_by_index[mob.index] = context[p]
+            if mob.index then context.party1_by_index[mob.index] = context[p] end
 
             context.alliance_by_id[mob.id] = context[p]
-            context.alliance_by_index[mob.index] = context[p]
+            if mob.index then context.alliance_by_index[mob.index] = context[p] end
 
             -- Store party leader info as well
             if context.party.party1_leader == mob.id then
@@ -2062,14 +2088,14 @@ local function loadContextTargetSymbols(context, target)
 
         context[a1] = nil
         if context.party[a1] then
-            local mob = context.party[a1].mob
+            local mob = rosterMob(context, context.party[a1], false)
             if mob then
                 context[a1] = { symbol = a1, mob = mob, member = context.party[a1], targets = {}, in_party = false, in_alliance = true }
 
                 initContextTargetSymbol(context, context[a1])
 
                 context.alliance_by_id[mob.id] = context[a1]
-                context.alliance_by_index[mob.index] = context[a1]
+                if mob.index then context.alliance_by_index[mob.index] = context[a1] end
 
                 if not context[a1].is_dead then
                     -- Clear raise info if the mob is dead
@@ -2084,14 +2110,14 @@ local function loadContextTargetSymbols(context, target)
 
         context[a2] = nil
         if context.party[a2] then
-            local mob = context.party[a2].mob
+            local mob = rosterMob(context, context.party[a2], false)
             if mob then
                 context[a2] = { symbol = a2, mob = mob, member = context.party[a2], targets = {}, in_party = false, in_alliance = true }
 
                 initContextTargetSymbol(context, context[a2])
 
                 context.alliance_by_id[mob.id] = context[a2]
-                context.alliance_by_index[mob.index] = context[a2]
+                if mob.index then context.alliance_by_index[mob.index] = context[a2] end
 
                 if not context[a2].is_dead then
                     -- Clear raise info if the mob is dead
@@ -2152,6 +2178,76 @@ end
 
 -----------------------------------------------------------------------------------------
 --
+local function loadContextEntities(context, target)
+    loadContextTargetSymbols(context, target)
+    local function findPlayerSymbol(name)
+        local candidate = windower.ffxi.get_mob_by_name(name)
+        local mob = candidate and windower.ffxi.get_mob_by_id(candidate.id)
+        local cached = isMobPlayer(candidate) and entityPosition.byId(candidate.id, context.zone_id)
+            or entityPosition.byName(name, context.zone_id)
+        if not (mob and isMobPlayer(mob) and (mob.valid_target or cached)) then
+            if not cached then return end
+            mob = positionOnlyPlayer(cached, cached.name or name)
+        end
+        local symbol = {symbol=mob.name, mob=mob}
+        initContextTargetSymbol(context, symbol)
+        return symbol
+    end
+
+    context.findPlayer = function(name)
+        name = makePlayerName(name)
+        context.player_result = type(name) == 'string' and findPlayerSymbol(name) or nil
+        return context.player_result
+    end
+
+    --------------------------------------------------------------------------------------
+    -- Find a player by name
+    context.findByName = function(...)
+        local names = varargs({...})
+        context.find_result = nil
+
+        if #names > 0 then
+            local mobs = windower.ffxi.get_mob_array()
+
+            for i = 1, #names do
+                local name = names[i]
+                if type(name) == 'string' then
+                    if mobs then
+                        name = string.lower(name)
+                        for key, mob in pairs(mobs) do
+                            if string.lower(mob.name) == name then
+                                local _mob = windower.ffxi.get_mob_by_id(mob.id)
+                                if _mob and _mob.valid_target then
+                                    local f = { symbol = _mob.name, mob = _mob }
+                                    initContextTargetSymbol(context, f)
+
+                                    context.find_result = f
+                                    return context.find_result
+                                end
+                            end
+                        end
+                    end
+                    local player = findPlayerSymbol(name)
+                    if player then
+                        context.find_result = player
+                        return player
+                    end
+                end
+            end
+        end
+    end
+
+    -- Resolve a recently broadcast position without promoting it to a normal
+    -- target. IPC positions are useful beyond Windower's targeting range, but
+    -- only while fresh and in the same zone as this context.
+    context.ipcPositionById = function(id)
+        if type(id) ~= 'number' or id <= 0 or id ~= math.floor(id) or id == math.huge then
+            error('ipcPositionById: expected a positive numeric entity ID')
+        end
+        return entityPosition.byId(id, context.zone_id)
+    end
+end
+
 local function makeActionContext(actionType, time, target, mobEngagedTime, battleScope, party, variableState)
     local inventory=variableState and variableState.equipment and variableState.equipment.inventory or inventory
     local eventRuntime=globals.event_system and globals.event_system.runtime
@@ -2381,7 +2477,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context.alliance_by_index = {}
 
     -- Must be called after the player and party have been assigned
-    loadContextTargetSymbols(context, target)
+    loadContextEntities(context, target)
 
     --------------------------------------------------------------------------------------
     -- Writes a concatenation of all arguments to the action log
@@ -2749,7 +2845,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 local participant = makePlayerName(participants[i])
                 if participant then
                     local member = context.pinfo[participant]
-                    if member and member.valid_target and member.is_engaged and member.distance < 20 then
+                    if member and member.valid_target and member.is_engaged and member.distance and member.distance < 20 then
                         -- If this member is at or above the tp threshold, we will always end here.
                         -- We will return true if and only if the member is yourself.
                         if member.tp >= threshold then
@@ -2815,7 +2911,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                                     (not member.is_me or entry.include_self) and
                                     member.valid_target and
                                     member.is_engaged and
-                                    member.distance < 20 
+                                    member.distance and member.distance < 20
                                 then
                                     -- If this member is at or above the tp threshold, we will always end here.
                                     -- We will return true if and only if the member is yourself.
@@ -3228,7 +3324,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             
             local target = weaponSkill.targets.Self and context.me or context.bt
             if type(weaponSkill.range) == 'number' and target and type(target.model_size) == 'number' then
-                if target and target.distance > ((2 * weaponSkill.range) + target.model_size) then
+                if target.distance and target.distance > ((2 * weaponSkill.range) + target.model_size) then
                     writeVerbose('WARNING: Target is out of weapon skill range. Continuing, but consider skipping.')
                     -- return
                 end
@@ -4378,12 +4474,13 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         if type(target) ~= 'table' or target.id == nil then return end
 
         -- Cancel any follow job in progress so it doesn't interfere with our facing action
-        local job = smartMove:getJobInfo()
-        if job ~= nil then
+        if smartMove.current and smartMove.current.runningHook then
+            windower.ffxi.run(false)
+        elseif smartMove:getJobInfo() ~= nil then
             smartMove:cancelJob()
         end
 
-        return directionality.faceTarget(target.mob) ~= nil
+        return directionality.faceTarget(target.mob or target) ~= nil
     end
 
     --------------------------------------------------------------------------------------
@@ -4395,8 +4492,9 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         if type(target) ~= 'table' or target.id == nil then return end
 
         -- Cancel any follow job in progress so it doesn't interfere with our facing action
-        local job = smartMove:getJobInfo()
-        if job ~= nil then
+        if smartMove.current and smartMove.current.runningHook then
+            windower.ffxi.run(false)
+        elseif smartMove:getJobInfo() ~= nil then
             smartMove:cancelJob()
         end
 
@@ -4865,7 +4963,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 return false
             end
 
-            if context.bt.distance < 5 then
+            if context.bt.distance and context.bt.distance < 5 then
                 duration = math.max(tonumber(duration) or 3, 1)
                 failureDelay = math.max(tonumber(failureDelay) or 5, 1)
 
@@ -4979,7 +5077,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     furthestd = p.distance
                     furthesti = i
                 end
-            else
+            elseif type(p.x) == 'number' and type(p.y) == 'number' then
                 local dx = p.x - me.x
                 local dy = p.y - me.y
                 local d = math.sqrt((dx*dx) + (dy*dy))
@@ -5023,7 +5121,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     nearestd = p.distance
                     nearesti = i
                 end
-            else
+            elseif type(p.x) == 'number' and type(p.y) == 'number' then
                 local dx = p.x - me.x
                 local dy = p.y - me.y
                 local d = math.sqrt((dx*dx) + (dy*dy))
@@ -5255,82 +5353,6 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     --------------------------------------------------------------------------------------
-    -- Find a player by name
-    context.findPlayer = function(name)
-        context.player_result = nil
-
-        name = makePlayerName(name)
-        if type(name) == 'string' then
-            local mob = windower.ffxi.get_mob_by_name(name)
-            if mob then
-                local _mob = windower.ffxi.get_mob_by_id(mob.id)
-                if 
-                    _mob and 
-                    _mob.valid_target and
-                    isMobPlayer(_mob)
-                then
-                    local p = { symbol = _mob.name, mob = _mob }
-                    initContextTargetSymbol(context, p)
-
-                    context.player_result = p
-                    return context.player_result
-                end
-        end
-            
-            -- local mobs = windower.ffxi.get_mob_array()
-            -- if mobs then
-            --     name = string.lower(name)
-            --     for key, mob in pairs(mobs) do
-            --         if mob.spawn_type == SPAWN_TYPE_PLAYER or mob.spawn_type == 1 then
-            --             if string.lower(mob.name) == name then
-            --                 local _mob = windower.ffxi.get_mob_by_id(mob.id)
-            --                 if _mob and _mob.valid_target then
-            --                     local p = { symbol = _mob.name, mob = _mob }
-            --                     initContextTargetSymbol(context, p)
-
-            --                     context.player_result = p
-            --                     return context.player_result
-            --                 end
-            --             end
-            --         end
-            --     end
-            -- end
-        end
-    end
-
-    --------------------------------------------------------------------------------------
-    -- Find a player by name
-    context.findByName = function(...)
-        names = varargs({...})
-        context.find_result = nil
-
-        if #names > 0 then
-            local mobs = windower.ffxi.get_mob_array()
-
-            for i = 1, #names do
-                local name = names[i]
-                if type(name) == 'string' then
-                    
-                    if mobs then
-                        name = string.lower(name)
-                        for key, mob in pairs(mobs) do
-                            if string.lower(mob.name) == name then
-                                local _mob = windower.ffxi.get_mob_by_id(mob.id)
-                                if _mob and _mob.valid_target then
-                                    local f = { symbol = _mob.name, mob = _mob }
-                                    initContextTargetSymbol(context, f)
-
-                                    context.find_result = f
-                                    return context.find_result
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-
     context.findNextMob = function(...)
         local names = varargs({...})
 
@@ -5563,22 +5585,6 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         initContextTargetSymbol(context, entity)
         entity.buffs = entity.buffs or {}
         return entity
-    end
-
-    -- Resolve a recently broadcast position without promoting it to a normal
-    -- target. IPC positions are useful beyond Windower's targeting range, but
-    -- only while fresh and in the same zone as this context.
-    context.ipcPositionById = function(id)
-        if type(id) ~= 'number' or id <= 0 or id ~= math.floor(id) or id == math.huge then
-            error('ipcPositionById: expected a positive numeric entity ID')
-        end
-        local position=globals.ipc_positions and globals.ipc_positions[tostring(id)]
-        if type(position)~='table' or position.id~=id or position.zone~=context.zone_id
-            or type(position.x)~='number' or type(position.y)~='number'
-            or type(position.t)~='number' or os.clock()-position.t>10 then
-            return nil
-        end
-        return position
     end
 
     context.mobByIndex = function(index)
@@ -6732,6 +6738,31 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context.ra = context.shoot
     context.RA = context.shoot
 
+    local function rangedTargetId(target)
+        if type(target)=='table' then
+            target=target.id or (type(target.mob)=='table' and target.mob.id)
+        end
+        if type(target)~='number' or target<=0 or target~=math.floor(target) or target==math.huge then
+            return nil
+        end
+        return target
+    end
+
+    context.canShootAt = function(target)
+        local id = rangedTargetId(target)
+        if not id or actionStateManager:isActing() then return false end
+        local mob = windower.ffxi.get_mob_by_id(id)
+        return mob ~= nil and mob.valid_target == true and (mob.hpp or 0) > 0
+            and type(mob.distance) == 'number' and mob.distance <= 25 * 25
+            and context.canRangedAttack() or false
+    end
+
+    context.shootAt = function(target, duration)
+        local id = rangedTargetId(target)
+        if not id then return false end
+        return sendTargetedRangedAttack(id,context,duration)
+    end
+
     --------------------------------------------------------------------------------------
     --
     context.hasTarget = function ()
@@ -7204,7 +7235,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
         for i = 0, 5 do
             local member = context['p' .. i]
-            if member and member.valid_target and not member.is_dead and member.distance <= 20 then
+            if member and member.valid_target and not member.is_dead and member.distance and member.distance <= 20 then
                 local value = member[field]
                 if type(value) == 'number' then
                     if value <= min then

@@ -1,5 +1,15 @@
 local directionality = {}
 local DISTANCE_TOLERANCE = 0.5
+local lastTurnAt
+
+local function turn(heading)
+    lastTurnAt = os.clock()
+    return windower.ffxi.turn(heading)
+end
+
+function directionality.turnSettlingTime()
+    return lastTurnAt and math.max(0, 0.5 - (os.clock() - lastTurnAt)) or 0
+end
 
 -- Pure horizontal facing check. Headings use Windower radians; tolerance is
 -- degrees. Accept raw entities, context symbols, or ordinary position tables.
@@ -76,12 +86,12 @@ end
 -- Face the specified direction (semantic or actual radian value)
 directionality.faceDirection = function (direction)
     if type(direction) == 'number' then
-        return windower.ffxi.turn(direction)
+        return turn(direction)
     end
 
     direction = directionality.directionToRadians(direction)
     if type(direction) == 'number' then
-        windower.ffxi.turn(direction)
+        turn(direction)
         return direction
     end
 end
@@ -144,7 +154,7 @@ directionality.faceTarget = function (target, calculationOnly)
             local original_heading = me.heading or 0
             local heading = -directionality.vectorAngle(forward, toTarget)
             if not calculationOnly then
-                windower.ffxi.turn(heading)
+                turn(heading)
             end
 
             return heading, directionality.angularDistance(heading, original_heading)
@@ -170,7 +180,7 @@ directionality.faceAwayFromTarget = function (target, calculationOnly)
 
             local heading = -directionality.vectorAngle(forward, fromTarget)
             if not calculationOnly then
-                windower.ffxi.turn(heading)
+                turn(heading)
             end
 
             return heading

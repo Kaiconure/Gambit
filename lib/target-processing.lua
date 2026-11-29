@@ -1,4 +1,6 @@
 --------------------------------------------------------------------------------------
+local partyAggro = require('./lib/party-aggro')
+
 -- These are mobs that should be ignored when you have an elvorseal
 local ELVORSEAL_BACKGROUND_MOBS = {
     "Eschan Corse",
@@ -112,7 +114,7 @@ local function setTargetMob(mob, engage)
 
     -- Selection and engagement are intentionally independent. Recording the mob
     -- lets idle/pull actions approach it even when it is currently out of range.
-    resetCurrentMob(mob)
+    resetCurrentMob(mob, nil, engage == false and mob.status == STATUS_ENGAGED)
     if engage~=false then targetAndEngage(mob.id) end
 end
 
@@ -127,6 +129,10 @@ local function shouldAquireNewTarget(player, party)
     -- Make sure we don't fixate on a mob we can't actually engage
     local currentTarget = globals.target
     local currentMob = currentTarget:mob()
+    local lostPartyAggro = settings.enhancedAggroDetection
+        and currentMob and currentTarget._automatic_aggro and player.status ~= STATUS_ENGAGED
+        and (currentMob.status ~= STATUS_ENGAGED
+            or not partyAggro.eligible(currentMob, partyInfo, os.time()))
 
     -- if 
     --     current_t and 
@@ -149,7 +155,8 @@ local function shouldAquireNewTarget(player, party)
         if 
             currentMob and (
                 (current_t and current_t.id == currentMob.id) or    -- Our current target is the same as the tracked mob    -OR-
-                (not partyInfo:canShareClaim(currentMob.claim_id))  -- The current target is not something we can claim
+                (not partyInfo:canShareClaim(currentMob.claim_id)) or -- The current target is not something we can claim
+                lostPartyAggro
             )
         then
             checkEngagement = false
@@ -194,15 +201,17 @@ local function shouldAquireNewTarget(player, party)
             if 
                 claimStolen or
                 claimTimedOut or
-                claimOutOfRange
+                claimOutOfRange or
+                lostPartyAggro
             then
-                writeMessage('%s / %s: Stolen=%s, TimedOut=%s (%s), TooFar=%s. Looking for another...':format(
+                writeMessage('%s / %s: Stolen=%s, TimedOut=%s (%s), TooFar=%s%s. Looking for another...':format(
                     text_mob(currentMob.name),
                     text_number(currentMob.id),
                     text_number(claimStolen and 'yes' or 'no'),
                     text_number(claimTimedOut and 'yes' or 'no'),
                     text_number('%.1fs':format(runtime)),
-                    text_number(claimOutOfRange and 'yes' or 'no')
+                    text_number(claimOutOfRange and 'yes' or 'no'),
+                    lostPartyAggro and ', party aggro lost' or ''
                 ))
 
                 smartMove:cancelJob()
@@ -598,7 +607,7 @@ end
 local targetScope = 0
 --------------------------------------------------------------------------------------
 --
-function resetCurrentMob(mob, force)
+function resetCurrentMob(mob, force, automaticAggro)
     --printDebug('Entering resetCurrentMob (%d) with force=%s':format(mob and mob.id or -1, force and 'true' or 'false'))
 
     -- local info = windower.ffxi.get_info()
@@ -638,6 +647,7 @@ function resetCurrentMob(mob, force)
             _mob = mob,
             _start = os.clock(),
             _claim_mark = false,
+            _automatic_aggro = automaticAggro,
 
             id = mob and mob.id,
 
@@ -734,6 +744,16 @@ function processTargeting(player, party)
     local strategy = settings.strategy
     local mobs = windower.ffxi.get_mob_array()
     local meMob = windower.ffxi.get_mob_by_target('me')
+    local enhancedAggro = settings.enhancedAggroDetection
+    local observedAt = enhancedAggro and os.time()
+
+    local function eligibleLeaderTarget(mob)
+        if enhancedAggro then
+            return partyAggro.inLocalRange(mob, windower.ffxi.get_mob_by_target('me'), settings)
+                and partyAggro.eligible(mob, partyInfo, os.time())
+        end
+        return (mob.claim_id or 0) > 0 and partyInfo:canShareClaim(mob.claim_id)
+    end
 
     -- In 'manual' strategy, we won't do any automated target acquisition
     if strategy == TargetStrategy.manual then
@@ -770,8 +790,7 @@ function processTargeting(player, party)
                     target.valid_target and
                     target.status == STATUS_ENGAGED and
                     target.spawn_type == SPAWN_TYPE_MOB and
-                    (target.claim_id and target.claim_id > 0) and
-                    partyInfo:canShareClaim(target.claim_id)
+                    eligibleLeaderTarget(target)
                 then
                     local t = windower.ffxi.get_mob_by_target('t')
                     if 
@@ -797,7 +816,8 @@ function processTargeting(player, party)
                             t.spawn_type == SPAWN_TYPE_MOB and
                             t.valid_target and 
                             t.id == target.id and
-                            t.index == target.index
+                            t.index == target.index and
+                            (not enhancedAggro or (t.status == STATUS_ENGAGED and eligibleLeaderTarget(t)))
                         then
                             setTargetMob(t, false) -- Pull processing engages after idle actions have priority.
                         end
@@ -830,6 +850,8 @@ function processTargeting(player, party)
             and candidateMob.hpp > 0
             and math.abs(meMob.z - candidateMob.z) <= settings.maxDistanceZ
             and (candidateMob.status == STATUS_ENGAGED or can_initiate)
+            and (not enhancedAggro or candidateMob.status ~= STATUS_ENGAGED
+                or partyAggro.eligible(candidateMob, partyInfo, observedAt))
             and (not hasElvorseal or arrayIndexOfStrI(ELVORSEAL_MOBS, candidateMob.name))   -- Don't target background stuff while in DI
 
 
@@ -893,6 +915,7 @@ function processTargeting(player, party)
                     elseif 
                         candidateMob.distance < nearestAggroingMob.distance and
                         (
+                            enhancedAggro or
                             (nearestAggroingMob.claim_id or 0) == 0 or      -- Our best match is unclaimed --OR--
                             (candidateMob.claim_id or 0) ~= 0               -- Our current match is claimed
                         )
@@ -901,7 +924,8 @@ function processTargeting(player, party)
                         -- nearest to match the current candidate. This ensures that all members
                         -- theoretically target the same claimed mob (assuming strategies allow).
                         if 
-                            not partyInfo:isMember(nearestAggroingMob.claim_id) or partyInfo:isMember(candidateMob.claim_id)
+                            enhancedAggro or not partyInfo:isMember(nearestAggroingMob.claim_id)
+                                or partyInfo:isMember(candidateMob.claim_id)
                         then
                             nearestAggroingMob = candidateMob
                         else

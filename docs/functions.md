@@ -26,14 +26,26 @@ sendZone('gbt config -d 20', {'mages', '~me'})
 sendParty('gbt show')
 ```
 
+Send predicates receive `recipient.x`, `y`, `z`, and horizontal `distance`
+when position data is available. `has_position` indicates usable coordinates,
+and `position_source` is `"windower"` or `"ipc"`. IPC can supply a same-zone
+position up to 10 seconds old even outside targeting range. `has_mob_data`
+indicates a local Windower record, and `valid_target` indicates whether the
+client can target the recipient. Guard distance comparisons when the position
+may be unknown.
+
+The same position fields and IPC fallback apply to `findPlayer`, player results
+from `findByName`, and party and alliance member searches. An IPC-only player
+can match a position expression while remaining ineligible for targeting.
+
 An optional third argument filters recipients using an expression string or
 an array of conditions. All conditions in an array must pass. The sender
 evaluates the filter using its action context, with `recipient` set to the
 candidate. Filtered sends use the live Gambit IPC roster, refreshed by
 heartbeats. A newly joined client becomes eligible when its presence arrives.
-For an out-of-zone or otherwise unavailable mob, `has_mob_data`,
-`valid_target`, and `is_participant` are false and `distance` is nil. The
-recipient's advertised job and level can still be used.
+For an out-of-zone recipient, `has_mob_data`, `valid_target`, and
+`is_participant` are false and `distance` is nil. The recipient's advertised
+job and level can still be used.
 
 ```lua
 sendParty('gbt config -strat nearest', '~me', {
@@ -41,6 +53,27 @@ sendParty('gbt config -strat nearest', '~me', {
     'recipient.main_job_level and recipient.main_job_level >= 75',
 })
 ```
+
+## Ranged attacks by target
+
+`shootAt(target, duration)` takes a mob object, context symbol, or numeric
+entity ID and fires without changing the cursor or battle target. It waits
+for a matching completion or interruption, even when the start event was missed.
+After either result it waits `duration` additional seconds. A matching
+visibility rejection fails immediately. If neither start nor result arrives
+within three seconds of dispatch, the shot times out. Once a start is observed,
+the wait allows up to 15 seconds for the result.
+If the target dies or disappears while the shot is pending, the wait ends
+without the post-result delay.
+Omit the duration for one second of padding or pass zero to skip the padding.
+`shoot(duration)` continues to use the current target.
+Both helpers stop movement and confirm facing before firing. After a Gambit
+turn command, they give the heading half a second to settle. When called
+from a waypoint hook, the route stays active and continues after the hook.
+
+`canShootAt(target)` checks your live ranged equipment, whether you're already
+acting, and whether the target is alive, valid, and within 25 yalms.
+`canRA()` checks ranged equipment only.
 
 ## Finding mobs
 
@@ -194,6 +227,13 @@ its destination and direction across those changes. In
 `waypoints-ex`, `scoped` also selects a battle-scoped action for requesting the
 route. Saved progress is discarded on settings reload, zone change, shutdown,
 or when the route's points or traversal mode change.
+
+Set `vars.waypoints_ex.runner` to a target selector such as `"leader"` or a
+selector array such as `["war", "ranged"]` to restrict who runs the route.
+An empty array matches nobody. When `runner` is omitted or null, the route
+uses `leader_only` as before. The `"leader"` selector is equivalent to
+`leader_only: true`.
+
 The reference character skips following and alignment when the resolved partner
 is themselves, including when `follow_leader.target` explicitly names them.
 
@@ -377,6 +417,15 @@ mixing an array with additional arguments is not supported. Empty input matches 
 Role resolution depends on known party job information; no match yields an empty
 array or false. Client-relative selectors such as `me` and `^` should not be used
 for a shared cross-client WS order.
+
+Party-roster selectors accept a one-based index on jobs, groups, and `leader`.
+`war.2` selects the second WAR alphabetically by character name and matches
+nobody if the party has fewer than two WARs. `healer.1` selects the first healer
+and can also be used as a waypoint `runner`. The `^` prefix removes yourself
+before indexing. Exclusions such as `~war.1` remove the indexed character from
+the combined results. Optional result ordering applies after indexed selection.
+To send a command to an indexed party member, pass the resolved names, for example
+`sendParty('gbt show', partyNames('war.2'))`.
 
 `findPrimaryTank()` returns the participant selected by the same deterministic
 policy used by `isPrimaryTank()`, or `nil` when no eligible tank is present. It

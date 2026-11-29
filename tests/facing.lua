@@ -44,4 +44,13 @@ env.windower={ffxi={
 }}
 assert(env.context.facing(enemy,env.context.me,25))
 assert(not env.context.facing(enemy,{x=0,y=0},25))
+local faceTarget=assert(source:match('(context%.faceTarget = function.-\n    end)'))
+local stopped=false
+env.reactions={blocksMovement=function() return false end}
+env.smartMove={current={runningHook=true},
+    cancelJob=function() error('A waypoint hook cannot wait for its own movement job') end}
+env.windower.ffxi.run=function(value) stopped=value==false end
+env.directionality.faceTarget=function(target) assert(stopped and target==enemy); return 0 end
+chunk=assert(loadstring(faceTarget));setfenv(chunk,env);chunk()
+assert(env.context.faceTarget(enemy))
 print('PASS: generic facing, cardinal directions, angular boundaries/wraparound, context symbols, plain points and invalid inputs')
