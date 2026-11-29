@@ -1,5 +1,35 @@
 local selectors = {}
 local primaryTankOverride
+local mainThread = {}
+local waypointScopes = setmetatable({}, {__mode='k'})
+
+function selectors.waypointRunners()
+    local scope = waypointScopes[coroutine.running() or mainThread]
+    return scope and scope.names
+end
+
+function selectors.bindWaypointScope(scope)
+    waypointScopes[coroutine.running() or mainThread] = scope
+end
+
+function selectors.rosterNames(roster, includeAlliance, selfName)
+    local names, seen = {}, {}
+    local function add(name)
+        if type(name) == 'string' and name ~= '' and not seen[name:lower()] then
+            seen[name:lower()] = true
+            names[#names + 1] = name
+        end
+    end
+    add(selfName)
+    for _, prefix in ipairs(includeAlliance and {'p','a1','a2'} or {'p'}) do
+        for index = 0, 5 do
+            local member = roster[prefix .. index]
+            if member then add(member.name) end
+        end
+    end
+    table.sort(names, function(a,b) return a:lower() < b:lower() end)
+    return names
+end
 function selectors.alphabetical(a, b)
     local an = (a.name or ''):lower()
     local bn = (b.name or ''):lower()
@@ -133,7 +163,7 @@ end
 
 -- Expand jobs/groups from current party context symbols, not raw IPC/trust metadata.
 -- Preserve other selectors for the existing name/semantic-marker matcher.
-local function resolvePositive(context, targets, allowIndex)
+local function resolvePositive(context, targets, allowIndex, sendGroups, ignoreWaypointScope)
     if type(targets) == 'string' then targets = {targets} end
     local result, seen = {}, {}
     local function add(value)
@@ -147,7 +177,20 @@ local function resolvePositive(context, targets, allowIndex)
     for _, target in ipairs(targets or {}) do
         local key, excludeSelf, index = parseSelector(target)
         local group = key and groups[key]
-        if key == 'PRIMARY_TANK' then
+        local names = sendGroups and sendGroups[key]
+        if allowIndex then
+            if key == 'PARTY' or key == 'ALLIANCE' then
+                names = selectors.rosterNames(context, key == 'ALLIANCE')
+            elseif key == 'RUNNERS' then
+                names = (not ignoreWaypointScope and selectors.waypointRunners()) or {}
+            end
+        end
+        if names then
+            local me = context.me and context.me.name
+            for _, name in ipairs(names) do
+                if not excludeSelf or not me or me:lower() ~= name:lower() then add(name) end
+            end
+        elseif key == 'PRIMARY_TANK' then
             local member = selectors.primaryTank(context)
             if member and (not excludeSelf or not isSelf(context, member)) then
                 add(member.name or (member.mob and member.mob.name))
@@ -172,7 +215,7 @@ end
 
 -- Keep exclusions separate until the caller matches actual members. This lets
 -- exclusions remove matches supplied by names, semantic markers, or '*'.
-local function resolve(context, targets, allowIndex)
+local function resolve(context, targets, allowIndex, sendGroups, ignoreWaypointScope)
     if type(targets) == 'string' then targets = {targets} end
     local positive, negative = {}, {}
     for _, target in ipairs(targets or {}) do
@@ -182,7 +225,8 @@ local function resolve(context, targets, allowIndex)
             positive[#positive+1] = target
         end
     end
-    return resolvePositive(context, positive, allowIndex), resolvePositive(context, negative, allowIndex)
+    return resolvePositive(context, positive, allowIndex, sendGroups, ignoreWaypointScope),
+        resolvePositive(context, negative, allowIndex, sendGroups, ignoreWaypointScope)
 end
 
 function selectors.resolve(context, targets)
@@ -191,8 +235,10 @@ end
 
 -- Sort already-filtered matches by selector precedence, then shared entity identity.
 -- Pure name expansion for coordination; does not touch context.member/members.
-function selectors.orderedNames(context, targets)
-    local positive, negative = selectors.resolve(context, targets)
+function selectors.orderedNames(context, targets, ignoreWaypointScope)
+    local scope = not ignoreWaypointScope and waypointScopes[coroutine.running() or mainThread]
+    context = scope and scope.roster or context
+    local positive, negative = resolve(context, targets, true, nil, ignoreWaypointScope)
     local roster, result, seen = {}, {}, {}
     for index = 0, 5 do
         local member = context['p' .. index]
@@ -220,12 +266,40 @@ function selectors.orderedNames(context, targets)
     return result
 end
 
+function selectors.waypointScope(context, options, party, player, jobsByName)
+    party = party or context.party or {}
+    player = player or context.player or context.me or {}
+    local roster = {me=player}
+    for index = 0, 5 do
+        local key = 'p' .. index
+        local member = party[key]
+        if member and member.name then
+            local mob = member.mob
+            local own = member.name == player.name
+            local id = (own and player.id) or (mob and mob.id) or member.id
+            local old = context[key]
+            if old and (old.name ~= member.name or (id and old.id ~= id)) then old = nil end
+            local job = jobsByName and jobsByName[member.name]
+            roster[key] = {name=member.name,id=id,symbol=key,is_me=own,
+                main_job=(own and player.main_job) or (job and job.main_job) or (old and old.main_job),
+                is_party_leader=id ~= nil and id == (party.party1_leader or player.id)}
+        end
+    end
+    if not roster.p0 and player.name then
+        roster.p0 = {name=player.name,id=player.id,symbol='p0',is_me=true,
+            main_job=player.main_job,is_party_leader=not party.party1_leader or party.party1_leader==player.id}
+    end
+    local targets = options and options.runner
+    if targets == nil then targets = options and options.leader_only and 'leader' or '*' end
+    return {roster=roster,names=selectors.orderedNames(roster,targets,true)}
+end
+
 -- Load-time selector matching for the character whose actions are being loaded.
-function selectors.matchesPlayer(player, targets, isLeader, senderIsSelf)
+function selectors.matchesPlayer(player, targets, isLeader, senderIsSelf, sendGroups)
     local member = {name=player.name, main_job=player.main_job,
         is_me=senderIsSelf~=false, is_party_leader=isLeader}
     local context = {me=member.is_me and member or nil, p0=member}
-    local positive, negative = resolve(context, targets, false)
+    local positive, negative = resolve(context, targets, false, sendGroups)
     local function includes(names)
         for _, name in ipairs(names) do
             local key = name:lower()

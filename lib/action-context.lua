@@ -4466,6 +4466,15 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         return context.faceTarget(context.bt)
     end
 
+    local function stopForFacing()
+        -- Cancel any follow job in progress so it doesn't interfere with our facing action
+        if smartMove.current and smartMove.current.runningHook then
+            windower.ffxi.run(false)
+        elseif smartMove:getJobInfo() ~= nil then
+            smartMove:cancelJob()
+        end
+    end
+
     -- Face toward a target
     context.faceTarget = function(target)
         if reactions.blocksMovement() then return false end
@@ -4473,14 +4482,18 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         if type(target) == 'string' then target = context[target] end
         if type(target) ~= 'table' or target.id == nil then return end
 
-        -- Cancel any follow job in progress so it doesn't interfere with our facing action
-        if smartMove.current and smartMove.current.runningHook then
-            windower.ffxi.run(false)
-        elseif smartMove:getJobInfo() ~= nil then
-            smartMove:cancelJob()
-        end
-
+        stopForFacing()
         return directionality.faceTarget(target.mob or target) ~= nil
+    end
+
+    context.turn = function(heading)
+        if type(heading) ~= 'number' or not (math.abs(heading) < math.huge)
+            or reactions.blocksMovement() then return false end
+        heading = heading % 360
+        if heading > 180 then heading = heading - 360 end
+        stopForFacing()
+        directionality.faceDirection(directionality.degToRad(heading))
+        return true
     end
 
     --------------------------------------------------------------------------------------
@@ -5217,6 +5230,10 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             local guard=require('./lib/action-errors')
             local hook={name='Waypoint '..phase, importedFrom=routeKey, commands={}}
             if guard.compileCommandList(hook,point[phase],phase,hook.commands) then
+                local ffxi=windower.ffxi
+                hook.waypointScope=require('./lib/target-selectors').waypointScope(
+                    context,routeKey and options,ffxi.get_party and ffxi.get_party(),
+                    ffxi.get_player and ffxi.get_player(),globals and globals.ipc_job_info)
                 guard.commands(hook,context,phase)
             end
         end
@@ -5352,17 +5369,40 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         return
     end
 
+    local function squaredMobDistanceBounds(minimum, maximum)
+        if type(minimum)=='number' and type(maximum)=='number'
+            and minimum >= 0 and minimum < math.huge and maximum >= minimum then
+            return minimum * minimum, maximum * maximum
+        end
+    end
+
+    local function namedMobDistanceBounds(options)
+        assert(options.distance == nil, 'Use min_distance and max_distance in finder options')
+        local minimum, maximum = options.min_distance, options.max_distance
+        if minimum == nil and maximum == nil then return 0, 50 * 50 end
+        if minimum == nil then minimum = 0 end
+        if maximum == nil then maximum = math.huge end
+        return squaredMobDistanceBounds(minimum, maximum)
+    end
+
+    local function mobFinderArgs(...)
+        local args = {...}
+        local first = args[1]
+        if type(first) == 'table' and (first.min_distance ~= nil or first.max_distance ~= nil
+            or first.distance ~= nil) then return args end
+        return varargs(args)
+    end
+
     --------------------------------------------------------------------------------------
     context.findNextMob = function(...)
-        local names = varargs({...})
-
-        local max_distance = math.abs(math.min(tonumber(names[1]) or 50, 50))
-        local md = 'maxd: %.2f':format(max_distance)
-        
-        -- We have to square the max distance now, so avoid square rooting it multiple times later
-        max_distance = max_distance * max_distance
-        
-        md = 'maxd2: %.2f':format(max_distance)
+        local names = mobFinderArgs(...)
+        local minDistance, maxDistance
+        if type(names[1]) == 'table' then
+            minDistance, maxDistance = namedMobDistanceBounds(names[1])
+        else
+            minDistance, maxDistance = squaredMobDistanceBounds(0, math.abs(math.min(tonumber(names[1]) or 50, 50)))
+        end
+        if not minDistance then return end
 
         local best = nil
 
@@ -5375,7 +5415,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     mob and 
                     mob.spawn_type == SPAWN_TYPE_MOB and
                     mob.valid_target and
-                    mob.distance <= max_distance and
+                    mob.distance >= minDistance and mob.distance <= maxDistance and
                     (context.bt == nil or context.bt.id ~= mob.id) and              -- Only pick the mob that's not our current battle target
                     (mob.claim_id == 0 or partyInfo:canShareClaim(mob.claim_id))    -- Only pick mobs that we could actually claim
                 then
@@ -5408,28 +5448,24 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     -- nearest of those mobs will be returned. The result will be placed
     -- into the `mob` context symbol.
     context.findFirstMob = function(...)
-        local names = varargs({...})
+        local names = mobFinderArgs(...)
         local count = #names
 
         context.mob = nil
 
         if count > 0 then
+            local start = 1
             local distance = 50 * 50
-
-            if type(names[1]) == 'number' then
-                -- If all we have is a distance, we can just exit now
-                if count == 1 then
-                    return
-                end
-
-                distance = names[1]
-                distance = distance * distance
-
-                -- TODO: Might be better to just leave this element alone? It wouldn't match
-                -- any valid mob name, and removing stuff from an array can be costly.
-                --table.remove(names, 1)
-                names[1] = '#discard'
+            local minDistance, maxDistance
+            if type(names[1]) == 'table' then
+                minDistance, maxDistance = namedMobDistanceBounds(names[1])
+                if not minDistance then return end
+                start = 2
+            elseif type(names[1]) == 'number' then
+                distance = names[1] * names[1]
+                start = 2
             end
+            if count < start then return end
 
             local best = nil
             local besti = math.huge
@@ -5441,12 +5477,12 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     _mob.valid_target and
                     _mob.hpp and
                     _mob.hpp > 0 and
-                    _mob.distance -- and
-                    --_mob.distance <= distance 
+                    _mob.distance and
+                    (not minDistance or (_mob.distance >= minDistance and _mob.distance <= maxDistance))
                 then
                     local i = context.any(_mob.name, names)
                     if
-                        i and (
+                        i and i >= start and (
                             (i < besti) or
                             (i == besti and _mob.distance < bestd)
                         )
@@ -5458,7 +5494,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 end
             end
 
-            if best and best.distance < distance then
+            if best and (minDistance or best.distance < distance) then
                 local result = { symbol = best.name, mob = best }
                 initContextTargetSymbol(context, result)
 
@@ -5484,20 +5520,41 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         return false
     end
 
+    context.bearingInRange = function(target, spec, looker)
+        local start, sweep = directionality.parseBearingRange(spec)
+        return start ~= nil and directionality.bearingInRange(
+            looker or windower.ffxi.get_mob_by_target('me'), target, start, sweep)
+    end
+
     local function findMobMatching(identifier, distance, withAggro, predicate)
-        if distance == nil then distance = 50 end
+        local bearingStart, bearingSweep, looker
+        local minDistance, maxDistance
+        if type(distance) == 'table' then
+            assert(withAggro == nil, 'Use with_aggro in the finder options table')
+            local options = distance
+            minDistance, maxDistance = namedMobDistanceBounds(options)
+            withAggro = options.with_aggro
+            if options.bearing ~= nil then
+                bearingStart, bearingSweep = directionality.parseBearingRange(options.bearing)
+                if bearingStart == nil then return end
+                looker = windower.ffxi.get_mob_by_target('me')
+                if not looker then return end
+            end
+        else
+            if distance == nil then distance = 50 end
+            if type(distance) ~= 'number' or distance <= 0 then return end
+            minDistance, maxDistance = squaredMobDistanceBounds(0, distance)
+        end
 
         if 
-            type(distance) == 'number' and
-            distance > 0 and
+            minDistance and
             (identifier == nil or type(identifier) == 'number' or type(identifier) == 'string' or type(identifier) == 'table')
         then
             local mobs = windower.ffxi.get_mob_array()
-            local distanceSquared = distance * distance
             local nearest = nil
 
             for key, mob in pairs(mobs) do
-                if mob.distance <= distanceSquared then
+                if mob.distance >= minDistance and mob.distance <= maxDistance then
                     if
                         mob.spawn_type == SPAWN_TYPE_MOB and
                         mob.valid_target and
@@ -5509,7 +5566,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                         then
                             if
                                 (withAggro == nil or (mob.status == STATUS_ENGAGED) == (not not withAggro)) and
-                                (nearest == nil or nearest.distance > mob.distance)
+                                (nearest == nil or nearest.distance > mob.distance) and
+                                (not bearingStart or directionality.bearingInRange(looker, mob, bearingStart, bearingSweep))
                             then
                                 local accepted = true
                                 if predicate then
@@ -5695,38 +5753,40 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     --------------------------------------------------------------------------------------
-    -- Returns all mobs with the given names/IDs within the specified distance. If the
-    -- first argument is a number, it will be treated as the search radius; otherwise,
-    -- a distance value of 50 will be used by default.
+    -- The optional first argument is a radius or a table of distance bounds.
     context.findMobs = function(...)
         local count = 0
-        local distance = 50
-        local names = varargs({...})
+        local names = mobFinderArgs(...)
         local results = { }
         local start = 1
 
-        if type(names[1]) == 'number' then
-            distance = names[1]
+        local minDistance, maxDistance = 0, 50 * 50
+        local hasBounds = type(names[1]) == 'table'
+        if hasBounds then
+            minDistance, maxDistance = namedMobDistanceBounds(names[1])
+            start = 2
+        elseif type(names[1]) == 'number' then
+            if names[1] <= 0 then return end
+            minDistance, maxDistance = squaredMobDistanceBounds(0,names[1])
             start = 2
         end
 
         local identifiers = {}
         for i = start, #names do identifiers[#identifiers + 1] = names[i] end
 
-        if distance > 0 then
+        if minDistance then
             local mobs = windower.ffxi.get_mob_array()
-            local distanceSquared = distance * distance
 
             for key, mob in pairs(mobs) do
                 if 
                     mob.spawn_type == SPAWN_TYPE_MOB and
                     mob.valid_target and
                     mob.hpp > 0 and
-                    mob.distance <= distanceSquared and
+                    mob.distance >= minDistance and mob.distance <= maxDistance and
                     partyInfo:canShareClaimOnMob(mob)
                 then
                     if 
-                        names[1] == nil or
+                        names[1] == nil or (hasBounds and #identifiers == 0) or
                         matchesMobIdentifier(mob, identifiers)
                     then
                         mob.buffs = actionStateManager:getBuffsForMob(mob)

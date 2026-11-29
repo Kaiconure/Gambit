@@ -119,4 +119,43 @@ announce({name='Healer',offline=true})
 assert(not ipc.send(sender,'party','absent','~me',nil,function() return true end))
 ipc.tick(sender,os.clock()+36)
 assert(not ipc.send(sender,'all','stale','~me',nil,function() return true end))
+local selectors=require('./lib/target-selectors')
+local scopedSender,scopedLocal=client(leader,1,{
+    party1_leader=100,p1={name='Healer'},a10={name='Ally'},
+})
+local scopedParty,scopedPartyCommands=client({id=200,name='Healer',main_job='WHM'},2,
+    {party1_leader=100,p1={name=leader.name}})
+local scopedAlly,scopedAllyCommands=client({id=400,name='Ally',main_job='WAR'},1,{})
+local scopedNeighbor,scopedNeighborCommands=client({id=300,name='Neighbor',main_job='BLM'},1,{})
+local function deliverScoped()
+    for _, receiver in ipairs({scopedParty,scopedAlly,scopedNeighbor}) do
+        assert(ipc.receive(receiver,messages[#messages]))
+    end
+end
+assert(ipc.send(scopedSender,'all','other parties',{'alliance','~party'}))
+deliverScoped()
+assert(#scopedLocal==0 and #scopedPartyCommands==0 and scopedAllyCommands[1]=='other parties'
+    and #scopedNeighborCommands==0)
+assert(ipc.send(scopedSender,'all','outside alliance',{'zone','~alliance'}))
+deliverScoped()
+assert(#scopedLocal==0 and #scopedPartyCommands==0 and #scopedAllyCommands==1
+    and scopedNeighborCommands[1]=='outside alliance')
+assert(ipc.send(scopedSender,'zone','local alliance','alliance'))
+deliverScoped()
+assert(scopedLocal[1]=='local alliance' and #scopedPartyCommands==0
+    and scopedAllyCommands[2]=='local alliance' and #scopedNeighborCommands==1)
+assert(not ipc.send(scopedSender,'party','outside hook','~runners'))
+selectors.bindWaypointScope({names={leader.name}})
+assert(ipc.send(scopedSender,'party','non-runners','~runners'))
+deliverScoped()
+assert(#scopedLocal==1 and scopedPartyCommands[1]=='non-runners')
+assert(ipc.send(scopedSender,'all','runners or healers',{'runners','healer'}))
+deliverScoped()
+assert(scopedLocal[2]=='runners or healers' and scopedPartyCommands[2]=='runners or healers')
+selectors.bindWaypointScope({names={}})
+assert(ipc.send(scopedSender,'all','empty runner selection',{'runners','~party'}))
+deliverScoped()
+assert(#scopedLocal==2 and #scopedPartyCommands==2 and #scopedAllyCommands==2
+    and #scopedNeighborCommands==1)
+selectors.bindWaypointScope(nil)
 print('PASS: IPC context send domains, sender exclusion, live selectors, and literal command transport')

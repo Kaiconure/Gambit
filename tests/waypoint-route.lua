@@ -304,25 +304,75 @@ assert(not leg.blocking and leg:advance(0,now,0.33).finish,
 print('PASS: timed passthrough in both directions, fresh leg timeouts, and untimed boundaries')
 
 local calls={}
-context.record=function(value) calls[#calls+1]=value end
+local heading, lastTurn, stopped, runningHeading
+env.directionality={
+    facing=function() return false end,
+    faceDirection=function(value) heading,lastTurn=value,now end,
+    turnSettlingTime=function() return math.max(0,0.5-(now-lastTurn)) end,
+}
+env.windower.ffxi.run=function(value)
+    stopped=value==false
+    if stopped then stops=stops+1 else runningHeading=value end
+end
+context.record=function(value)
+    if value=='Zulu' or value=='resume' then
+        assert(stopped and now>=lastTurn+0.5)
+        assert(math.abs(heading-(value=='resume' and math.pi or 0))<0.001
+            or (value=='resume' and math.abs(heading+math.pi)<0.001))
+    end
+    if value=='through' then assert(not stopped and math.abs(runningHeading)<0.001) end
+    calls[#calls+1]=value
+end
+local function departLeg(job)
+    local thread=coroutine.create(function() return job:depart() end)
+    local before=#calls
+    local ok, result=coroutine.resume(thread)
+    assert(ok,result)
+    if coroutine.status(thread)=='suspended' then
+        assert(result==0.5 and #calls==before and stopped)
+        now=now+result
+        ok,result=coroutine.resume(thread)
+        assert(ok,result)
+    end
+    return result
+end
+local selectors=require('./lib/target-selectors')
+context.runnerNames=function() return table.concat(selectors.orderedNames(context,'runners'), ',') end
+env.windower.ffxi.get_party=function()
+    return {party1_leader=1,p0={name='Zulu',mob={id=1}},p1={name='Alpha',mob={id=2}}}
+end
+env.windower.ffxi.get_player=function() return {id=1,name='Zulu',main_job='WAR'} end
+env.globals.ipc_job_info={Alpha={main_job='WAR'}}
 local hooks={duration=10,points={
-    point(0,0,{onenter="record('unexpected')",onleave="record('start')"}),
+    point(0,0,{onenter="record('unexpected')",onleave="record(runnerNames())"}),
     point(10,0,{passthrough=true,onenter={"record('bend')","record('enter')"},onleave="record('through')"}),
     point(20,0,{onenter="record('arrive')",onleave="record('resume')"}),
 }}
 move.current,move.queue,move.cancel=nil,{},false
 move:resetWaypointRoutes()
-context.vars.waypoints_ex={active='hooks',data={hooks=hooks}}
+context.vars.waypoints_ex={active='hooks',data={hooks=hooks},runner='war.2',leader_only=false}
 me.x,me.y=0,0
 action=coroutine.create(request)
 assert(coroutine.resume(action))
 leg=move.queue[1]
 move.current,move.queue=leg,{}
-assert(leg:depart() and leg:depart())
+local settling=coroutine.create(function() return leg:depart() end)
+local began,delay=coroutine.resume(settling)
+assert(began and delay==0.5 and #calls==0)
+move.cancel=true
+now=now+delay
+local resumed,departed=coroutine.resume(settling)
+assert(resumed and not departed and #calls==0 and not leg.runningHook)
+move.cancel=false
+assert(departLeg(leg) and departLeg(leg))
 assert(not leg:advance(0,now,0.33).finish)
-assert(leg:depart() and leg:advance(0,now,0.33).finish)
+me.x=10
+local beforePassthrough=stops
+assert(departLeg(leg) and leg:advance(0,now,0.33).finish)
+assert(stops==beforePassthrough+1, 'only the next arrival hook stops movement')
 assert(coroutine.resume(action) and coroutine.status(action)=='dead')
-assert(table.concat(calls,',')=='start,bend,enter,through,arrive')
+assert(table.concat(calls,',')=='Zulu,bend,enter,through,arrive')
+assert(context.runnerNames()=='')
 move:stop()
 move.current,move.cancel=nil,false
 me.x=20
@@ -330,8 +380,8 @@ action=coroutine.create(request)
 assert(coroutine.resume(action))
 leg=move.queue[1]
 move.current,move.queue=leg,{}
-assert(leg:depart() and leg:depart())
-assert(table.concat(calls,',')=='start,bend,enter,through,arrive,resume')
+assert(departLeg(leg) and departLeg(leg))
+assert(table.concat(calls,',')=='Zulu,bend,enter,through,arrive,resume')
 print('PASS: waypoint command hooks, timed stop, passthrough, and departure after interruption')
 
 move.current,move.previousJob,move.queue,move.cancel=nil,nil,{},false
