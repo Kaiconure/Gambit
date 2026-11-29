@@ -1,7 +1,12 @@
 {
+  "vars": {
+    "configuration": {
+      "commands": ["gbt config -strat leader"]
+    }
+  },
   "idle": [
     {
-      "imports": ["follow-leader"]
+      "imports": ["configuration", "follow-leader"]
     }
   ],
   "mounted": [

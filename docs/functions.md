@@ -20,10 +20,16 @@ containing only exclusions starts with everyone in the domain. Use a single
 command argument, or pass `nil` as the second argument, to include everyone in
 the domain. An empty selector array sends nothing.
 
+`party`, `alliance`, and `zone` select the sender's party, alliance (including
+their party), and zone. The send function's scope still limits delivery.
+Update receiving Gambit clients to use these selectors with sends.
+
 ```lua
 sendParty('gbt config -strat nearest', '~me')
 sendZone('gbt config -d 20', {'mages', '~me'})
 sendParty('gbt show')
+send('gbt show', {'alliance', '~party'})
+sendZone('gbt show', 'alliance')
 ```
 
 Send predicates receive `recipient.x`, `y`, `z`, and horizontal `distance`
@@ -82,6 +88,28 @@ acting, and whether the target is alive, valid, and within 25 yalms.
 eligible mob. Pass `nil` for the identifier to search across all names. Omit
 `withAggro` or pass `nil` to accept either state, pass `false` for non-engaged
 mobs, or pass `true` for engaged mobs.
+
+`findMob(identifier, options)` and `findMobWhere(identifier, expression, options)`
+also accept `min_distance`, `max_distance`, `bearing`, and `with_aggro` in an
+options table. Distance bounds are inclusive. With only a maximum, the minimum
+is zero. With only a minimum, there is no upper bound. If both are omitted,
+the default maximum is 50 yalms. `findMobs`, `findFirstMob`, and `findNextMob`
+accept a distance-bounds table as their first argument.
+
+All supplied filters must match. A bearing uses degrees
+relative to the player's current heading, with 0 straight ahead and 180 behind.
+Ranges include both endpoints. `"340-20"` wraps across 0, and `"180+/-75"`
+covers 75 degrees to either side of straight behind.
+
+```lua
+findMob(nil, {min_distance = 15, max_distance = 20, bearing = "340-20", with_aggro = false})
+findMobWhere(nil, "hpp < 100", {bearing = "180+/-75"})
+findMobs({min_distance = 15, max_distance = 20}, "Lentic Toad")
+```
+
+`bearingInRange(target, range [, looker])` is also available in predicates.
+It uses the player's live heading by default. Supply a looker with position
+and heading to check the bearing from another reference.
 
 ## Relative positioning and following
 
@@ -202,8 +230,13 @@ in the configuration. If all points are disabled, the route stops.
 
 Individual points accept `onenter` and `onleave` in the same string or array
 format as action `commands`. `onenter` runs when navigation reaches the point,
-including at a passthrough point. `onleave` runs when navigation starts the
-next leg from that point. At a timed stop, those hooks can run on opposite
+including at a passthrough point. At a regular point, navigation stops and
+faces the next point before `onleave`. At a `passthrough` point, navigation
+starts moving toward the next point before `onleave` and keeps moving unless
+the hook stops it. Explicit pauses and reversals still pause the route before
+departure. The movement worker checks the next arrival after the hook returns,
+so a long-running passthrough hook can overshoot a nearby point. At a timed
+stop, the hooks can run on opposite
 sides of a battle. Starting already at a waypoint runs its departure hook
 without an arrival hook. A cancelled or timed-out inbound leg does not count
 as arrival. Hooks run in the movement worker, so use them for commands such
@@ -233,6 +266,15 @@ selector array such as `["war", "ranged"]` to restrict who runs the route.
 An empty array matches nobody. When `runner` is omitted or null, the route
 uses `leader_only` as before. The `"leader"` selector is equivalent to
 `leader_only: true`.
+
+Inside `onenter` and `onleave` hooks, `runners` selects the party members
+eligible to run that route. Gambit resolves the list when the hook starts.
+Use `partyNames('runners')` to inspect it, `sendParty(command, 'runners')`
+to send to it, or `sendParty(command, '~runners')` to send to the rest of
+the party. Roster lookups can use `{'*', '~runners'}` for that complement.
+`runners` is available only inside hooks and cannot define a route's runner
+list. Each runner can execute the hook, so use a sender condition for commands
+that should run once per party.
 
 The reference character skips following and alignment when the resolved partner
 is themselves, including when `follow_leader.target` explicitly names them.
@@ -409,6 +451,10 @@ applied). `partyMatches(targets, member)` tests membership; `member` defaults to
 selector syntax and leave `member`, enumerators, and target selection unchanged.
 Use `partyNames({'PLD', 'RUN'})[1]` for a consistent primary tank, or
 `partyMatches({'melee_dps', 'ranged'})` to test whether the current character is a DD.
+The `party` and `alliance` selectors also work in roster searches. They filter
+the search's roster, so `alliesByName({'alliance', '~party'})` finds members of
+the other alliance parties, while `partyNames('alliance')` stays within your party.
+`zone` is available in the send family.
 `selfMatches` checks yourself with the same selectors, accepting either an array
 (`selfMatches({'melee', 'ranged'})`) or separate strings
 (`selfMatches('melee', 'ranged')`). Exclusions work in either form, such as
@@ -640,6 +686,11 @@ For longer runs in one encounter, for example:
 For shorter attempts in a mage's job-specific common file, set the applicable object to `{"duration": 1, "retry_delay": 2}`. These options affect alignment attempts only, not camp movement, trust engagement, or background following. They do not change action ordering or make movement asynchronous.
 
 ## General facing checks
+
+`turn(heading)` faces an absolute heading in degrees. East is `0`, north is
+`90`, west is `180`, and south is `270` or `-90`. Headings wrap every
+360 degrees. Like `faceTarget`, it observes movement restrictions and can
+be used from a waypoint hook. It returns true when it issues the turn.
 
 `facing(looker, target, degreesThreshold)` returns a boolean indicating whether
 the looker's heading is within the specified angle of the direction to the

@@ -272,11 +272,16 @@ assert(anchorContext.partyAnchorByName({'WHM'}, 30, false) == candidates[1])
 print('PASS: stable member anchors, reselection, range, death, optional self exclusion and empty targets')
 
 local function named(id, name, job)
-    return {id=id,name=name,main_job=job,isNameMatch=function(value)
+    return {id=id,index=id,name=name,main_job=job,isNameMatch=function(value)
         return value == name:lower()
     end}
 end
 local alpha, zulu, scholar = named(10,'Alpha','WHM'), named(20,'Zulu','WHM'), named(30,'Beta','SCH')
+local scopedRoster = {p0=zulu,p1=alpha,a11=scholar}
+assert(table.concat(selectors.resolve(scopedRoster, 'party'), ',') == 'Alpha,Zulu')
+assert(table.concat(selectors.resolve(scopedRoster, 'alliance'), ',') == 'Alpha,Beta,Zulu')
+assert(table.concat(selectors.orderedNames(scopedRoster, 'alliance'), ',') == 'Alpha,Zulu')
+assert(#selectors.orderedNames(scopedRoster, 'runners') == 0)
 for _, roster in ipairs({{p0=zulu,p1=scholar,p2=alpha}, {p0=alpha,p1=zulu,p2=scholar}}) do
     assert(table.concat(selectors.resolve(roster, {'WHM','SCH'}), ',') == 'Alpha,Zulu,Beta')
     local ordered = selectors.order(roster, {scholar,zulu,alpha}, {'Zulu','healers'})

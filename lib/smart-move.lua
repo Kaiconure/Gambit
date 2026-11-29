@@ -322,7 +322,11 @@ local function sm_movement_exp(self, job)
             windower.ffxi.run(false)
             return 0.15
         end
-        if job.depart and not job:depart() then return end
+        if job.depart then
+            local ready, ranHook = job:depart()
+            if not ready then return end
+            if ranHook then return 0.01 end -- Refresh position and heading before running.
+        end
         
         -- Get the new vectors
         local vme2 = coordVector(me)
@@ -345,7 +349,7 @@ local function sm_movement_exp(self, job)
                 job.runHeading=nil
                 if transition.stop then
                     windower.ffxi.run(false)
-                    if not transition.finish then windower.ffxi.turn(hdg2) end
+                    if not transition.finish then directionality.faceDirection(hdg2) end
                     paused=false
                     local remaining=transition.pause
                     while remaining>0 and not self.shutting_down and not self.cancel and job:is_valid() do
@@ -354,11 +358,18 @@ local function sm_movement_exp(self, job)
                         remaining=remaining-slice
                     end
                     if transition.finish or self.shutting_down or self.cancel or not job:is_valid() then return end
-                    if job.depart and not job:depart() then return end
+                end
+                if job.depart then
+                    local ready, ranHook = job:depart()
+                    if not ready then return end
+                    if ranHook then
+                        hdg=job.runHeading or hdg2
+                        return 0.01
+                    end
+                end
+                if transition.stop then
                     job.runHeading=hdg2
                     windower.ffxi.run(hdg2)
-                elseif job.depart and not job:depart() then
-                    return
                 end
             end
         end
@@ -979,24 +990,53 @@ function smartMove:waypointRoute(config, owner, routeKey, battleScope, waitForLe
             (self.runningHook or self.legFinished or not self.routePlan:timedOut(now))
     end
     job.cycle=function(self) return self:is_valid() end
+    local function hasHook(job, point, phase)
+        local commands=point[phase]
+        return job.runHook and commands and (type(commands)~='table' or next(commands)~=nil)
+    end
     local function executeHook(job, point, phase)
-        if not job.runHook or not point[phase] then return end
         job.runningHook=true
         job.runHook(point,phase)
         job.runningHook=false
         plan.started=os.clock()
     end
-    job.depart=function(job)
-        if self.shutting_down or self.cancel or not self:canMove(owner) or not job:is_valid() then
-            return false
-        end
-        if pendingLeave and #plan.points>1 then
-            local point=plan.points[pendingLeave]
-            pendingLeave=nil
-            saveProgress()
-            executeHook(job,point,'onleave')
-        end
+    local function canDepart(job)
         return not self.shutting_down and not self.cancel and self:canMove(owner) and job:is_valid()
+    end
+    job.depart=function(job)
+        if not canDepart(job) then return false end
+        if not pendingLeave or #plan.points<=1 then return true end
+        local point=plan.points[pendingLeave]
+        local runLeave=hasHook(job,point,'onleave')
+        if runLeave then
+            local me=windower.ffxi.get_mob_by_target('me')
+            if not me or not me.x or not me.y then return false end
+            local nextPoint=plan:point()
+            local dx,dy=nextPoint.x-me.x,nextPoint.y-me.y
+            if point.passthrough and (dx~=0 or dy~=0) then
+                job.runHeading=-math.atan2(dy,dx)
+                windower.ffxi.run(job.runHeading)
+            else
+                windower.ffxi.run(false)
+            end
+            if not point.passthrough and (dx~=0 or dy~=0) then
+                -- Settling belongs to the hook, so it cannot consume the next leg's time.
+                job.runningHook=true
+                if not directionality.facing(me,nextPoint,5) then
+                    directionality.faceDirection(-math.atan2(dy,dx))
+                end
+                local settle=directionality.turnSettlingTime()
+                if settle>0 then coroutine.sleep(settle) end
+                local ready=canDepart(job)
+                job.runningHook=false
+                if not ready then return false end
+            end
+        end
+        pendingLeave=nil
+        saveProgress()
+        if not runLeave then return true end
+        executeHook(job,point,'onleave')
+        return canDepart(job),true
     end
     job.advance=function(self,distance,now,defaultTolerance,passed)
         local fresh=self.heartbeat==nil or now-self.refreshed<=self.heartbeat
@@ -1007,7 +1047,7 @@ function smartMove:waypointRoute(config, owner, routeKey, battleScope, waitForLe
             pendingLeave=plan.index
             local transition=self.routePlan:advance(now)
             saveProgress()
-            if point.onenter and self.runHook and (transition or not previousArrival) then
+            if hasHook(self,point,'onenter') and (transition or not previousArrival) then
                 windower.ffxi.run(false)
                 executeHook(self,point,'onenter')
             end

@@ -11,26 +11,32 @@ function directionality.turnSettlingTime()
     return lastTurnAt and math.max(0, 0.5 - (os.clock() - lastTurnAt)) or 0
 end
 
--- Pure horizontal facing check. Headings use Windower radians; tolerance is
--- degrees. Accept raw entities, context symbols, or ordinary position tables.
-directionality.facing = function(looker, target, degreesThreshold)
-    local function finite(value)
-        return type(value)=='number' and value==value and math.abs(value)<math.huge
-    end
-    local function field(entity,key)
-        if type(entity)~='table' then return end
-        if entity[key]~=nil then return entity[key] end
-        if type(entity.mob)=='table' then return entity.mob[key] end
-    end
-    if degreesThreshold==nil then degreesThreshold=10 end
-    if not finite(degreesThreshold) then return false end
+local function finite(value)
+    return type(value)=='number' and math.abs(value)<math.huge
+end
+
+local function field(entity,key)
+    if type(entity)~='table' then return end
+    if entity[key]~=nil then return entity[key] end
+    if type(entity.mob)=='table' then return entity.mob[key] end
+end
+
+local function relativeBearing(looker,target)
     local x,y,heading=field(looker,'x'),field(looker,'y'),field(looker,'heading')
     local tx,ty=field(target,'x'),field(target,'y')
-    if not finite(x) or not finite(y) or not finite(heading) or not finite(tx) or not finite(ty) then return false end
+    if not finite(x) or not finite(y) or not finite(heading) or not finite(tx) or not finite(ty) then return end
     local dx,dy=tx-x,ty-y
-    if dx==0 and dy==0 then return false end -- No direction to a coincident point.
-    local bearing=-math.atan2(dy,dx)
-    local delta=(heading-bearing+math.pi)%(2*math.pi)-math.pi
+    if dx==0 and dy==0 then return end
+    return -math.atan2(dy,dx)-heading
+end
+
+-- Pure horizontal facing check. Headings use Windower radians; tolerance is degrees.
+directionality.facing = function(looker, target, degreesThreshold)
+    if degreesThreshold==nil then degreesThreshold=10 end
+    if not finite(degreesThreshold) then return false end
+    local bearing=relativeBearing(looker,target)
+    if not bearing then return false end
+    local delta=(bearing+math.pi)%(2*math.pi)-math.pi
     return math.abs(delta)<=math.min(180,math.abs(degreesThreshold))*math.pi/180+1e-12
 end
 
@@ -40,6 +46,33 @@ end
 
 directionality.degToRad = function(deg)
     return deg * math.pi / 180.0
+end
+
+local degrees = '([+-]?%d*%.?%d+)'
+function directionality.parseBearingRange(spec)
+    if type(spec) ~= 'string' then return end
+    local center, radius = spec:match('^%s*' .. degrees .. '%s*%+/%-%s*' .. degrees .. '%s*$')
+    if center then
+        center, radius = tonumber(center), tonumber(radius)
+        if finite(center) and finite(radius) and radius >= 0 then
+            return (center % 360 - radius % 360) % 360, math.min(radius * 2, 360)
+        end
+        return
+    end
+    local start, stop = spec:match('^%s*' .. degrees .. '%s*%-%s*' .. degrees .. '%s*$')
+    start, stop = tonumber(start), tonumber(stop)
+    if finite(start) and finite(stop) then
+        local sweep = stop - start
+        return start % 360, math.abs(sweep) >= 360 and 360 or sweep % 360
+    end
+end
+
+function directionality.bearingInRange(looker, target, start, sweep)
+    local bearing = relativeBearing(looker,target)
+    if not bearing or not start then return false end
+    local offset = (directionality.radToDeg(bearing) - start) % 360
+    local epsilon = 1e-9
+    return offset <= sweep + epsilon or offset >= 360 - epsilon
 end
 
 directionality.vectorAngle = function(vn1, vn2)

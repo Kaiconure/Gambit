@@ -1,25 +1,42 @@
 local f = assert(io.open('lib/action-context.lua')); local source = f:read('*all'); f:close()
 source = source:gsub("('[^'\r\n]*'):format", '(%1):format'):gsub('("[^"\r\n]*"):format', '(%1):format')
-local body = assert(source:match('(local function matchesMobIdentifier.-)\n    %-%-%-%-'))
+local body = assert(source:match('(local function squaredMobDistanceBounds.-context%.findMobWhere = function.-\n    end)'))
 body = body .. '\n' .. assert(source:match('(context%.findMobs = function.-)\n    %-%-%-%-'))
 local context = {}
+local directionFile=assert(io.open('lib/directionality.lua'))
+local directionSource=directionFile:read('*a')
+directionFile:close()
+local directionality=assert(loadstring((directionSource:gsub("('[^'\r\n]*'):format", '(%1):format'))))()
+local me={x=0,y=0,heading=0}
+local function findName(value, values)
+    for i, entry in ipairs(values) do
+        if type(entry) == 'string' and value:lower() == entry:lower() then return i end
+    end
+end
+context.any=findName
 local claims = {}
 local partyInfo = dofile('lib/party-info.lua')
 partyInfo.p_by_id[10] = {}
 partyInfo.a1_by_id[11] = {}
 local sharedClaim = false
+local farDistance = 30
 setfenv(partyInfo.canShareClaim, setmetatable({hasBuff=function() return sharedClaim end}, {__index=_G}))
 local function mobs()
     return {
-        {id=100,index=1,name='Alpha',distance=100,spawn_type=16,valid_target=true,hpp=100,status=1},
-        {id=200,index=2,name='Beta',distance=25,spawn_type=16,valid_target=true,hpp=100,status=0,claim_id=claims[200]},
-        {id=300,index=3,name='Alpha',distance=900,spawn_type=16,valid_target=true,hpp=100,status=1},
+        {id=100,index=1,name='Alpha',x=-10,y=0,distance=100,spawn_type=16,valid_target=true,hpp=100,status=1},
+        {id=200,index=2,name='Beta',x=5,y=0,distance=25,spawn_type=16,valid_target=true,hpp=100,status=0,claim_id=claims[200]},
+        {id=300,index=3,name='Alpha',x=0,y=-farDistance,distance=farDistance^2,spawn_type=16,valid_target=true,hpp=100,status=1},
     }
 end
 local env = setmetatable({context=context, SPAWN_TYPE_MOB=16, STATUS_ENGAGED=1,
     partyInfo=partyInfo,
+    directionality=directionality,
     executionFactory=dofile('lib/execution-factory.lua'),
-    windower={ffxi={get_mob_array=mobs}}, settings={verbosity=0}, VERBOSITY_DEBUG=9,
+    windower={ffxi={get_mob_array=mobs,get_mob_by_target=function() return me end,get_mob_by_id=function(id)
+        for _,mob in ipairs(mobs()) do if mob.id==id then return mob end end
+    end}}, settings={verbosity=0}, VERBOSITY_DEBUG=9,
+    arrayIndexOfStrI=function(values,value) return findName(value,values) end,
+    initContextTargetSymbol=function(_,symbol) symbol.id=symbol.mob.id end,
     actionStateManager={getBuffsForMob=function() return {} end},
     varargs=function(args) if #args==1 and type(args[1])=='table' then return args[1] end return args end,
     arrayAppend=function(t,v) t[#t+1]=v end,
@@ -35,6 +52,39 @@ assert(context.findMob(nil,20,true).id==100)
 assert(context.findMob(nil,20,false).id==200)
 assert(context.findMob('Alpha',20,false)==nil)
 assert(context.findMob(nil,4)==nil)
+assert(context.findMob(nil,{min_distance=5,max_distance=10}).id==200)
+assert(context.findMob(nil,{min_distance=5.5,max_distance=10}).id==100)
+assert(context.findMob(nil,{min_distance=10,max_distance=10}).id==100)
+assert(context.findMob(nil,{min_distance=5.5}).id==100)
+assert(context.findMob(nil,{max_distance=5}).id==200)
+farDistance=60
+assert(not context.findMob(300,{}))
+assert(context.findMob(300,{min_distance=60}).id==300)
+farDistance=30
+assert(context.findMob(nil,{min_distance=10,max_distance=5})==nil)
+assert(context.findMob(nil,{min_distance=-1,max_distance=10})==nil)
+assert(context.findMob(nil,'5-10')==nil)
+assert(not pcall(context.findMob,nil,{distance='5-10'}))
+assert(context.findMob(nil,'nearby')==nil)
+assert(context.findMob(nil,{min_distance=5,max_distance=10,bearing='340-20',with_aggro=false}).id==200)
+assert(context.findMob(nil,{min_distance=5,max_distance=10,bearing='180+/-75',with_aggro=true}).id==100)
+assert(not context.findMob(nil,{bearing='180+/-75',with_aggro=false}))
+assert(not context.findMob(nil,{min_distance=6,max_distance=10,bearing='340-20'}))
+assert(not context.findMob(nil,{bearing='invalid'}))
+assert(not pcall(context.findMob,nil,{bearing='340-20'},false))
+assert(context.findMobWhere(nil,'mob.id == 100',{bearing='180+/-75'}).id==100)
+assert(context.findMobWhere(nil,[[bearingInRange(mob, "340-20")]],20).id==200)
+me.heading=math.pi
+assert(context.findMob(nil,{bearing='340-20'}).id==100)
+me.heading=0
+assert(context.findMobWhere(nil,'distance == 10',{min_distance=5.5,max_distance=10}).id==100)
+assert(context.findNextMob({min_distance=10,max_distance=10},'Alpha').id==100)
+assert(context.findFirstMob({min_distance=5,max_distance=5},'Alpha','Beta').id==200)
+assert(context.findFirstMob({min_distance=10,max_distance=5},'Alpha')==nil)
+assert(context.findFirstMob(10,'Alpha')==nil) -- The legacy numeric cutoff is exclusive.
+assert(#context.findMobs({min_distance=5,max_distance=10},'Alpha','Beta')==2)
+assert(#context.findMobs({min_distance=5,max_distance=10})==2)
+assert(context.findMobs({min_distance=10,max_distance=5},'Alpha')==nil)
 assert(context.findMob(300,20)==nil)
 assert(context.findMob('alpha',20).distance==10)
 assert(#context.findMobs(20,{'ALPHA',200})==2)

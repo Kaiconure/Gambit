@@ -3,6 +3,7 @@ local json = require('./lib/jsonlua')
 local entityPosition = require('./lib/entity-position')
 local ipc = {}
 local prefix = 'gbt-send-v1 '
+local scopedPrefix = 'gbt-send-v2 '
 local presencePrefix = 'gbt-presence-v1 '
 local domains = {all=true, party=true, zone=true}
 local online, announced, nextAnnouncement = {}, nil, 0
@@ -71,10 +72,20 @@ local function recipients(targets)
     return result
 end
 
+local function matchesSelectors(player, message, isLeader, isSender, inZone)
+    local groups = message.groups
+    if groups and groups.ZONE then
+        groups = setmetatable({ZONE=inZone and {player.name} or {}}, {__index=groups})
+    end
+    return selectors.matchesPlayer(player,message.targets,isLeader,isSender,groups)
+end
+
 local function matches(windower, player, party, message, isSender)
+    local info = (message.domain == 'zone' or (message.groups and message.groups.ZONE))
+        and windower.ffxi.get_info()
+    local inZone = info and info.zone == message.zone
     if message.domain == 'zone' then
-        local info = windower.ffxi.get_info()
-        if not info or info.zone ~= message.zone then return false end
+        if not inZone then return false end
     elseif message.domain == 'party' and not isSender then
         local sameParty = false
         for index=1,5 do
@@ -92,7 +103,7 @@ local function matches(windower, player, party, message, isSender)
         end
         return false
     end
-    return selectors.matchesPlayer(player,message.targets,party.party1_leader==player.id,isSender)
+    return matchesSelectors(player,message,party.party1_leader==player.id,isSender,inZone)
 end
 
 local function filterNames(windower, message, player, info, party, predicate)
@@ -111,7 +122,7 @@ local function filterNames(windower, message, player, info, party, predicate)
     for key, entry in pairs(candidates) do
         local inZone=entry.zone==info.zone
         if (message.domain~='party' or partyNames[key]) and (message.domain~='zone' or inZone)
-            and selectors.matchesPlayer(entry,message.targets,entry.is_party_leader==true,key==player.name:lower()) then
+            and matchesSelectors(entry,message,entry.is_party_leader==true,key==player.name:lower(),inZone) then
             local mob=inZone and windower.ffxi.get_mob_by_id(entry.id) or nil
             if mob and mob.name~=entry.name then mob=nil end
             local valid=mob and mob.valid_target==true or false
@@ -134,8 +145,20 @@ function ipc.send(windower, domain, command, targets, findPrimaryTank, predicate
     local info = windower.ffxi.get_info()
     if not player or not info or not info.zone or info.zone <= 0 then return false end
     local party = windower.ffxi.get_party() or {}
+    local groups = {}
     for index,target in ipairs(selected) do
         local key = target:lower()
+        local group = key:match('^~?%^?([a-z_]+)$')
+        if group == 'party' or group == 'alliance' then
+            local label = group:upper()
+            groups[label] = groups[label] or selectors.rosterNames(party,group=='alliance',player.name)
+        elseif group == 'zone' then
+            groups.ZONE = true
+        elseif group == 'runners' then
+            local runners = selectors.waypointRunners()
+            if not runners then return false end
+            groups.RUNNERS = runners
+        end
         local exclusion, slot = key:match('^(~?)(p[0-5])$')
         local member = slot and party[slot]
         local tankExclusion, otherOnly = key:match('^(~?)(%^?)primary_tank$')
@@ -149,13 +172,15 @@ function ipc.send(windower, domain, command, targets, findPrimaryTank, predicate
         if member and member.name then selected[index] = exclusion..member.name end
     end
     local message = {domain=domain,sender=player.name,zone=info.zone,targets=selected,command=command}
+    if next(groups) then message.groups=groups end
     if predicate then
         message.targets=filterNames(windower,message,player,info,party,predicate)
         message.exact=true
+        message.groups=nil
         selected=message.targets
     end
     if #selected == 0 then return false end
-    windower.send_ipc_message(prefix..json.stringify(message))
+    windower.send_ipc_message((message.groups and scopedPrefix or prefix)..json.stringify(message))
     if matches(windower,player,party,message,true) then windower.send_command(command) end
     return true
 end
@@ -165,11 +190,28 @@ function ipc.receive(windower, payload)
         observePresence(windower,payload:sub(#presencePrefix+1))
         return true
     end
-    if type(payload) ~= 'string' or payload:sub(1,#prefix) ~= prefix then return false end
-    local ok, message = pcall(json.parse,payload:sub(#prefix+1))
+    if type(payload) ~= 'string' then return false end
+    local scoped = payload:sub(1,#scopedPrefix) == scopedPrefix
+    if not scoped and payload:sub(1,#prefix) ~= prefix then return false end
+    local wirePrefix = scoped and scopedPrefix or prefix
+    local ok, message = pcall(json.parse,payload:sub(#wirePrefix+1))
     if not ok or type(message) ~= 'table' or not domains[message.domain] or type(message.sender) ~= 'string'
         or type(message.zone) ~= 'number' or message.zone <= 0 or type(message.targets) ~= 'table'
         or type(message.command) ~= 'string' or not message.command:match('%S') then return true end
+    if scoped then
+        if type(message.groups) ~= 'table' then return true end
+        for group, names in pairs(message.groups) do
+            if group == 'ZONE' then
+                if names ~= true then return true end
+            elseif group == 'PARTY' or group == 'ALLIANCE' or group == 'RUNNERS' then
+                if type(names) ~= 'table' or not recipients(names) then return true end
+            else
+                return true
+            end
+        end
+    else
+        message.groups=nil
+    end
     if message.exact==true then
         if not recipients(message.targets) then return true end
     else

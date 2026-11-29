@@ -53,6 +53,9 @@ function guard.evaluate(action, context, fn, stage, expression)
     end
     local thread = coroutine.create(function()
         setfenv(fn, context)
+        if action.waypointScope then
+            require('./lib/target-selectors').bindWaypointScope(action.waypointScope)
+        end
         return fn()
     end)
     local result = pack(coroutine.resume(thread))
