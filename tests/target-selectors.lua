@@ -2,6 +2,7 @@ local selectors = require('./lib/target-selectors')
 local requiredPlayer={name='Tester',main_job='GEO'}
 assert(selectors.matchesPlayer(requiredPlayer,{'BLM','GEO'}))
 assert(selectors.matchesPlayer(requiredPlayer,{'mages'}))
+assert(not selectors.matchesPlayer(requiredPlayer,{'geo.1'}))
 assert(not selectors.matchesPlayer(requiredPlayer,{'WAR'}))
 assert(not selectors.matchesPlayer(requiredPlayer,{'*','~GEO'}))
 assert(not selectors.matchesPlayer(requiredPlayer,{'^mages'}))
@@ -22,6 +23,22 @@ assert(table.concat(selectors.resolve(leaderParty,{'^leader','Other'}),',')=='Ot
 assert(selectors.partyHasJob(leaderParty,'^leader'))
 leaderParty.p1.is_participant=false
 assert(not selectors.partyHasJob(leaderParty,'leader'))
+local indexedParty = {
+    p0={name='Zulu',main_job='WAR',is_participant=true},
+    p1={name='Alpha',main_job='WAR',is_participant=true},
+    p2={name='Cleric',main_job='WHM',is_participant=true},
+    p3={name='Bardic',main_job='SCH',is_participant=true},
+}
+indexedParty.me = indexedParty.p1
+assert(table.concat(selectors.orderedNames(indexedParty, {'war.2','WAR.1','healer.1'}), ',') == 'Zulu,Alpha,Bardic')
+assert(selectors.orderedNames(indexedParty, '^war.1')[1] == 'Zulu')
+assert(table.concat(selectors.orderedNames(indexedParty, {'war','~war.1'}), ',') == 'Zulu')
+assert(#selectors.orderedNames(indexedParty, {'war.1','~Alpha'}) == 0)
+assert(selectors.partyHasJob(indexedParty, 'war.2'))
+assert(#selectors.orderedNames(indexedParty, 'war.0') == 0)
+indexedParty.p0 = nil
+assert(#selectors.orderedNames(indexedParty, 'war.2') == 0)
+assert(not selectors.partyHasJob(indexedParty, 'war.2'))
 assert(#selectors.resolve(leaderParty,'leader')==1)
 leaderParty.p1=nil
 assert(#selectors.resolve(leaderParty,'leader')==0)

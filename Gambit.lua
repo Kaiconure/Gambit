@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.7.7'
+__version = '1.0.7.8'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -53,7 +53,9 @@ images = require('images')
 
 skillchain_helper = require('lib/skillchain-helper')
 local selfSpellState = require('./lib/self-spell-state')
+local actionWait = require('./lib/action-wait')
 local contextSend = require('./lib/context-send')
+local partyAggro = require('./lib/party-aggro')
 local selfActionState = require('./lib/self-action-state')
 local actionObservation = require('./lib/action-observation')
 local partyAlignment = require('./lib/party-alignment')
@@ -364,9 +366,20 @@ end
 
 -- Player status change
 local lastLeaderSettingsCheck = 0
+local function configurePartyAggro()
+    local zone = globals.logged_in and settings and settings.enhancedAggroDetection
+        and globals.currentZone
+    partyAggro.configure(zone and zone.id > 0 and zone.id or nil)
+    return zone and zone.id > 0
+end
+
 windower.register_event('prerender', function()
     local now = os.clock()
+    if configurePartyAggro() then partyAggro.tick(windower, now, os.time()) end
     selfSpellState.expire(actionStateManager,globals,now)
+    if globals.isRangedAttacking and not actionStateManager:getRangedAttack() then
+        globals.isRangedAttacking = false
+    end
     if now - lastLeaderSettingsCheck < 1 then return end
     lastLeaderSettingsCheck = now
     if globals.logged_in then contextSend.tick(windower,now) end
@@ -417,6 +430,7 @@ windower.register_event('zone change', function(zone_id)
     end
 
     require('./lib/reactions').clear('zone changed')
+    partyAggro.reset()
     require('./lib/session-variables').reset('panel_checklists')
     require('./lib/session-variables').reset('panel_branches')
     require('./lib/follow-distance').resetTransient()
@@ -429,6 +443,7 @@ windower.register_event('zone change', function(zone_id)
 
     -- Clear tracking info
     actionStateManager:clearOthersSpells()
+    actionStateManager:clearTrackedTrustBuffs()
 
     local player = windower.ffxi and windower.ffxi.get_player()
     if
@@ -557,7 +572,10 @@ windower.register_event('load', function()
             actionStateManager:observeEnemyAction(observation)
         end,
         afterEnemy=reportEnemyObservation,
-        afterAction=function(action) return handleActionEffects(action) end,
+        afterAction=function(action)
+            if configurePartyAggro() then partyAggro.observe(action, windower.ffxi, os.clock(), os.time()) end
+            return handleActionEffects(action)
+        end,
         schedule=function(fn,delay) return coroutine.schedule(fn,delay) end,
         report=function(message) writeError('[events] '..message) end,
         notifyWeakness=function(message) writeMessage('[abyssea] '..message) end,
@@ -738,7 +756,9 @@ windower.register_event('login', function ()
 end)
 
 windower.register_event('logout', function()
+    actionStateManager:clearTrackedTrustBuffs()
     contextSend.reset(windower)
+    partyAggro.reset()
     partyAlignment.reset()
     globals.last_ability = nil
     globals.last_spell = nil
@@ -816,35 +836,24 @@ windower.register_event('action', function(action)
     end
 
     local player        = windower.ffxi.get_player()
-    if not player then
+    if not player or action.actor_id ~= player.id then
         return
     end
-    local playerId      = player.id
-    local actorId       = action.actor_id
-    local isSelf        = actorId == playerId
-    local actor         = windower.ffxi.get_mob_by_id(actorId)
-    local isActorValid  = actor 
-        and actor.valid_target 
-        and actor.hpp 
-        and actor.hpp > 0
+    local started = action.category == CATEGORY_RANGED_START and action.param == PARAM_STARTED
+    local interrupted = action.category == CATEGORY_RANGED_INTERRUPT and action.param == PARAM_INTERRUPTED
+    local completed = action.category == CATEGORY_RANGED_END
+    if not (started or interrupted or completed) then return end
 
-    if isActorValid then
-        local isRangedStart         = action.category == CATEGORY_RANGED_START and action.param == PARAM_STARTED
-        local isRangedInterrupted   = action.category == CATEGORY_RANGED_INTERRUPT and action.param == PARAM_INTERRUPTED
-        local isRangedSuccessful    = action.category == CATEGORY_RANGED_END
-        local isRangedComplete      = isRangedInterrupted or isRangedSuccessful
-
-        -- NOTE: For now, ranged tracking is only for self
-        if isSelf then
-            if isRangedStart then
-                globals.isRangedAttacking = true
-                actionStateManager:markRangedAttackStart()
-            elseif isRangedComplete then
-                globals.isRangedAttacking = false
-                actionStateManager:markRangedAttackCompleted(isRangedSuccessful)
-            end
-        end
+    globals.isRangedAttacking = started
+    if started then
+        actionStateManager:markRangedAttackStart()
+    else
+        actionStateManager:markRangedAttackCompleted(completed)
     end
+    local target = action.targets and action.targets[1]
+    actionWait.observe({kind='ranged_attack', phase=started and 'mid' or 'post',
+        id=not interrupted and 0 or nil, target_id=target and target.id,
+        outcome=completed and 'completed' or (interrupted and 'interrupted' or nil)},os.clock())
 end)
 
 ---------------------------------------------------------------------
@@ -904,7 +913,9 @@ windower.register_event('ipc message', function (msg)
 
     --printDebug('IPC message received: [%s]':format(msg))
 
-    if contextSend.receive(windower,msg) or partyAlignment.receive(msg) then return end
+    configurePartyAggro()
+    if partyAggro.receive(windower,msg,os.clock(),os.time())
+        or contextSend.receive(windower,msg) or partyAlignment.receive(msg) then return end
     msg = msg or ''--string.lower(msg or '')
 
     local split = msg:split(' ', string.encoding.shift_jis)
@@ -966,6 +977,7 @@ windower.register_event('ipc message', function (msg)
         
         globals.ipc_positions[tostring(key)] = {
             id = id,
+            name = getArgValue(args, '-name'),
             index = index,
             t = os.clock(),
             zone = zone,
@@ -1015,7 +1027,11 @@ windower.register_event('ipc message', function (msg)
                     (sender and sender.valid_target) and
                     (target and target.valid_target) and
                     target.index == target_index and
-                    target.spawn_type == SPAWN_TYPE_MOB
+                    target.spawn_type == SPAWN_TYPE_MOB and
+                    (not settings.enhancedAggroDetection or
+                        (partyAggro.inLocalRange(target, windower.ffxi.get_mob_by_target('me'), settings)
+                            and (target.status ~= STATUS_ENGAGED
+                                or partyAggro.eligible(target, partyInfo, os.time()))))
                 then
                     local player = windower.ffxi.get_player()
                     if player.status == STATUS_IDLE and sender.id ~= player.id then
@@ -1248,7 +1264,7 @@ local function reaction_statusAddition(action, actor, target, reaction, param, b
             target,
             buff.id,
             true,
-            action.duration or 60,
+            action.duration or ((target.spawn_type ~= SPAWN_TYPE_TRUST or actor.id ~= me.id) and 60 or nil),
             actor.id == me.id,
             actor
         )
@@ -1669,13 +1685,12 @@ local _handle_actionMessageChunk = function(id, data)
     -- Expiring actions
 
     local targetId = tonumber(packet['Target']) or 0
-    local message = tonumber(packet['Message']) or 0
+    local message = (tonumber(packet['Message']) or 0) % 32768
     local target = windower.ffxi.get_mob_by_id(targetId)
 
-    if 
-        target and
-        target.valid_target and
-        (target.spawn_type == SPAWN_TYPE_MOB or target.spawn_type == SPAWN_TYPE_TRUST or target.spawn_type == SPAWN_TYPE_PET) and
+    if message == 6 or message == 20 or message == 273 then
+        actionStateManager:removeTrackedTrustBuff(targetId)
+    elseif
         (
             message == 206 or   -- These are the message codes for effects wearing off or being removed.
             message == 204 or   --  Refer to: https://github.com/Windower/Lua/wiki/Message-IDs
@@ -1690,6 +1705,12 @@ local _handle_actionMessageChunk = function(id, data)
             local buff = resources.buffs[buffId]
 
             if buff then
+                if not (target and target.valid_target) then
+                    actionStateManager:removeTrackedTrustBuff(targetId, buffId)
+                    return
+                end
+                if target.spawn_type ~= SPAWN_TYPE_MOB and target.spawn_type ~= SPAWN_TYPE_TRUST
+                    and target.spawn_type ~= SPAWN_TYPE_PET then return end
                 actionStateManager:setMobBuff(target, buffId, false)
 
                 if settings.verbosity >= VERBOSITY_DEBUG then
@@ -1899,14 +1920,15 @@ function cr_ipcSender()
                 end
 
                 if should_send then
-                    local command = 'pos -id %d -zone %d -x %.2f -y %.2f -z %.2f -h %f -index %d':format(
+                    local command = 'pos -id %d -zone %d -x %.2f -y %.2f -z %.2f -h %f -index %d -name %s':format(
                         me.id,
                         zone.id,
                         me.x,
                         me.y,
                         me.z,
                         me.heading,
-                        me.index
+                        me.index,
+                        me.name
                     )
                     --print('sending: %s':format(command))
                     windower.send_ipc_message(command)

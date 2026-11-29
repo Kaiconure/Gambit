@@ -45,4 +45,20 @@ record.sent_at=now
 Wait.observe({kind='job_ability',id=98,target_id=100,phase='post',resource={type='CorsairRoll'},outcome='completed'},3)
 assert(record.outcome=='completed','Double-Up result uses roll resource')
 Wait.release(record)
+for _,message in ipairs({5,217,219}) do
+    record={sent_at=now}
+    Wait.register(record,'ranged_attack',0,200,now)
+    service:incoming(0x029,{Actor=101,Target=200,Message=message},nil,false,false)
+    service:incoming(0x029,{Actor=100,Target=201,Message=message},nil,false,false)
+    service:incoming(0x029,{Actor=100,Message=message},nil,false,false)
+    assert(not record.outcome)
+    local competing={sent_at=now}
+    Wait.register(competing,'spell',10,200,now)
+    service:incoming(0x029,{Actor=100,Target=200,Message=message},nil,false,false)
+    assert(not record.outcome and not competing.outcome)
+    Wait.release(competing)
+    service:incoming(0x029,{Actor=100,Target=200,Message=message+32768},nil,false,true)
+    assert(record.outcome=='failed' and record.completed_at==now)
+    Wait.release(record)
+end
 print('PASS: no-rule equipment barrier, shared result/rejection without event runtime, Double-Up identity')

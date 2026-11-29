@@ -231,6 +231,7 @@ local defaultSettings = {
     maxDistanceZ = 5,
     retargetDelay = 0.0,
     strategy = TargetStrategy.default,
+    enhancedAggroDetection = false,
     verbosity = VERBOSITY_VERBOSE,
     schemaVersion = 2,
     ignoreList = DefaultIgnoreList,

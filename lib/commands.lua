@@ -1389,10 +1389,24 @@ handlers['config'] = function(args)
     local slowTargetTransitions = tonumber(arrayIndexOfStrI(args, '-stt') or 0)
     local skipPacketTargeting = tonumber(arrayIndexOfStrI(args, '-spt') or 0)
     local preTargeting = tonumber(arrayIndexOfStrI(args, '-pretarget') or 0)
+    local enhancedAggro = arrayIndexOfStrI(args, '-enhanced-aggro') or arrayIndexOfStrI(args, '-ea')
 
     local cp = tonumber(arrayIndexOfStrI(args, '-cloudpanel') or arrayIndexOfStrI(args, '-cp') or 0)
     
     local hasChanges = false
+
+    if enhancedAggro then
+        local value = (args[enhancedAggro + 1] or ''):lower()
+        local enabled = value == 'on'
+        if (enabled or value == 'off') and settings.enhancedAggroDetection ~= enabled then
+            settings.enhancedAggroDetection = enabled
+            require('./lib/party-aggro').reset()
+            hasChanges = true
+        end
+        writeMessage('Enhanced aggro detection: %s':format(
+            settings.enhancedAggroDetection and text_green('on') or text_red('off')
+        ))
+    end
 
     if distance > 0 then
         distance = tonumber(args[distance + 1])

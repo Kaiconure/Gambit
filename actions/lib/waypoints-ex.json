@@ -5,6 +5,7 @@
   },
   "vars": {
     "^waypoints_ex": {
+      "runner": null,
       "leader_only": null,
       "data": null
     }
@@ -38,7 +39,7 @@
     },
     {
       "when": [
-        "not vars.waypoints_ex.leader_only or me.is_party_leader",
+        "(vars.waypoints_ex.runner ~= nil and selfMatches(vars.waypoints_ex.runner)) or (vars.waypoints_ex.runner == nil and (not vars.waypoints_ex.leader_only or me.is_party_leader))",
         "vars.waypoints_ex._current and not vars.waypoints_ex._current.scoped",
         "mobsInRange(vars.waypoints_ex._current.max_aggro_range or 0, true) < (vars.waypoints_ex._current.max_aggro or 0) or (actionType == 'idle' and not bt)"
       ],
@@ -53,7 +54,7 @@
     },
     {
       "when": [
-        "not vars.waypoints_ex.leader_only or me.is_party_leader",
+        "(vars.waypoints_ex.runner ~= nil and selfMatches(vars.waypoints_ex.runner)) or (vars.waypoints_ex.runner == nil and (not vars.waypoints_ex.leader_only or me.is_party_leader))",
         "vars.waypoints_ex._current and vars.waypoints_ex._current.scoped",
         "mobsInRange(vars.waypoints_ex._current.max_aggro_range or 0, true) < (vars.waypoints_ex._current.max_aggro or 0) or (actionType == 'idle' and not bt)"
       ],

@@ -40,6 +40,7 @@ end
 local rejected={ [17]=true,[18]=true,[55]=true,[56]=true,[78]=true,[84]=true,
     [87]=true,[88]=true,[89]=true,[90]=true,[94]=true,[104]=true,[191]=true,
     [308]=true,[313]=true,[325]=true,[428]=true,[429]=true }
+local cannotSeeTarget={ [5]=true,[217]=true,[219]=true }
 function Service.new(deps)
     if deps.reactions then require('./lib/reactions').attach(deps.reactions) end
     local self=setmetatable({deps=deps,listeners={},injections={}},Service)
@@ -566,8 +567,16 @@ function Service:incoming(id,original,modified,injected,blocked)
     local packet=self.deps.packets.parse('incoming',original or modified)
     if self.runtime and pets.incoming(self,packet) then return end
     local player=self.deps.windower.ffxi.get_player()
-    if not player or packet.Actor~=player.id or not rejected[messageId(packet.Message)] then return end
-    self:reject(nil,messageId(packet.Message))
+    if not player or packet.Actor~=player.id then return end
+    local message=messageId(packet.Message)
+    if cannotSeeTarget[message] then
+        local target=tonumber(packet.Target)
+        if target and target>0 then
+            actionWait.reject('ranged_attack',(self.deps.clock or os.clock)(),target)
+        end
+    elseif rejected[message] then
+        self:reject(nil,message)
+    end
 end
 function Service:destroy()
     if self.weaknessClear then self.weaknessClear() end

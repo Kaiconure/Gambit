@@ -358,9 +358,19 @@ type, distance, 16-point compass direction, entity ID, and hexadecimal index.
 | `-spt on/off` | — | Toggle skipping packet targeting. |
 | `-pretarget on/off` | — | Toggle pre-targeting. |
 | `-partytarget on/off` | `-pt` | Stores a setting currently marked unused by the implementation. |
+| `-enhanced-aggro [on/off]` | `-ea` | Require recent party aggro evidence for automatic selection of unclaimed engaged mobs. Defaults to off. Omit the value to query the current setting. |
 | `-tabs` | — | Deprecated; reports that the setting is no longer used. |
 
 Configuration changes normally save automatically. The raw-distance exception is noted above.
+
+Enable enhanced aggro detection per character with
+`//gbt config -enhanced-aggro on`. Enabled clients share recent
+directed enemy actions in batches within the same zone and party or alliance.
+Party claims qualify immediately, and content that allows shared claims still
+uses its normal claim rules. An unclaimed engaged enemy needs fresh party
+aggro evidence before automatic selection. The target strategy still determines
+which eligible enemy to choose, and acquisition still uses local targeting range.
+Enable the setting on each character that should participate.
 
 `verbosity` displays the current log level; `verbosity -level <level>` changes and saves it. Levels: `normal` (0), `verbose` (1), `comment` (2), `debug` (3), `trace` (4). The `debug` and `trace` levels also imply `config -debugging on`; lowering verbosity restores the independently configured debugging state.
 

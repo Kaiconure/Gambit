@@ -691,7 +691,7 @@ end
 state_manager.isActing = function(self)
     return
         (self.currentSpell and self.currentSpell.spell) or
-        (self.rangedAttack and self.rangedAttack.time > 0)
+        self:getRangedAttack() ~= nil
 end
 
 -----------------------------------------------------------------------------------------
@@ -716,7 +716,7 @@ end
 -----------------------------------------------------------------------------------------
 --
 state_manager.getRangedAttack = function(self) 
-    ra = self.rangedAttack
+    local ra = self.rangedAttack
     if ra then
         if ra.time == 0 then
             ra = nil
@@ -857,6 +857,26 @@ local function mobBuffId(value)
     end
 end
 
+-- A complete roster can confirm dismissal even when no action message arrived.
+-- An unresolved slot with the same name may still be the out-of-range Trust.
+local function trustInParty(record)
+    local getParty = windower.ffxi.get_party
+    local party = getParty and getParty()
+    local expected = party and tonumber(party.party1_count)
+    if not expected or expected < 1 or expected > 6 or not party.p0 then return end
+    local known, unresolved = 0, false
+    for slot = 0, 5 do
+        local member = party['p' .. slot]
+        if member and member.name then
+            known = known + 1
+            local id = (member.mob and member.mob.id) or member.id
+            if id == record.id then return true end
+            if (not id or id == 0) and member.name == record.name then unresolved = true end
+        end
+    end
+    if known == expected and not unresolved then return false end
+end
+
 -- Validate the buff state for the given trust
 state_manager.validateBuffsForMob = function (self, id)
     id = mobBuffId(id)
@@ -864,36 +884,37 @@ state_manager.validateBuffsForMob = function (self, id)
     local value = self.mobBuffs[id]
     if value then
         local mob = windower.ffxi.get_mob_by_id(value.id)
-        if 
-            mob == nil or
-            not mob.valid_target or
-            mob.hpp == 0 or
-            (mob.spawn_type ~= SPAWN_TYPE_TRUST and mob.spawn_type ~= SPAWN_TYPE_MOB and (not isMobPlayer(mob) or mob.in_alliance)) or
-            mob.index ~= value.index or
-            mob.name ~= value.name
-        then
+        local isTrust = value.spawn_type == SPAWN_TYPE_TRUST
+        local dismissed
+        if isTrust then
+            local inParty = trustInParty(value)
+            dismissed = value.party_trust and inParty == false
+            if inParty then value.party_trust = true end
+        end
+        local visible = mob and mob.valid_target
+        local changed = visible and (
+            mob.hpp == 0 or mob.index ~= value.index or mob.name ~= value.name or
+            (isTrust and (mob.spawn_type ~= SPAWN_TYPE_TRUST or mob.status == 2 or mob.status == 3 or
+                (value.owner_index and mob.owner_index and mob.owner_index > 0 and value.owner_index ~= mob.owner_index))) or
+            (not isTrust and mob.spawn_type ~= SPAWN_TYPE_TRUST and mob.spawn_type ~= SPAWN_TYPE_MOB
+                and (not isMobPlayer(mob) or mob.in_alliance)))
+        if dismissed or changed or (not visible and not isTrust) then
             self.mobBuffs[id] = nil
             return false
         else
 
-            local obj = self.mobBuffs[id]
+            local obj = value
             local now = os.clock()
 
-            for i, buffId in ipairs(obj.buffs) do
+            for index = #obj.buffs, 1, -1 do
+                local buffId = obj.buffs[index]
                 local byMe = obj.byMe[buffId]
-                if not byMe then
-                    local expiration = obj.expirations and obj.expirations[buffId]
-                    if expiration == nil or expiration <= now then
-                        obj.byMe[buffId] = nil
-                        
-                        if obj.actors then obj.actors[buffId] = nil end
-                        if obj.expirations then obj.expirations[buffId] = nil end
-
-                        local index = arrayIndexOf(obj.buffs, buffId)
-                        if index then
-                            table.remove(obj.buffs, index)
-                        end
-                    end
+                local expiration = obj.expirations and obj.expirations[buffId]
+                if (isTrust or not byMe) and ((expiration and expiration <= now) or (not expiration and not byMe)) then
+                    obj.byMe[buffId] = nil
+                    if obj.actors then obj.actors[buffId] = nil end
+                    if obj.expirations then obj.expirations[buffId] = nil end
+                    table.remove(obj.buffs, index)
                 end
             end
 
@@ -941,6 +962,9 @@ state_manager.setMobBuff = function(self, mob, buffId, activate, timer, byMe, ac
             id = mob.id,
             index = mob.index,
             name = mob.name,
+            spawn_type = mob.spawn_type,
+            owner_index = mob.owner_index and mob.owner_index > 0 and mob.owner_index or nil,
+            party_trust = mob.spawn_type == SPAWN_TYPE_TRUST and trustInParty(mob) == true,
             buffs = { },
             byMe = { },
             actors = { },
@@ -986,12 +1010,23 @@ state_manager.setMobBuff = function(self, mob, buffId, activate, timer, byMe, ac
     obj.actors[buffId] = actor
     obj.buffs[location] = buffId
     
-    -- If there's a timer, apply it
-    if timer then
-        if not obj.expirations then
-            obj.expirations = { }
-        end
-        obj.expirations[buffId] = os.clock() + timer                
+    obj.expirations = obj.expirations or {}
+    obj.expirations[buffId] = timer and os.clock() + timer or nil
+end
+
+function state_manager:clearTrackedTrustBuffs()
+    for id, record in pairs(self.mobBuffs) do
+        if record.spawn_type == SPAWN_TYPE_TRUST then self:removeBuffsForMob(id) end
+    end
+end
+
+function state_manager:removeTrackedTrustBuff(id, buffId)
+    local record = self.mobBuffs[id]
+    if not record or record.spawn_type ~= SPAWN_TYPE_TRUST then return end
+    if buffId then
+        self:setMobBuff(record, buffId, false)
+    else
+        self:removeBuffsForMob(id)
     end
 end
 
@@ -1035,6 +1070,7 @@ state_manager.getBuffsForMobs = function(self)
 end
 
 state_manager.getBuffedMobs = function(self)
+    self:validateBuffsForMobs()
     local result = {}
     if self.mobBuffs then
         local next = 1

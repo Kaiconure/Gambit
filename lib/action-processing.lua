@@ -5,6 +5,7 @@ local actionPreconditions = require('./lib/action-preconditions')
 local variableActionScope = require('./lib/action-variable-scope')
 local targetedAction = require('./lib/targeted-action')
 local actionCategories = require('./meta/outgoing-action-categories')
+local directionality = require('./lib/directionality')
 -------------------------------------------------------------------------------
 -- ACTION SCHEMA
 --
@@ -250,48 +251,100 @@ function sendActionCommand(
     return complete
 end
 
-function sendRangedAttackCommand(target, context, waitFor)
-    if 
-        target == nil
-    then
-        return
-    end
+local function rangedTargetAvailable(target)
+    return target and target.valid_target and target.hpp ~= 0
+        and target.status ~= 2 and target.status ~= 3
+end
 
-    local followJob = smartMove:cancelJob()
+local function prepareRangedAttack(targetId)
+    if require('./lib/reactions').blocksMovement() then return false end
+    if not rangedTargetAvailable(windower.ffxi.get_mob_by_id(targetId)) then return false end
+    local hook = smartMove.current and smartMove.current.runningHook and smartMove.current
+    local followJob
+    if hook then
+        -- The hook runs on the movement worker, which cannot wait for itself to stop.
+        if smartMove.cancel or smartMove.shutting_down then return false end
+        windower.ffxi.run(false)
+    else
+        followJob = smartMove:cancelJob()
+    end
+    local deadline = os.clock() + 1
+    local issuedTurn = false
+    while true do
+        if smartMove.shutting_down or (hook and (smartMove.cancel or smartMove.current ~= hook))
+            or require('./lib/reactions').blocksMovement() then return false, followJob end
+        local target = windower.ffxi.get_mob_by_id(targetId)
+        if not rangedTargetAvailable(target) then return false, followJob end
+        local me = windower.ffxi.get_mob_by_target('me')
+        if not me then return false, followJob end
+        local settling = directionality.turnSettlingTime()
+        local remaining = deadline - os.clock()
+        if settling > 0 then
+            if remaining <= 0 then break end
+            coroutine.sleep(math.min(settling, remaining))
+        elseif (not hook or issuedTurn) and directionality.facing(me, target, 10) then
+            return true, followJob
+        elseif remaining <= 0 then
+            break
+        else
+            if directionality.faceTarget(target) == nil then return false, followJob end
+            issuedTurn = true
+        end
+    end
+    if settings and settings.verbosity >= VERBOSITY_DEBUG then
+        writeDebug('Ranged attack skipped because facing could not be confirmed.')
+    end
+    return false, followJob
+end
+
+local function rangedWaitPolicy(duration)
+    -- Give a matching result a short grace period when the start is missing.
+    return {start_timeout=3,result_timeout=RANGED_ATTACK_DELAY,minimum=1,
+        target_available=function(id) return rangedTargetAvailable(windower.ffxi.get_mob_by_id(id)) end,
+        padding=type(duration)=='number' and math.max(0,duration) or 1}
+end
+
+local function reportRangedOutcome(result)
+    if result and result.outcome=='target_unavailable' and result.started then
+        actionStateManager:markRangedAttackCompleted(false)
+        globals.isRangedAttacking = false
+    end
+    if result and settings and settings.verbosity >= VERBOSITY_DEBUG then
+        writeDebug(('Ranged attack at %s ended with %s.'):format(
+            tostring(result.target_id),tostring(result.outcome)))
+    end
+end
+
+function sendRangedAttackCommand(target, context, waitFor)
+    if target == nil or actionStateManager:isActing() then return false end
+
+    local symbol = target.symbol or target
+    local selected = windower.ffxi.get_mob_by_target(symbol)
+    if not selected or (target.id and target.id ~= selected.id) then return false end
+    local ready, followJob = prepareRangedAttack(selected.id)
+    local current = ready and windower.ffxi.get_mob_by_target(symbol)
+    if not rangedTargetAvailable(current) or current.id ~= selected.id then
+        if followJob then smartMove:reschedule(followJob) end
+        return false
+    end
 
     -- Construct the actual spell casting command
     local command = 'input /ra <%s>;':format(
-        target.symbol or target
+        symbol
     )
 
-    local startTime = os.clock()
-
-    -- Send the ranged attack command. It will wait 1 second before returning (the third parameter)
-    sendActionCommand(command, context, 1)
-    
-    -- Wait until the RA is done or it expires
-    local continue = true
-    while continue do 
-        local ra = actionStateManager:getRangedAttack()
-        if ra == nil or ra.time == 0 then
-            continue = false
-        else
-            coroutine.sleep(0.5)
-        end
+    local record = {}
+    actionWait.register(record,'ranged_attack',0,selected.id,os.clock())
+    record.sent_at = os.clock()
+    if sendActionCommand(command, context, 0) == false then
+        record.outcome = 'failed'
     end
-
-    local complete = actionStateManager:getRangedAttackSuccessful()
-
-    -- Sleep a bit more to space things out
-    if type(waitFor) == 'number' and waitFor > 0 then
-        coroutine.sleep(waitFor)
-    end
+    local complete, result = actionWait.run(record,rangedWaitPolicy(waitFor),os.clock,coroutine.sleep)
+    reportRangedOutcome(result)
 
     if followJob then
         smartMove:reschedule(followJob)
     end
-
-    local endTime = os.clock()
 
     -- If the attack was interrupted, we'll mark it as incomplete so it can be rescheduled. Refer to
     -- the executeBattleAction function to see how action.incomplete is handled.
@@ -300,16 +353,7 @@ function sendRangedAttackCommand(target, context, waitFor)
         context.action.incomplete = not complete
     end
 
-    -- In debug mode, let's log that we've finished our work here. Note that we don't technically need the
-    -- verbosity level check here, but it's more efficient to avoid the string formatting if we don't need it.
-    if settings.verbosity >= VERBOSITY_DEBUG then
-        writeDebug('Ranged attack observer has completed with %s after %s!':format(
-            complete and text_green('success', Colors.debug) or text_red('interruption', Colors.debug),
-            pluralize('%.1f':format(endTime - startTime), 'second', 'seconds', Colors.debug)
-        ))
-    end
-
-    return complete
+    return complete, result
 end
 
 --------------------------------------------------------------------------------------
@@ -351,6 +395,21 @@ function sendSpellCastingCommand(spell, target, context, ignoreIncomplete, valid
     return sendObservedAction(actionCategories.SPELL,spell,target,context,{
         start=true,result_timeout=math.max(spell.cast_time,1)*1.5+2,padding=2,validate=validate,
     },true,ignoreIncomplete)
+end
+
+function sendTargetedRangedAttack(targetId, context, duration)
+    if actionStateManager:isActing() then return false end
+    local ready, followJob = prepareRangedAttack(targetId)
+    if not ready then
+        if followJob then smartMove:reschedule(followJob) end
+        return false
+    end
+    local policy = rangedWaitPolicy(duration)
+    policy.validate = function() return policy.target_available(targetId) end
+    local success, result = sendObservedAction(actionCategories.RANGED_ATTACK,nil,targetId,context,policy,false)
+    reportRangedOutcome(result)
+    if followJob then smartMove:reschedule(followJob) end
+    return success, result
 end
 
 function string_trim(s)

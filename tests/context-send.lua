@@ -88,6 +88,33 @@ assert(ipc.send(sender,'zone','nearby','~me',nil,function(recipient)
 end))
 deliver()
 assert(zoneCommands[4]=='nearby')
+sender.ffxi.get_mob_by_target=function() return {x=1,y=2,z=3} end
+globals={ipc_positions={
+    ['300']={id=300,name='Neighbor',zone=1,x=61,y=82,z=7,t=os.clock()},
+    ['200']={id=200,name='Healer',zone=2,x=4,y=6,z=8,t=os.clock()},
+}}
+sender.ffxi.get_mob_by_id=function(id)
+    if id==300 then return {name='Neighbor',valid_target=false,distance=0} end
+end
+assert(ipc.send(sender,'zone','distant','Neighbor',nil,function(recipient)
+    return recipient.has_mob_data and not recipient.valid_target and not recipient.is_participant
+        and recipient.has_position and recipient.position_source=='ipc'
+        and recipient.x==61 and recipient.y==82 and recipient.z==7 and recipient.distance==100
+end))
+sender.ffxi.get_mob_by_id=function() end
+assert(ipc.send(sender,'all','distant from cache','Neighbor',nil,function(recipient)
+    return not recipient.has_mob_data and recipient.has_position and recipient.distance==100
+end))
+assert(not ipc.send(sender,'all','different zone','Healer',nil,function(recipient)
+    assert(not recipient.has_position and recipient.distance==nil)
+    return false
+end))
+globals.ipc_positions['300'].t=os.clock()-11
+assert(not ipc.send(sender,'zone','stale position','Neighbor',nil,function(recipient)
+    assert(not recipient.has_position and recipient.distance==nil)
+    return false
+end))
+globals=nil
 announce({name='Healer',offline=true})
 assert(not ipc.send(sender,'party','absent','~me',nil,function() return true end))
 ipc.tick(sender,os.clock()+36)

@@ -1,5 +1,6 @@
 local selectors = require('./lib/target-selectors')
 local json = require('./lib/jsonlua')
+local entityPosition = require('./lib/entity-position')
 local ipc = {}
 local prefix = 'gbt-send-v1 '
 local presencePrefix = 'gbt-presence-v1 '
@@ -106,18 +107,20 @@ local function filterNames(windower, message, player, info, party, predicate)
         if entry.expires>now and not candidates[key] then candidates[key]=entry end
     end
     local names={}
+    local origin=windower.ffxi.get_mob_by_target and windower.ffxi.get_mob_by_target('me')
     for key, entry in pairs(candidates) do
         local inZone=entry.zone==info.zone
         if (message.domain~='party' or partyNames[key]) and (message.domain~='zone' or inZone)
             and selectors.matchesPlayer(entry,message.targets,entry.is_party_leader==true,key==player.name:lower()) then
             local mob=inZone and windower.ffxi.get_mob_by_id(entry.id) or nil
             if mob and mob.name~=entry.name then mob=nil end
-            local distance=mob and type(mob.distance)=='number' and math.sqrt(mob.distance) or nil
             local valid=mob and mob.valid_target==true or false
             local recipient={name=entry.name,id=entry.id,zone=entry.zone,main_job=entry.main_job,
                 main_job_level=entry.main_job_level,has_mob_data=mob~=nil,valid_target=valid,
-                is_participant=valid and partyNames[key]==true and mob.hpp~=0 and distance~=nil and distance<=20,
-                mob=mob,distance=distance}
+                mob=mob}
+            entityPosition.apply(recipient,mob,origin,inZone and info.zone or nil)
+            recipient.is_participant=valid and partyNames[key]==true and mob.hpp~=0
+                and type(mob.distance)=='number' and mob.distance>=0 and mob.distance<=20*20
             if predicate(recipient) then names[#names+1]=entry.name end
         end
     end

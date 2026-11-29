@@ -100,6 +100,10 @@ local function parseSelector(target)
     local key = target:upper()
     local excludeSelf = key:sub(1, 1) == '^'
     if excludeSelf then key = key:sub(2) end
+    local base, index = key:match('^([%a_]+)%.(%d+)$')
+    if base and (jobs[base] or groups[base] or base == 'LEADER') then
+        return base, excludeSelf, tonumber(index)
+    end
     return key, excludeSelf
 end
 
@@ -115,9 +119,21 @@ local function matches(member, key, group)
     return job and (job == key or (group and group[job]))
 end
 
+local function matchingParty(context, key, group, excludeSelf)
+    local matching = {}
+    for i = 0, 5 do
+        local member = context['p' .. i]
+        if member and (not excludeSelf or not isSelf(context, member))
+            and matches(member, key, group) then
+            matching[#matching + 1] = member
+        end
+    end
+    return matching
+end
+
 -- Expand jobs/groups from current party context symbols, not raw IPC/trust metadata.
 -- Preserve other selectors for the existing name/semantic-marker matcher.
-local function resolvePositive(context, targets)
+local function resolvePositive(context, targets, allowIndex)
     if type(targets) == 'string' then targets = {targets} end
     local result, seen = {}, {}
     local function add(value)
@@ -129,7 +145,7 @@ local function resolvePositive(context, targets)
         end
     end
     for _, target in ipairs(targets or {}) do
-        local key, excludeSelf = parseSelector(target)
+        local key, excludeSelf, index = parseSelector(target)
         local group = key and groups[key]
         if key == 'PRIMARY_TANK' then
             local member = selectors.primaryTank(context)
@@ -137,17 +153,16 @@ local function resolvePositive(context, targets)
                 add(member.name or (member.mob and member.mob.name))
             end
         elseif key and (jobs[key] or group or key == 'LEADER') then
-            local matching = {}
-            for i = 0, 5 do
-                local member = context['p' .. i]
-                if member
-                    and (not excludeSelf or not isSelf(context, member))
-                    and matches(member, key, group) then
-                    matching[#matching + 1] = member
+            if index == nil or allowIndex then
+                local matching = matchingParty(context, key, group, excludeSelf)
+                table.sort(matching, selectors.alphabetical)
+                if index ~= nil then
+                    local member = matching[index]
+                    if member then add(member.name or (member.mob and member.mob.name)) end
+                else
+                    for _, member in ipairs(matching) do add(member.name or (member.mob and member.mob.name)) end
                 end
             end
-            table.sort(matching, selectors.alphabetical)
-            for _, member in ipairs(matching) do add(member.name or (member.mob and member.mob.name)) end
         else
             add(target)
         end
@@ -157,7 +172,7 @@ end
 
 -- Keep exclusions separate until the caller matches actual members. This lets
 -- exclusions remove matches supplied by names, semantic markers, or '*'.
-function selectors.resolve(context, targets)
+local function resolve(context, targets, allowIndex)
     if type(targets) == 'string' then targets = {targets} end
     local positive, negative = {}, {}
     for _, target in ipairs(targets or {}) do
@@ -167,7 +182,11 @@ function selectors.resolve(context, targets)
             positive[#positive+1] = target
         end
     end
-    return resolvePositive(context, positive), resolvePositive(context, negative)
+    return resolvePositive(context, positive, allowIndex), resolvePositive(context, negative, allowIndex)
+end
+
+function selectors.resolve(context, targets)
+    return resolve(context, targets, true)
 end
 
 -- Sort already-filtered matches by selector precedence, then shared entity identity.
@@ -206,7 +225,7 @@ function selectors.matchesPlayer(player, targets, isLeader, senderIsSelf)
     local member = {name=player.name, main_job=player.main_job,
         is_me=senderIsSelf~=false, is_party_leader=isLeader}
     local context = {me=member.is_me and member or nil, p0=member}
-    local positive, negative = selectors.resolve(context, targets)
+    local positive, negative = resolve(context, targets, false)
     local function includes(names)
         for _, name in ipairs(names) do
             local key = name:lower()
@@ -250,15 +269,16 @@ function selectors.partyHasJob(context, targets)
     if type(targets) == 'string' then targets = {targets} end
     local _, negatives = selectors.resolve(context, targets)
     for _, target in ipairs(targets or {}) do
-        local key, excludeSelf = parseSelector(target)
+        local key, excludeSelf, index = parseSelector(target)
         local group = key and groups[key]
         if key and (jobs[key] or group or key == 'LEADER') then
-            for i = 0, 5 do
-                local member = context['p' .. i]
-                if member and member.is_participant == true
-                    and not excluded(context, member, negatives)
-                    and (not excludeSelf or not isSelf(context, member))
-                    and matches(member, key, group) then return true end
+            local matching = matchingParty(context, key, group, excludeSelf)
+            if index ~= nil then
+                table.sort(matching, selectors.alphabetical)
+                matching = {matching[index]}
+            end
+            for _, member in ipairs(matching) do
+                if member.is_participant == true and not excluded(context, member, negatives) then return true end
             end
         end
     end

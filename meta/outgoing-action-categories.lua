@@ -4,4 +4,5 @@ return {
     SPELL = 3,
     WEAPON_SKILL = 7,
     JOB_ABILITY = 9,
+    RANGED_ATTACK = 0x10,
 }
