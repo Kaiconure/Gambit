@@ -237,6 +237,9 @@ engagement behavior. Set `allow_engaged: true` on a route to permit that automat
 reschedule; ordinary calls to `waypointRoute` remain governed by their action's
 own conditions.
 
+Set `"verbose": true` on the route to log each arrival in cornsilk using the
+waypoint's configured coordinates.
+
 Set `"disabled": true` on a point to skip it and its hooks while keeping it
 in the configuration. If all points are disabled, the route stops.
 

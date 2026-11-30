@@ -1,0 +1,9 @@
+{
+  "actions": [
+    {
+      "on_load": true,
+      "frequency": "infinity",
+      "commands": ["setPanelTrackingSupplement('aggro', true)"]
+    }
+  ]
+}

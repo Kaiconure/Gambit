@@ -1060,9 +1060,15 @@ function smartMove:waypointRoute(config, owner, routeKey, battleScope, waitForLe
             pendingLeave=plan.index
             local transition=self.routePlan:advance(now)
             saveProgress()
-            if hasHook(self,point,'onenter') and (transition or not previousArrival) then
-                windower.ffxi.run(false)
-                executeHook(self,point,'onenter')
+            if transition or not previousArrival then
+                if config.verbose==true then
+                    local message=('Waypoint reached (%s, %s)'):format(point.x,point.y)
+                    writeMessage(('%s %s'):format(text_gray('[action]'),text_cornsilk(message)))
+                end
+                if hasHook(self,point,'onenter') then
+                    windower.ffxi.run(false)
+                    executeHook(self,point,'onenter')
+                end
             end
             local nextTimed=self.routePlan:point().duration>0
             if passthrough and transition then

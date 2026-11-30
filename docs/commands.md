@@ -212,6 +212,7 @@ Options for `ignore`: `-target` aliases `-t`; `-note "text"` stores a note; `-al
 | `touch -t` | Interact with the selected entity. Also accepts `-name <name>` (`-n`) or `-id <id>`. |
 | `tap -t` | Interact, then press Escape twice to leave dialog/clear selection. Also accepts `-name <name>` or `-id <id>`. |
 | `sendkey [<count>x] <key> ...` | Send a sequence of Windower key names. An explicit multiplier applies only to the next key; bare numbers remain key names. Alias: `sk`. |
+| `keybroadcast [on\|off\|toggle]` | Mirror menu navigation keys to other clients through Windower's Send addon. Press Shift+Alt+K to toggle. Alias: `kb`. |
 | `regen-item-index` | Regenerate `meta/generated-item-name-index.lua` from installed item resources. English short and long names use validated ID hints; missing or stale hints fall back to resource searches and cache results in memory. Ambiguous names retain resource-search behavior. |
 | `profile on\|off` | Enable or disable load timings in chat and `.data/load-profile-<character>.log`. Disabled by default. The local choice survives addon reloads, allowing startup measurements. Use `profile on` before reloading the addon or actions, then `profile off` when finished. |
 
@@ -235,6 +236,13 @@ follows, combat alignment, and reaction movement retain their usual behavior.
 //gbt sendkey 3x down enter
 //gbt sendkey 3 enter
 ```
+
+Run `//gbt kb on` on the client you want to control from. With the Send addon
+and an updated Gambit loaded on each client, taps of the arrow keys, Enter,
+and Escape also reach `@others`. Use `//gbt kb off` or Shift+Alt+K to stop.
+It starts off on login, and key presses in open chat boxes are skipped.
+Start the characters on the same menu screen, since the broadcast sends
+key presses independently of each character's menu options.
 
 ## Named functions
 

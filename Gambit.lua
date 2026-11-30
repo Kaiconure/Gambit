@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.7.9c'
+__version = '1.0.7.9d'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -56,6 +56,7 @@ local selfSpellState = require('./lib/self-spell-state')
 local actionWait = require('./lib/action-wait')
 local contextSend = require('./lib/context-send')
 local partyAggro = require('./lib/party-aggro')
+local keyBroadcast = require('./lib/key-broadcast')
 local selfActionState = require('./lib/self-action-state')
 local actionObservation = require('./lib/action-observation')
 local partyAlignment = require('./lib/party-alignment')
@@ -343,7 +344,14 @@ function reloadSettings(actionsName, bypassActions, namespaceOverride, outputPro
     end
     if globals.status_panel then
         profiling.start('panel')
-        local ok, err = pcall(function() globals.status_panel:configure(loadPanelSettings(),false) end)
+        local ok, err = pcall(function()
+            local panelOptions = loadPanelSettings()
+            if bypassActions then
+                globals.status_panel:configure(panelOptions)
+            else
+                globals.status_panel:configureForActionReload(panelOptions)
+            end
+        end)
         if ok then globals.status_panel_ready = true end
         if not ok then writeError('Could not load panel settings: ' .. tostring(err)) end
         profiling.stop('panel')
@@ -376,6 +384,7 @@ end
 
 windower.register_event('prerender', function()
     local now = os.clock()
+    keyBroadcast.tick(windower,now)
     if configurePartyAggro() then partyAggro.tick(windower, now, os.time(), partyInfo) end
     selfSpellState.expire(actionStateManager,globals,now)
     if globals.isRangedAttacking and not actionStateManager:getRangedAttack() then
@@ -386,6 +395,12 @@ windower.register_event('prerender', function()
     if globals.logged_in then contextSend.tick(windower,now) end
     if checkLeaderSettings then checkLeaderSettings() end
 end)
+
+windower.register_event('keyboard', function(dik, down, flags, blocked)
+    return keyBroadcast.keyboard(windower,writeMessage,dik,down,flags,blocked)
+end)
+
+windower.register_event('lose focus', keyBroadcast.clearPressed)
 
 windower.register_event('status change', function(new_id, previous_id)
 
@@ -620,6 +635,11 @@ windower.register_event('load', function()
         strategy=function() return settings.strategy end,
         maxDistance=function() return settings.maxDistance end,
         canShareClaim=function(mob) return partyInfo:canShareClaimOnMob(mob) end,
+        aggroEntries=function()
+            if settings and settings.enhancedAggroDetection then
+                return partyAggro.list(windower.ffxi,partyInfo,os.time())
+            end
+        end,
         loggedIn=function() return globals.logged_in end,
         ready=function()
             return globals.status_panel_ready and not actionStateManager.needsRecompile
@@ -757,6 +777,7 @@ windower.register_event('login', function ()
 end)
 
 windower.register_event('logout', function()
+    keyBroadcast.reset()
     actionStateManager:clearTrackedTrustBuffs()
     contextSend.reset(windower)
     partyAggro.reset()
@@ -776,6 +797,7 @@ end)
 ---------------------------------------------------------------------
 -- Addon unloaded
 windower.register_event('unload', function()
+    keyBroadcast.reset()
     print('Gambit: Shutdown notification received.')
 
     contextSend.reset(windower)

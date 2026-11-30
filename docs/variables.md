@@ -255,6 +255,9 @@ changing one later does not modify the other.
   object: its supplied fields override shared fields, while omitted fields remain.
   Nested objects merge recursively; explicit arrays and scalar values replace
   their generated counterparts. Prefix priorities still apply normally.
+- Equipment slots under `vars.gear` take the complete item specification from
+  the winning definition. If it omits `augments` or `lock_when`, those fields
+  are omitted from the resolved slot. Other slots continue to merge normally.
 - Malformed syntax, empty names, or overlapping CSV declarations at the same
   priority in one object cause loading errors. There is no escaping for commas
   inside names and no range/wildcard expansion.

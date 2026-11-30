@@ -1050,6 +1050,11 @@ handlers['verbosity'] = function (args)
 end
 
 handlers['sendkey'] = function(args)
+    local keyBroadcast = require('./lib/key-broadcast')
+    if args[1] == '-broadcast' then
+        if #args == 2 then keyBroadcast.receive(windower,args[2]) end
+        return
+    end
     -- Explicit count tokens keep numeric key names unambiguous: "3" is a
     -- key, whereas "3x down" repeats down three times.
     local sequence = {}
@@ -1078,14 +1083,18 @@ handlers['sendkey'] = function(args)
         writeMessage('Preparing to send key sequence: %s':format(text_yellow(all_keys)))
         for _, entry in ipairs(sequence) do
             for repetition = 1, entry.count do
-                local command = 'setkey %s down; wait 0.1; setkey %s up; wait 0.1;':format(entry.key, entry.key)
-                windower.send_command(command)
+                keyBroadcast.tap(windower,entry.key)
                 coroutine.sleep(0.25)
             end
         end
     end
 end
 handlers['sk'] = handlers['sendkey']
+
+handlers['keybroadcast'] = function(args)
+    require('./lib/key-broadcast').command(args[1] and args[1]:lower(),writeMessage)
+end
+handlers['kb'] = handlers['keybroadcast']
 
 handlers['iteminfo'] = function(args)
     local bag_info = windower.ffxi.get_bag_info()
@@ -2320,6 +2329,8 @@ handlers['actions'] = function(args)
                 smartMove:stop()
                 smartMove:resetWaypointRoutes()
                 recompileActions()
+                local panel = globals.status_panel
+                if panel then panel:configureForActionReload(panel.options) end
                 saveSettings()
             end
         end

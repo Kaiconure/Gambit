@@ -50,6 +50,7 @@ local events,removed={},{}
 local enabled,loggedIn=false,true
 local strategy='leader'
 local ready=false
+local aggroEntries
 local listener,unsubscribed,toggles,contexts=nil,false,0,0
 local saves={}
 local visibility={show=false,first=0,second=0,content=0}
@@ -67,6 +68,7 @@ local panel=Status.new({texts={new=primitive},images={new=primitive},
         unregister_event=function(id) removed[id]=true end},
     enabled=function() return enabled end,loggedIn=function() return loggedIn end,
     strategy=function() return strategy end,
+    aggroEntries=function() return aggroEntries end,
     ready=function() return ready end,
     toggle=function() toggles=toggles+1; enabled=not enabled end,
     subscribe=function(fn) listener=fn; return function() unsubscribed=true end end,
@@ -184,7 +186,41 @@ setfenv(attach,{context=actionContext,globals={status_panel=panel},assert=assert
 assert(actionContext.setPanelTracking(temporaryRows)==true)
 assert(#panel.entries==2 and panel.entries[1].valueLabel.text.value=='First\nSecond')
 assert(panel.entries[2].valueLabel.text.value=='leader')
-assert(contextSource:find('context.setPanelTrackingSupplement = function(name, enabled)',1,true))
+local supplementFunction=assert(contextSource:match(
+    '(context.setPanelTrackingSupplement = function%(name, enabled, settings%).-\n    end)'))
+local attachSupplement=assert(loadstring(supplementFunction))
+setfenv(attachSupplement,{context=actionContext,globals={status_panel=panel},assert=assert}); attachSupplement()
+local aggroFile=assert(io.open('actions/lib/panel/aggro.json'))
+local aggroImport=require('./lib/jsonlua').parse(aggroFile:read('*a'))
+aggroFile:close()
+local aggroAction=aggroImport.actions[1]
+assert(aggroAction.on_load)
+local enableAggro=assert(loadstring(aggroAction.commands[1]))
+setfenv(enableAggro,actionContext); enableAggro()
+local aggroEntry=panel.entries[3]
+assert(#panel.entries==3 and panel.entries[1].definition.name=='Temporary'
+    and aggroEntry.label.text.value=='Party Aggro')
+assert(Buffer.uncolored(aggroEntry.valueLabel.text.value)=='Enhanced aggro is off')
+aggroEntries={}
+panel.nextUpdate=0; events.prerender()
+assert(aggroEntry.label.text.value=='Party Aggro')
+assert(Buffer.uncolored(aggroEntry.valueLabel.text.value)=='No party aggro tracked')
+aggroEntries={{name='Beetle',source='party claim',target_id=20,target_name='Healer',
+    claim_id=10,claim_name='Tank',distance=8},
+    {id=125,source='cached hit',target_id=30,remaining=7}}
+panel.nextUpdate=0; events.prerender()
+assert(aggroEntry.label.text.value=='Party Aggro (2)')
+local aggroText=Buffer.uncolored(aggroEntry.valueLabel.text.value)
+assert(aggroText:find('Beetle '..utfArrow..' Healer',1,true) and aggroText:find('party claim: Tank',1,true))
+assert(aggroText:find('8.0y',1,true) and aggroText:find('\n125 '..utfArrow..' 30',1,true)
+    and aggroText:find('7s',1,true))
+table.remove(aggroEntries)
+panel.nextUpdate=0; events.prerender()
+assert(aggroEntry.label.text.value=='Party Aggro (1)')
+table.remove(aggroEntries)
+panel.nextUpdate=0; events.prerender()
+assert(aggroEntry.label.text.value=='Party Aggro')
+assert(actionContext.setPanelTrackingSupplement('aggro',false) and #panel.entries==2)
 assert(panel:setTrackingSupplement('nyzul',true))
 assert(#panel.entries==5 and panel.entries[1].definition.name=='Temporary'
     and panel.entries[3].definition.name=='Nyzul Floor Objective')
@@ -437,6 +473,52 @@ panel:setFontSize(12)
 assert(panel.options.font_size==12 and saves[#saves].font_size==12 and #saves==fontSaves+1)
 assert(panel.trackingOverride and panel.entries[1].definition.name=='Inline')
 assert(not pcall(panel.setFontSize,panel,31) and panel.options.font_size==12)
+do
+    local function read(path)
+        local file=assert(io.open(path))
+        local source=file:read('*a'); file:close()
+        return source
+    end
+    local function noop() end
+    local options=require('./lib/variable-values').copy(panel.options)
+    options.tracking.current='notes'
+    options.waypoint={name='Saved',zone=77,x=50,y=0}
+    local recompiles=0
+    local env=setmetatable({handlers={},settings={actions={}},globals={status_panel=panel},
+        loadSettings=function() return {actions={}} end,loadPanelSettings=function() return options end,
+        profiling={begin=noop,start=noop,stop=noop,finish=noop},executionFactory={clear=noop},
+        inventory={},logging_settings={},isDebugging=function() return false end,
+        actionStateManager={needsRecompile=true},resetCurrentMob=noop,writeError=error,saveSettings=noop,
+        recompileActions=function() recompiles=recompiles+1 end,
+        smartMove={stop=noop,resetWaypointRoutes=noop,applySettings=noop,setMobLookupFunctions=noop},
+        windower={ffxi={get_player=function() return {name='Tester'} end}},
+        loadActions=function(_,name) if name=='existing' then return {},'existing.json' end end,
+        arrayIndexOfStrI=function(args,needle)
+            for i,arg in ipairs(args) do if arg==needle then return i end end
+        end,
+    },{__index=_G})
+    local reload=assert(loadstring(assert(read('Gambit.lua'):match('(function reloadSettings%(.-\nend)'))))
+    setfenv(reload,env); reload()
+    local command=assert(loadstring(assert(read('lib/commands.lua'):match("(handlers%['actions'%] = function.-\nend)"))))
+    setfenv(command,env); command()
+
+    panel:setWaypoint({name='Temporary',zone=77,x=10,y=0})
+    enableAggro()
+    env.reloadSettings(nil,true)
+    assert(panel.trackingOverride and panel.trackingSupplements.aggro and panel.waypointConfig.name=='Temporary')
+    assert(recompiles==0 and panel.options.tracking.current=='notes')
+
+    env.reloadSettings(nil,false,'battle/cleave')
+    assert(panel.trackingOverride==nil and panel.trackingSupplements==nil and panel.waypointConfig.name=='Saved')
+    assert(recompiles==1 and #panel.entries==1 and panel.entries[1].definition.name=='Steps')
+    assert(panel.buffer==retainedLog)
+
+    enableAggro()
+    env.handlers.actions({'-load','missing'})
+    assert(recompiles==1 and panel.trackingSupplements.aggro and #panel.entries==2)
+    env.handlers.actions({'-load','existing'})
+    assert(recompiles==2 and panel.trackingSupplements==nil and #panel.entries==1)
+end
 panel:destroy()
 assert(unsubscribed and removed.mouse and removed.prerender)
 for _, object in ipairs(objects) do assert(object.destroyed) end

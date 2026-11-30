@@ -458,3 +458,22 @@ toggle.points[3].disabled=true
 assert(not move:waypointRoute(toggle,nil,'toggle'))
 assert(move.cancel and #move.queue==0 and move.previousJob==nil)
 print('PASS: disabling points replaces stale movement and all-disabled routes stop')
+
+move.current,move.previousJob,move.queue,move.cancel=nil,nil,{},false
+move:resetWaypointRoutes()
+local arrivals={}
+env.writeMessage=function(message) arrivals[#arrivals+1]=message end
+env.text_gray=function(message) return '<gray>'..message end
+env.text_cornsilk=function(message) return '<cornsilk>'..message end
+me.x,me.y=2,0
+assert(move:waypointRoute({verbose=true,points={point(1.5,0)}},nil,'verbose'))
+local verboseRoute=move.queue[1]
+verboseRoute:advance(2,now,0.33)
+assert(#arrivals==0)
+verboseRoute:advance(0,now,0.33)
+verboseRoute:advance(0,now,0.33)
+assert(#arrivals==1 and arrivals[1]=='<gray>[action] <cornsilk>Waypoint reached (1.5, 0)')
+assert(move:waypointRoute({points={point(1.5,0)}},nil,'quiet'))
+move.queue[1]:advance(0,now,0.33)
+assert(#arrivals==1)
+print('PASS: verbose arrivals use configured coordinates and log colors, once per arrival')

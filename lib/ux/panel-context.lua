@@ -38,7 +38,7 @@ for name,elements in pairs(skillchainElements) do
         text=('\\cs(%d,%d,%d)%s\\cr'):format(rgb[1],rgb[2],rgb[3],name),rgb=rgb}
 end
 
-function PanelContext.attach(context,canShareClaim)
+function PanelContext.attach(context,canShareClaim,aggroEntries)
     local latest
     context.job_string=function(mob)
         if type(mob)~='table' then return nil end
@@ -142,6 +142,31 @@ function PanelContext.attach(context,canShareClaim)
                 and not canShareClaim(entity) then role='target_outside_claim' end
         end
         return color(name,unpack(Theme.colors[role]))
+    end
+    context.aggro_lines=function()
+        local entries=aggroEntries and aggroEntries()
+        if not entries then return {context.color_muted('Enhanced aggro is off')},0 end
+        if #entries==0 then return {context.color_muted('No party aggro tracked')},0 end
+        local lines={}
+        local function actor(id,name,outside)
+            if not id then return context.color_muted('?') end
+            if not name then return context.color_number(id) end
+            local role=context.me and id==context.me.id and 'gold'
+                or (outside and 'target_other_player' or 'target_player')
+            return color(name,unpack(Theme.colors[role]))
+        end
+        for _,entry in ipairs(entries) do
+            local mob=entry.name and context.color_mob(entry.name) or context.color_number(entry.id)
+            local details=context.color_muted(entry.source)
+            if entry.claim_id then
+                details=details..': '..actor(entry.claim_id,entry.claim_name,entry.source=='shared claim')
+            end
+            local distance=entry.distance and (' · '..context.color_number(('%.1fy'):format(entry.distance))) or ''
+            local expiry=entry.remaining and (' · '..context.color_number(('%ds'):format(entry.remaining))) or ''
+            lines[#lines+1]=('%s → %s · %s%s%s'):format(
+                mob,actor(entry.target_id,entry.target_name),details,distance,expiry)
+        end
+        return lines
     end
     -- Each expression gets an independent latest color, even in an expression array.
     return function() latest=nil end

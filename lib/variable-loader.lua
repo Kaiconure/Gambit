@@ -2,6 +2,7 @@ local profiling=require('./lib/load-profile')
 -- Priority exists only while loading. Runtime vars contain ordinary values.
 local loader = {}
 local expandKeys=require('./lib/variable-key-expansion')
+local equipmentSlots=require('./lib/equipment/variable-slots')
 
 local function protected(node, priority, rank)
     if node.priority ~= nil and (node.priority > priority or
@@ -116,7 +117,7 @@ function loader.new(warn, sourceRank)
             end
         end
     end
-    local function merge(original, incoming, node, source, inherited, path)
+    local function merge(original, incoming, node, source, inherited, path, inGear)
         -- Sort by effective priority so prefixed siblings do not depend on pairs order.
         local keys = {}
         for key in pairs(incoming) do keys[#keys + 1] = key end
@@ -155,10 +156,12 @@ function loader.new(warn, sourceRank)
                 local null = value == '$object.null' or value == '$table.null'
                 local object = type(value) == 'table' and value[1] == nil
                 local existingObject = type(original[key]) == 'table' and original[key][1] == nil
-                if object and (original[key] == nil or existingObject) and child.priority == nil then
+                local slot = equipmentSlots.isSlot(inGear,key)
+                local childInGear = equipmentSlots.insideGear(inGear,key)
+                if object and not slot and (original[key] == nil or existingObject) and child.priority == nil then
                     -- Parent priority is inherited only by supplied children.
                     original[key] = original[key] or {}
-                    merge(original[key], value, child, source, priority, name)
+                    merge(original[key], value, child, source, priority, name, childInGear)
                 else
                     local replacement = value
                     if empty then replacement = {} elseif null then replacement = nil end
@@ -172,7 +175,7 @@ function loader.new(warn, sourceRank)
                     elseif not blocked and (priority > (child.priority or -math.huge)
                         or priority == child.priority and rank < (child.rank or 0)
                         or empty or null or original[key] == nil) then
-                        original[key] = copy(replacement)
+                        original[key] = object and {} or copy(replacement)
                         child.priority = priority
                         child.source = source
                         child.rank = rank
@@ -180,14 +183,21 @@ function loader.new(warn, sourceRank)
                         child.children = nil
                         child.cleared = (empty or null) or nil
                         if object then
-                            original[key] = {}
-                            child.priority = nil
-                            child.cleared = nil
-                            merge(original[key], value, child, source, priority, name)
+                            if slot then
+                                -- Resolve the item's fields within this definition. The slot
+                                -- keeps its own priority and never inherits a different item's fields.
+                                local item = {}
+                                merge(original[key], value, item, source, priority, name, false)
+                                render(original[key], item, name)
+                            else
+                                child.priority = nil
+                                child.cleared = nil
+                                merge(original[key], value, child, source, priority, name, childInGear)
+                            end
                         end
-                    elseif not blocked and type(value) == 'table' and existingObject then
+                    elseif not slot and not blocked and type(value) == 'table' and existingObject then
                         -- Preserve the previous empty-table/default-array behavior.
-                        merge(original[key], value, child, source, priority, name)
+                        merge(original[key], value, child, source, priority, name, childInGear)
                     end
                 end
             end

@@ -104,6 +104,12 @@
           "options": { "wait": 2 }
         },
         {
+          "key": "stock-aside-abilities",
+          "kind": "enemy_ability",
+          "names": ["Death Prophet"],
+          "options": { "angle": "aside", "wait": 2 }
+        },
+        {
           "key": "stock-deathly-glare",
           "kind": "enemy_ability",
           "names": "Deathly Glare",

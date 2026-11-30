@@ -242,12 +242,23 @@ end
 function aggro.list(ffxi, partyInfo, timestamp)
     local result, visible = {}, {}
     if not zone then return result end
+    local function actorName(id)
+        if not id then return end
+        local mob = ffxi.get_mob_by_id(id)
+        if mob and mob.name then return mob.name end
+        local member = partyInfo:isMember(id)
+        return type(member)=='table' and member.name or nil
+    end
     local function addVisible(mob)
         visible[mob.id] = true
         if mob.spawn_type ~= 16 or mob.status ~= 1 or not mob.hpp or mob.hpp <= 0 or mob.charmed then return end
         local source, relatedId, remaining = evidence(mob, partyInfo, timestamp)
         if source then
+            local sighting=currentSighting(mob.id,partyInfo,timestamp)
+            local targetId=sighting and sighting.target
+            local claimId=(mob.claim_id or 0)>0 and mob.claim_id or nil
             result[#result + 1] = {id=mob.id, name=mob.name, source=source, related_id=relatedId,
+                target_id=targetId, target_name=actorName(targetId), claim_id=claimId, claim_name=actorName(claimId),
                 remaining=remaining, distance=mob.distance and math.sqrt(mob.distance)}
         end
     end
@@ -263,6 +274,7 @@ function aggro.list(ffxi, partyInfo, timestamp)
                     addVisible(mob)
                 else
                     result[#result + 1] = {id=id, name=mob and mob.name, source='cached hit',
+                        target_id=record.target,target_name=actorName(record.target),
                         related_id=record.target, remaining=lifetime - (timestamp - latest(record))}
                 end
             end
