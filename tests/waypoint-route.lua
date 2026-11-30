@@ -260,6 +260,29 @@ for _, cancel in ipairs({
 end
 print('PASS: automation stop, settings reload, actions off and action-set load release a timed leg')
 
+env.resetCurrentMob=noop
+local loadedNamespace
+env.loadSettings=function(_, bypassActions, namespace)
+    assert(not bypassActions)
+    loadedNamespace=namespace
+    return env.settings
+end
+local nativeFollow
+env.windower.ffxi.follow=function(index) nativeFollow=index end
+for _, reloadActions in ipairs({
+    function() env.reloadSettings(nil,false,'battle/cleave') end,
+    function() env.handlers.actions({'-load','replacement'}) end,
+}) do
+    local follow={mode='follow',jobId=100,description='old follow'}
+    move.current,move.previousJob,move.queue=follow,follow,{{mode='position',jobId=101}}
+    move.cancel=false
+    nativeFollow=7
+    reloadActions()
+    assert(move.cancel and not move.previousJob and #move.queue==0 and nativeFollow==-1)
+end
+assert(loadedNamespace=='battle/cleave')
+print('PASS: namespace reload and named action load cancel active, queued, and resumable movement')
+
 local eastHill={duration=10,points={
     point(121,596),point(118,543,{passthrough=true}),point(148,537),
 }}
@@ -383,6 +406,39 @@ move.current,move.queue=leg,{}
 assert(departLeg(leg) and departLeg(leg))
 assert(table.concat(calls,',')=='Zulu,bend,enter,through,arrive,resume')
 print('PASS: waypoint command hooks, timed stop, passthrough, and departure after interruption')
+
+move.current,move.previousJob,move.queue,move.cancel=nil,nil,{},false
+move:resetWaypointRoutes()
+env.coroutine.sleep=noop
+context._evaluateWaypointWhen=function(when)
+    if when=='is_day' then return context.vars.day end
+    error('disabled points must not evaluate when')
+end
+context.vars.day=true
+local conditional={points={
+    point(0,0,{when='is_day',onenter="record('unexpected')",onleave="record('unexpected')"}),
+    point(10,0,{disabled=true,when='broken()'}),
+    point(20,0,{when='is_day'}),
+    point(30,0),
+}}
+me.x,me.y=1,0
+assert(context.waypointRoute(conditional))
+local dayJob=move.queue[1]
+move.current,move.queue=dayJob,{}
+assert(dayJob:pos()[1]==0)
+context.vars.day=false
+local ready,redirected=dayJob:depart()
+assert(ready and redirected and dayJob:pos()[1]==30 and #calls==6)
+context.vars.day=true
+local turnBack=dayJob:advance(0,now,0.33)
+assert(turnBack.reversed and dayJob:pos()[1]==20)
+move.current,move.previousJob,move.queue,move.cancel=nil,nil,{},false
+context.vars.day=false
+local nightOnly={points={point(0,0,{when='is_day'})}}
+assert(not context.waypointRoute(nightOnly) and #move.queue==0)
+context.vars.day=true
+assert(context.waypointRoute(nightOnly) and move.queue[1]:pos()[1]==0)
+print('PASS: conditional points skip hooks, redirect in flight, and recover when conditions change')
 
 move.current,move.previousJob,move.queue,move.cancel=nil,nil,{},false
 move:resetWaypointRoutes()

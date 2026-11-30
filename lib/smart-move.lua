@@ -4,6 +4,7 @@ local function passthrough(...) return ... end
 local smartMove = {
     started = false,
     latestJobId = 0,
+    stopGeneration = 0,
     queue = { },
     previousJob = nil,
     current = nil,
@@ -615,10 +616,12 @@ local function sm_createBaseJob(self, mode, skipcancel, owner)
         return nil
     end
 
+    local stopGeneration = self.stopGeneration
     if not skipcancel then
         self:cancelJob(nil, false, owner)
     end
-    if not self:canMove(owner) then return end
+    -- A lifecycle stop can happen while this request is waiting for the worker.
+    if self.shutting_down or self.stopGeneration ~= stopGeneration or not self:canMove(owner) then return end
 
     local jobId = self.latestJobId + 1
     
@@ -723,6 +726,7 @@ function smartMove:releaseMovement(owner)
 end
 -- Lifecycle cleanup always wins over ownership, without resuming saved jobs.
 function smartMove:stop()
+    self.stopGeneration = self.stopGeneration + 1
     self:cancelJob(nil,true,self.movementOwner)
     self.movementOwner=nil
     self.previousJob=nil
@@ -877,7 +881,7 @@ end
 -----------------------------------------------------------------------------------------
 -- Traverse a configured point sequence as one continuous movement job. Repeated calls
 -- with the same configuration refresh its scheduling state without restarting it.
-function smartMove:waypointRoute(config, owner, routeKey, battleScope, waitForLeg, runHook)
+function smartMove:waypointRoute(config, owner, routeKey, battleScope, waitForLeg, runHook, pointEnabled)
     if self.shutting_down or not self:canMove(owner) or type(config)~='table' then return end
     local routeScope=config.scoped==true and battleScope or nil
     local parts={config.mode or 'bounce',tostring(config.duration)}
@@ -909,6 +913,7 @@ function smartMove:waypointRoute(config, owner, routeKey, battleScope, waitForLe
             and job.routeScope==routeScope and job.owner==owner then
             job.refreshed=os.clock()
             job.runHook=runHook or job.runHook
+            job.routePlan.pointEnabled=pointEnabled or job.routePlan.pointEnabled
             return job
         end
     end
@@ -930,8 +935,9 @@ function smartMove:waypointRoute(config, owner, routeKey, battleScope, waitForLe
         progress=nil
     end
     local now=os.clock()
-    local plan=require('./lib/waypoint-route').new(config,me,now,progress)
+    local plan=require('./lib/waypoint-route').new(config,me,now,progress,pointEnabled)
     if not plan then
+        progressStore[progressKey]=nil
         local function sameRoute(job)
             return job and job.mode==Modes.route and job.owner==owner
                 and (job.routeConfig==config or (routeKey and job.routeKey==routeKey))
@@ -957,8 +963,8 @@ function smartMove:waypointRoute(config, owner, routeKey, battleScope, waitForLe
     local initial=plan:point()
     local initialDistance=math.sqrt((me.x-initial.x)^2+(me.y-initial.y)^2)
     if not plan.resuming and #plan.points>1 and initialDistance<=plan:threshold(self.tolerance) then
-        pendingLeave=plan.index
-        plan:advance(now)
+        local initialIndex=plan.index
+        if plan:advance(now) then pendingLeave=initialIndex end
     elseif #plan.points==1 and initialDistance>plan:threshold(self.tolerance) then
         pendingLeave=nil
     end
@@ -1005,9 +1011,16 @@ function smartMove:waypointRoute(config, owner, routeKey, battleScope, waitForLe
     end
     job.depart=function(job)
         if not canDepart(job) then return false end
-        if not pendingLeave or #plan.points<=1 then return true end
+        local redirected=false
+        if not plan:isEnabled(plan.index) then
+            if not plan:advance(os.clock()) then return false end
+            job.blocking=plan:point().duration>0
+            saveProgress()
+            redirected=true
+        end
+        if not pendingLeave or pendingLeave==plan.index then return true,redirected end
         local point=plan.points[pendingLeave]
-        local runLeave=hasHook(job,point,'onleave')
+        local runLeave=hasHook(job,point,'onleave') and plan:isEnabled(pendingLeave)
         if runLeave then
             local me=windower.ffxi.get_mob_by_target('me')
             if not me or not me.x or not me.y then return false end
@@ -1034,7 +1047,7 @@ function smartMove:waypointRoute(config, owner, routeKey, battleScope, waitForLe
         end
         pendingLeave=nil
         saveProgress()
-        if not runLeave then return true end
+        if not runLeave then return true,redirected end
         executeHook(job,point,'onleave')
         return canDepart(job),true
     end
@@ -1070,7 +1083,7 @@ function smartMove:waypointRoute(config, owner, routeKey, battleScope, waitForLe
             self.verbose('Not rescheduling waypoint route while engaged')
             return
         end
-        return smartMove:waypointRoute(config,owner,routeKey,battleScope,false,job.runHook)
+        return smartMove:waypointRoute(config,owner,routeKey,battleScope,false,job.runHook,plan.pointEnabled)
     end
     job.description=job.description..' ('..#plan.points..' points / '..plan.mode..')'
     if not self:canMove(job.owner) then return end

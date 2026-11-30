@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.7.9a'
+__version = '1.0.7.9c'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -324,6 +324,7 @@ function reloadSettings(actionsName, bypassActions, namespaceOverride, outputPro
     bypassActions = bypassActions and settings.actions ~= nil
 
     settings = loadSettings(actionsName, bypassActions, namespaceOverride, outputProcessed)
+    if not bypassActions then smartMove:stop() end
     smartMove:resetWaypointRoutes()
     profiling.stop('settings/imports')
     logging_settings.verbosity = settings.verbosity
@@ -375,7 +376,7 @@ end
 
 windower.register_event('prerender', function()
     local now = os.clock()
-    if configurePartyAggro() then partyAggro.tick(windower, now, os.time()) end
+    if configurePartyAggro() then partyAggro.tick(windower, now, os.time(), partyInfo) end
     selfSpellState.expire(actionStateManager,globals,now)
     if globals.isRangedAttacking and not actionStateManager:getRangedAttack() then
         globals.isRangedAttacking = false

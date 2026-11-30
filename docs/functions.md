@@ -4,6 +4,11 @@ The following functions are available for use in your actions. They are broken d
 
 
 
+## Time of day
+
+`is_day` is true from 06:00 through 17:59 Vana'diel time. `is_night` is true
+from 18:00 through 05:59. Both are false when game time is unavailable.
+
 ## Sending commands to other clients
 
 `send(command [, targets])`, `sendParty(command [, targets])`, and
@@ -75,7 +80,8 @@ without the post-result delay.
 Omit the duration for one second of padding or pass zero to skip the padding.
 `shoot(duration)` continues to use the current target.
 Both helpers stop movement and confirm facing before firing. After a Gambit
-turn command, they give the heading half a second to settle. When called
+turn command, they give the heading two-thirds of a second to settle and allow
+up to 1.5 seconds to confirm facing. When called
 from a waypoint hook, the route stays active and continues after the hook.
 
 `canShootAt(target)` checks your live ranged equipment, whether you're already
@@ -89,6 +95,11 @@ acting, and whether the target is alive, valid, and within 25 yalms.
 eligible mob. Pass `nil` for the identifier to search across all names. Omit
 `withAggro` or pass `nil` to accept either state, pass `false` for non-engaged
 mobs, or pass `true` for engaged mobs.
+
+A failed mob search clears the context's `mob` value. On success, `findMob`,
+`findMobWhere`, and `findFirstMob` set `mob`. `findNextMob` sets
+`find_result`, which it also clears on a miss. `findMobs` returns its matches
+as a list and leaves the current selection alone when it finds matches.
 
 `findMob(identifier, options)` and `findMobWhere(identifier, expression, options)`
 also accept `min_distance`, `max_distance`, `bearing`, and `with_aggro` in an
@@ -228,6 +239,16 @@ own conditions.
 
 Set `"disabled": true` on a point to skip it and its hooks while keeping it
 in the configuration. If all points are disabled, the route stops.
+
+A point can also have a `when` expression or an array of expressions.
+Arrays run in order and stop at the first false result, just like action
+conditions. Gambit checks the condition when choosing a point and while
+approaching it. A skipped point's hooks do not run. `disabled: true`
+takes precedence over `when`.
+
+```json
+{ "x": 148, "y": 537, "passthrough": true, "when": ["is_night", "not bt"] }
+```
 
 Individual points accept `onenter` and `onleave` in the same string or array
 format as action `commands`. `onenter` runs when navigation reaches the point,

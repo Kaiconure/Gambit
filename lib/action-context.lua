@@ -2431,6 +2431,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context.party = party or windower.ffxi.get_party() or {}
 
     context.game_time = { hour = 0, minute = 0, day = 0 }
+    context.is_day = false
+    context.is_night = false
     if context.game_info then
         ------------------------------------
         -- Time info
@@ -2438,6 +2440,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             -- game_info.time is the number of game minutes since Vanadiel midnight
             context.game_time.hour = math.floor(context.game_info.time / 60)
             context.game_time.minute = context.game_info.time % 60
+            context.is_day = context.game_time.hour >= 6 and context.game_time.hour < 18
+            context.is_night = not context.is_day
 
             -- game_info.day is the id of the current day, from 0-7:
             --  Firesday, Earthsday, Watersday, Windsday, Iceday, Lightningday, Lightsday, Darksday
@@ -5237,7 +5241,19 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 guard.commands(hook,context,phase)
             end
         end
-        local jobId=smartMove:waypointRoute(config,nil,routeKey,context.scopes.battle,true,runHook)
+        local function pointEnabled(point)
+            local guard=require('./lib/action-errors')
+            point.whenAction=point.whenAction or {
+                name=('Waypoint (%s, %s)'):format(point.x,point.y),importedFrom=routeKey,
+                when=guard.normalizeWhen(point.when),
+            }
+            local evaluate=context._evaluateWaypointWhen
+            local ok, enabled=guard.evaluate(point.whenAction,context,function()
+                return evaluate(point.whenAction.when)
+            end,'when',point.whenAction.when)
+            return ok and enabled
+        end
+        local jobId=smartMove:waypointRoute(config,nil,routeKey,context.scopes.battle,true,runHook,pointEnabled)
         return jobId~=nil,jobId
     end
 
@@ -5395,6 +5411,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
     --------------------------------------------------------------------------------------
     context.findNextMob = function(...)
+        context.find_result = nil
         local names = mobFinderArgs(...)
         local minDistance, maxDistance
         if type(names[1]) == 'table' then
@@ -5402,11 +5419,9 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         else
             minDistance, maxDistance = squaredMobDistanceBounds(0, math.abs(math.min(tonumber(names[1]) or 50, 50)))
         end
-        if not minDistance then return end
-
         local best = nil
 
-        if #names > 0 then
+        if minDistance and #names > 0 then
             local mobs = windower.ffxi.get_mob_array()
             
             for key, _mob in pairs(mobs) do
@@ -5440,6 +5455,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 return context.find_result
             end
         end
+        context.mob = nil
     end
 
     --------------------------------------------------------------------------------------
@@ -5527,6 +5543,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     local function findMobMatching(identifier, distance, withAggro, predicate)
+        context.mob = nil
         local bearingStart, bearingSweep, looker
         local minDistance, maxDistance
         if type(distance) == 'table' then
@@ -5766,7 +5783,10 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             minDistance, maxDistance = namedMobDistanceBounds(names[1])
             start = 2
         elseif type(names[1]) == 'number' then
-            if names[1] <= 0 then return end
+            if names[1] <= 0 then
+                context.mob = nil
+                return
+            end
             minDistance, maxDistance = squaredMobDistanceBounds(0,names[1])
             start = 2
         end
@@ -5797,7 +5817,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             end
         end
 
-        return count > 0 and results or nil
+        if count > 0 then return results end
+        context.mob = nil
     end
 
     --------------------------------------------------------------------------------------
@@ -7421,6 +7442,21 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         if conditions == nil then return true end
         if type(conditions) == 'table' and next(conditions) == nil then return true end
         return context.evaluateAll(conditions, ...)
+    end
+
+    context._evaluateWaypointWhen = function(conditions)
+        if type(conditions)=='string' and not conditions:match('%S') then return true end
+        local info=windower.ffxi.get_info()
+        local time=info and info.time
+        local gameTime=setmetatable({}, {__index=context.game_time})
+        local environment=setmetatable({game_time=gameTime,is_day=false,is_night=false}, {__index=context})
+        if type(time)=='number' then
+            gameTime.hour=math.floor(time/60)
+            gameTime.minute=time%60
+            environment.is_day=gameTime.hour>=6 and gameTime.hour<18
+            environment.is_night=not environment.is_day
+        end
+        return evaluateAllIn(environment,conditions)
     end
 
     --------------------------------------------------------------------------------------

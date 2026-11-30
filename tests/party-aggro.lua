@@ -54,7 +54,7 @@ observer.tick(observerWindower, 2, 101)
 remote.tick(remoteWindower, 2, 101)
 assert(#observerSent == 0 and #remoteSent == 0)
 assert(remote.eligible(mobs[101], info, 101))
-assert(not remote.eligible(mobs[101], info, 115))
+assert(not remote.eligible(mobs[101], info, 116))
 
 local stranger, strangerWindower = client(50, {p1={mob={id=60}}})
 local differentZone, differentZoneWindower = client(30, party, 292)
@@ -113,6 +113,71 @@ info.shared=false
 listing.tick(listingWindower, 16, 115)
 assert(#listing.list(listingWindower.ffxi, info, 115)==1 and not listing.eligible(hitMob,info,115))
 for id=125,129 do mobs[id]=nil end
+
+-- Only clients with their own view can extend a confirmed sighting.
+local watcher, watcherWindower, watcherSent = client(10, party)
+local second, secondWindower, secondSent = client(20, party)
+local blind, blindWindower, blindSent = client(30, party)
+local noHit, noHitWindower = client(40, party)
+blindWindower.ffxi.get_mob_by_id=function() return nil end
+local held = enemy(130, 25, 100)
+local passer = enemy(131, 4, 100)
+hit(watcher,watcherWindower,held,10,0,200)
+watcher.tick(watcherWindower,0,200,info)
+assert(#watcherSent==1)
+assert(blind.receive(blindWindower,watcherSent[1],0,200))
+assert(second.receive(secondWindower,watcherSent[1],0,200))
+second.tick(secondWindower,4,204,info)
+watcher.tick(watcherWindower,4,204,info)
+assert(#watcherSent==2)
+local confirmation=json.parse(watcherSent[2]:sub(#prefix+1)).entries[1]
+assert(confirmation.timestamp==200 and confirmation.confirmed_at==204 and not confirmation.target)
+assert(second.receive(secondWindower,watcherSent[2],4.05,204))
+assert(blind.receive(blindWindower,watcherSent[2],4.05,204))
+assert(noHit.receive(noHitWindower,watcherSent[2],4.05,204))
+second.tick(secondWindower,5,205,info)
+assert(#secondSent==0, 'a confirmation from another observer suppresses the duplicate')
+assert(not noHit.eligible(held,info,205) and not watcher.eligible(passer,info,205))
+blind.tick(blindWindower,16,216,info)
+assert(#blindSent==0 and blind.eligible(held,info,216))
+blind.tick(blindWindower,19,219,info)
+assert(not blind.eligible(held,info,219))
+
+-- A despawn stops local confirmations. A visible death, reset, or outside
+-- action clears the record and prevents old reports from reviving it.
+for _, now in ipairs({8,12,16,20}) do
+    watcher.tick(watcherWindower,now,200+now,info)
+    assert(watcher.eligible(held,info,200+now))
+end
+assert(#watcherSent==6)
+mobs[held.id]=nil
+watcher.tick(watcherWindower,34,234,info)
+assert(watcher.eligible(held,info,234))
+watcher.tick(watcherWindower,35,235,info)
+assert(not watcher.eligible(held,info,235) and #watcherSent==6)
+mobs[held.id]=held
+for index, invalidate in ipairs({
+    function() held.hpp=0 end,
+    function() held.status=0 end,
+    function() held.claim_id=50 end,
+    function(now, stamp) hit(watcher,watcherWindower,held,50,now,stamp) end,
+}) do
+    held.hpp,held.status,held.claim_id=100,1,0
+    local now=40+index*10
+    local stamp=200+now
+    hit(watcher,watcherWindower,held,10,now,stamp)
+    watcher.tick(watcherWindower,now,stamp,info)
+    local freshHit=watcherSent[#watcherSent]
+    assert(blind.receive(blindWindower,freshHit,now,stamp))
+    assert(blind.eligible(held,info,stamp))
+    invalidate(now+2,stamp+2)
+    watcher.tick(watcherWindower,now+2,stamp+2,info)
+    assert(not watcher.eligible(held,info,stamp+2))
+    assert(blind.receive(blindWindower,watcherSent[#watcherSent],now+2,stamp+2))
+    assert(blind.receive(blindWindower,freshHit,now+2,stamp+2))
+    assert(not blind.eligible(held,info,stamp+2))
+end
+mobs[130],mobs[131]=nil,nil
 
 -- Exercise the normal strategy loop with nearby outsiders and a distant party pull.
 local file = assert(io.open('lib/target-processing.lua'))

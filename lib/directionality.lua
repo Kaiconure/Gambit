@@ -7,8 +7,8 @@ local function turn(heading)
     return windower.ffxi.turn(heading)
 end
 
-function directionality.turnSettlingTime()
-    return lastTurnAt and math.max(0, 0.5 - (os.clock() - lastTurnAt)) or 0
+function directionality.turnSettlingTime(duration)
+    return lastTurnAt and math.max(0, lastTurnAt + (duration or 0.5) - os.clock()) or 0
 end
 
 local function finite(value)

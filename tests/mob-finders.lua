@@ -149,5 +149,22 @@ claims[200]=999
 sharedClaim=true
 assert(context.findMob('Beta',20).id==200)
 assert(#context.findMobs(20,'Beta')==1)
+for _, miss in ipairs({
+    function() return context.findMob('Alpha',20,false) end,
+    function() return context.findMobWhere('Alpha','false',20) end,
+    function() return context.findFirstMob(20,'Missing') end,
+    function() return context.findNextMob(20,'Missing') end,
+    function() return context.findNextMob({min_distance=20,max_distance=10},'Alpha') end,
+    function() return context.findMobs(20,'Missing') end,
+    function() return context.findMobs(0,'Alpha') end,
+}) do
+    assert(context.findMob('Alpha',20) and context.mob)
+    assert(miss()==nil and context.mob==nil)
+end
+assert(context.findNextMob(20,'Alpha') and context.find_result)
+assert(context.findNextMob(20,'Missing')==nil and context.find_result==nil)
+local selected=assert(context.findMob('Alpha',20))
+assert(context.findMobs(20,'Beta') and context.mob==selected)
+print('PASS: failed searches clear their context result')
 print('PASS: outsider claims excluded, party/alliance/unclaimed and shared-claim exceptions accepted')
 print('PASS: nearest mixed names/IDs, radius, engaged filter, index rejection, findMobs calling conventions')

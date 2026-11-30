@@ -114,6 +114,9 @@ Namespaces can be inherited by default. Set `"inheritable": false` in a namespac
 
 Without a namespace flag, reload uses the currently loaded namespace, including global mode. Without `-a` or `-r`, a normal full reload selects actions for your current job. `-r` takes precedence over `-a` when a current action name exists. Reload's `-v` is independent of the logging verbosity setting.
 
+Switching namespaces, reloading actions, and loading a named action set stop
+existing follows and cancel queued or resumable movement jobs.
+
 Prefix an action, event, or namespace name with `gambit:` to bypass user
 overrides and select the shipped source explicitly:
 
@@ -395,7 +398,7 @@ Enable the setting on each character that should participate.
 | `rollinfo` | `ri` | Show tracked Corsair rolls; the latest roll is marked with `*`. |
 | `buffs` | — | List your active buffs and their IDs. |
 | `mobbuffs [-limit bt/trust/mob]` | `mb`; option `-l` | Show tracked effects and their sources, optionally filtered to battle target, trusts, or enemies. This is observed effect history, not a complete server buff query. |
-| `aggrolist` | — | Show engaged mobs that qualify through party claim, shared claim, or a recent hostile action. Fresh hits for mobs outside local target data appear as cached hits. Hit evidence expires 15 seconds after the last qualifying action. Requires enhanced aggro detection. |
+| `aggrolist` | — | Show engaged mobs that qualify through party claim, shared claim, or tracked hostile action. An already-confirmed mob stays tracked while a party client can see it alive, engaged, and claimable. Evidence expires 15 seconds after the last qualifying action or live confirmation. Requires enhanced aggro detection. |
 | `equipment -slot <slot> [-verbose]` | Options `-s`, `-v` | Show the equipped item and augments in a slot; verbose adds bag and item IDs. |
 | `cancelbuff -name <buff>` | `cb` | Queue cancellation of a buff. Option aliases: `-names`, `-buff`, `-buffs`, `-n`, `-b`. Always supply one of these options. |
 | `colortest [number]` | — | Display the chat color palette, optionally printing a selected color first. |

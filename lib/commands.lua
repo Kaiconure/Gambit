@@ -2317,6 +2317,7 @@ handlers['actions'] = function(args)
                 settings.actionInfo.fileName = fileName
                 settings.actions = actions
 
+                smartMove:stop()
                 smartMove:resetWaypointRoutes()
                 recompileActions()
                 saveSettings()

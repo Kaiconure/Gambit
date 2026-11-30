@@ -2,11 +2,11 @@ local json = require('./lib/jsonlua')
 local aggro = {}
 local prefix = 'gbt-party-aggro-v1 '
 local lifetime, refreshInterval, batchInterval, batchSize = 15, 4, 0.25, 20
-local sightings, pending, reported = {}, {}, {}
+local sightings, pending, reported, cleared = {}, {}, {}, {}
 local zone, nextBatch
 
 function aggro.reset()
-    sightings, pending, reported = {}, {}, {}
+    sightings, pending, reported, cleared = {}, {}, {}, {}
     zone, nextBatch = nil, 0
 end
 
@@ -30,6 +30,31 @@ local function partyMembers(ffxi, player)
     return ids
 end
 
+local function latest(record)
+    return record.confirmed_at or record.timestamp
+end
+
+local function fresh(record, timestamp)
+    return record and timestamp - latest(record) < lifetime
+end
+
+local function clearSighting(id, now, timestamp)
+    local record = sightings[id]
+    if not record then return end
+    sightings[id] = nil
+    cleared[id] = timestamp
+    pending[id] = {cleared_target=record.target, timestamp=timestamp, due=now}
+end
+
+local function observerDelay(members, playerId, targetId)
+    if playerId == targetId then return 0 end
+    local rank = 0
+    for id in pairs(members) do
+        if id < playerId then rank = rank + 1 end
+    end
+    return 0.4 + rank * (batchInterval + 0.05)
+end
+
 function aggro.observe(action, ffxi, now, timestamp)
     if not zone then return end
     local category = action.category
@@ -45,36 +70,22 @@ function aggro.observe(action, ffxi, now, timestamp)
     local members = partyMembers(ffxi, player)
     local id = mob.id
     if not members[target] then
-        if sightings[id] then
-            sightings[id] = {target=target, timestamp=timestamp, reporter=player.id}
-            pending[id] = nil
-        end
+        clearSighting(id, now, timestamp)
         return
     end
 
-    local record = {target=target, timestamp=timestamp, reporter=player.id}
-    sightings[id] = record
+    cleared[id] = nil
+    sightings[id] = {target=target, timestamp=timestamp, localHit=true}
     local last = reported[id]
     if last and last.target == target and now - last.time < refreshInterval then
         pending[id] = nil
         return
     end
     local queued = pending[id]
-    if queued and queued.target == target then
-        record.due = queued.due
-    else
-        -- The target sends first. Other observers stagger by their roster ID rank.
-        local delay = 0
-        if target ~= player.id then
-            local rank = 0
-            for member in pairs(members) do
-                if member < player.id then rank = rank + 1 end
-            end
-            delay = 0.4 + rank * (batchInterval + 0.05)
-        end
-        record.due = math.max(now + delay, last and last.time + 1 or 0)
-    end
-    pending[id] = record
+    -- The target sends first. Other observers stagger by their roster ID rank.
+    local due = queued and queued.target == target and queued.due
+        or math.max(now + observerDelay(members, player.id, target), last and last.time + 1 or 0)
+    pending[id] = {target=target, timestamp=timestamp, due=due}
 end
 
 function aggro.receive(windower, message, now, timestamp)
@@ -88,49 +99,105 @@ function aggro.receive(windower, message, now, timestamp)
     local members = partyMembers(windower.ffxi, player)
     if not members[batch.reporter] then return true end
     for _, entry in ipairs(batch.entries) do
-        if type(entry) == 'table' and type(entry.id) == 'number' and members[entry.target]
-            and type(entry.timestamp) == 'number' and entry.timestamp <= timestamp
-            and timestamp - entry.timestamp < lifetime then
-            local prior, queued = sightings[entry.id], pending[entry.id]
-            -- Preserve a locally observed target change when timestamps tie.
-            if not prior or entry.timestamp > prior.timestamp then
-                sightings[entry.id] = {target=entry.target, timestamp=entry.timestamp, reporter=batch.reporter}
-            end
-            local last = reported[entry.id]
-            if (not last or entry.timestamp > last.timestamp)
-                and (not queued or (queued.target == entry.target and queued.timestamp <= entry.timestamp)) then
-                reported[entry.id] = {target=entry.target, time=now, timestamp=entry.timestamp}
-                pending[entry.id] = nil
+        if type(entry) == 'table' and type(entry.id) == 'number' and type(entry.timestamp) == 'number'
+            and entry.timestamp <= timestamp then
+            local id = entry.id
+            local prior, queued = sightings[id], pending[id]
+            local target = entry.confirmed_target or entry.target
+            if members[entry.cleared_target] and timestamp - entry.timestamp < lifetime then
+                if not prior or entry.timestamp >= prior.timestamp then
+                    sightings[id], pending[id], reported[id] = nil, nil, nil
+                    cleared[id] = math.max(cleared[id] or 0, entry.timestamp)
+                end
+            elseif members[target] and (not cleared[id] or entry.timestamp > cleared[id]) then
+                local accepted, confirmed = false, entry.confirmed_at
+                if confirmed ~= nil then
+                    -- A live confirmation only extends evidence already known to this client.
+                    if type(confirmed) == 'number' and confirmed >= entry.timestamp and confirmed <= timestamp
+                        and fresh(prior, timestamp) and prior.target == target
+                        and confirmed >= latest(prior) then
+                        prior.confirmed_at = confirmed
+                        accepted = true
+                    end
+                elseif entry.target == target and timestamp - entry.timestamp < lifetime then
+                    if not prior or entry.timestamp > prior.timestamp then
+                        local confirmation = prior and prior.target == entry.target and prior.confirmed_at
+                        sightings[id] = {target=entry.target, timestamp=entry.timestamp,
+                            confirmed_at=confirmation and confirmation >= entry.timestamp and confirmation or nil}
+                    end
+                    accepted = sightings[id].target == target
+                end
+                local last = reported[id]
+                local observedAt = confirmed or entry.timestamp
+                if accepted and (not last or observedAt > last.timestamp)
+                    and (not queued or (queued.target == target and latest(queued) <= observedAt
+                        and (not confirmed or queued.confirmed_at))) then
+                    reported[id] = {target=target, time=now, timestamp=observedAt,
+                        hitAt=not confirmed and entry.timestamp or (last and last.target==target and last.hitAt)}
+                    pending[id] = nil
+                end
             end
         end
     end
     return true
 end
 
-function aggro.tick(windower, now, timestamp)
+function aggro.tick(windower, now, timestamp, partyInfo)
     if not zone or now < nextBatch then return end
     nextBatch = now + batchInterval
+    if not next(sightings) and not next(pending) and not next(reported) and not next(cleared) then return end
+    local player = windower.ffxi.get_player()
+    if not player then return end
+    local members = partyMembers(windower.ffxi, player)
     for id, record in pairs(sightings) do
-        local age = timestamp - record.timestamp
-        local mob = age >= 2 and windower.ffxi.get_mob_by_id(id)
-        if age >= lifetime or (mob and (mob.hpp == 0 or (mob.status == 0 and (mob.claim_id or 0) == 0))) then
+        if not fresh(record, timestamp) or not members[record.target] then
             sightings[id], pending[id] = nil, nil
+        else
+            local mob = windower.ffxi.get_mob_by_id(id)
+            local visible = mob and mob.valid_target and mob.spawn_type == 16
+            local claim = visible and (mob.claim_id or 0)
+            local claimable = claim and (claim == 0 or members[claim]
+                or (partyInfo and partyInfo:canShareClaim(claim)))
+            if visible and (mob.hpp == 0 or mob.charmed or not claimable
+                or (mob.status == 0 and claim == 0 and timestamp - record.timestamp >= 2)) then
+                clearSighting(id, now, timestamp)
+            elseif visible and mob.hpp and mob.hpp > 0 and mob.status == 1 then
+                record.confirmed_at = timestamp
+                local last = reported[id]
+                if not pending[id] and timestamp > record.timestamp and
+                    (not last or now - last.time >= refreshInterval) then
+                    local newHit = record.localHit and timestamp - record.timestamp < lifetime
+                        and (not last or last.target ~= record.target or record.timestamp > (last.hitAt or -1))
+                    pending[id] = {target=record.target, timestamp=record.timestamp,
+                        confirmed_at=not newHit and timestamp or nil,
+                        due=now + observerDelay(members, player.id, record.target)}
+                elseif pending[id] and pending[id].confirmed_at then
+                    pending[id].confirmed_at = timestamp
+                end
+            elseif pending[id] and pending[id].confirmed_at then
+                pending[id] = nil
+            end
         end
     end
     for id, record in pairs(reported) do
         if now - record.time >= lifetime then reported[id] = nil end
     end
-    if not next(pending) then return end
-    local player = windower.ffxi.get_player()
-    if not player then return end
-    local members = partyMembers(windower.ffxi, player)
+    for id, stamp in pairs(cleared) do
+        if timestamp - stamp >= lifetime then cleared[id] = nil end
+    end
     local entries = {}
     for id, record in pairs(pending) do
-        if not members[record.target] then
+        if not members[record.target or record.cleared_target] or not fresh(record, timestamp) then
             pending[id] = nil
         elseif record.due <= now then
-            entries[#entries + 1] = {id=id, target=record.target, timestamp=record.timestamp}
-            reported[id] = {target=record.target, time=now, timestamp=record.timestamp}
+            entries[#entries + 1] = {id=id, timestamp=record.timestamp,
+                target=not record.confirmed_at and record.target or nil,
+                confirmed_target=record.confirmed_at and record.target or nil,
+                confirmed_at=record.confirmed_at, cleared_target=record.cleared_target}
+            local last = reported[id]
+            reported[id] = {target=record.target, time=now, timestamp=latest(record),
+                hitAt=record.target and not record.confirmed_at and record.timestamp
+                    or (last and last.target==record.target and last.hitAt)}
             pending[id] = nil
             if #entries == batchSize then break end
         end
@@ -147,7 +214,7 @@ end
 
 local function currentSighting(id, partyInfo, timestamp)
     local record = sightings[id]
-    if record and timestamp - record.timestamp < lifetime and partyInfo:isMember(record.target) then
+    if fresh(record, timestamp) and partyInfo:isMember(record.target) then
         return record
     end
 end
@@ -157,11 +224,14 @@ local function evidence(mob, partyInfo, timestamp, clearOutsideClaim)
     local claim = mob.claim_id or 0
     if claim > 0 then
         if partyInfo:isMember(claim) then return 'party claim', claim end
-        if clearOutsideClaim then sightings[mob.id], pending[mob.id] = nil, nil end
         if partyInfo:canShareClaim(claim) then return 'shared claim', claim end
+        if clearOutsideClaim then clearSighting(mob.id, os.clock(), timestamp) end
     else
         local record = currentSighting(mob.id, partyInfo, timestamp)
-        if record then return 'recent hit', record.target, lifetime - (timestamp - record.timestamp) end
+        if record then
+            return latest(record) > record.timestamp and 'live confirmation' or 'recent hit',
+                record.target, lifetime - (timestamp - latest(record))
+        end
     end
 end
 
@@ -193,7 +263,7 @@ function aggro.list(ffxi, partyInfo, timestamp)
                     addVisible(mob)
                 else
                     result[#result + 1] = {id=id, name=mob and mob.name, source='cached hit',
-                        related_id=record.target, remaining=lifetime - (timestamp - record.timestamp)}
+                        related_id=record.target, remaining=lifetime - (timestamp - latest(record))}
                 end
             end
         end

@@ -268,8 +268,9 @@ local function prepareRangedAttack(targetId)
     else
         followJob = smartMove:cancelJob()
     end
-    local deadline = os.clock() + 1
-    local issuedTurn = false
+    local settleTime = 2 / 3
+    local deadline = os.clock() + 1.5
+    local retryAt
     while true do
         if smartMove.shutting_down or (hook and (smartMove.cancel or smartMove.current ~= hook))
             or require('./lib/reactions').blocksMovement() then return false, followJob end
@@ -277,18 +278,22 @@ local function prepareRangedAttack(targetId)
         if not rangedTargetAvailable(target) then return false, followJob end
         local me = windower.ffxi.get_mob_by_target('me')
         if not me then return false, followJob end
-        local settling = directionality.turnSettlingTime()
-        local remaining = deadline - os.clock()
+        local settling = directionality.turnSettlingTime(settleTime)
+        local now = os.clock()
+        local remaining = deadline - now
         if settling > 0 then
             if remaining <= 0 then break end
             coroutine.sleep(math.min(settling, remaining))
-        elseif (not hook or issuedTurn) and directionality.facing(me, target, 10) then
+        elseif (not hook or retryAt) and directionality.facing(me, target, 10) then
             return true, followJob
         elseif remaining <= 0 then
             break
+        elseif retryAt and now < retryAt then
+            -- Give a late heading update one more read before replacing the turn.
+            coroutine.sleep(math.min(retryAt - now, remaining))
         else
             if directionality.faceTarget(target) == nil then return false, followJob end
-            issuedTurn = true
+            retryAt = os.clock() + settleTime + 0.1
         end
     end
     if settings and settings.verbosity >= VERBOSITY_DEBUG then
@@ -452,50 +457,7 @@ local function compileActions(actionType, parent, rawActions)
             if action.frequency == nil then action.frequency = action.frequencies end
             if action.miss_frequency == nil then action.miss_frequency = action.frequencies end
 
-            -- If the "when" clause was broken into an array, we'll combine it all into
-            -- a single parenthesised AND'ed expression here.
-            if type(action.when) == 'table' then
-                local and_count = 0
-                local combined = ''
-                local expression = ''
-                local expression_count = 0
-                local has_multiline = false
-                for i, _when in ipairs(action.when) do
-                    if type(_when) == 'string' then
-                        _when = trimString(_when)
-                        if _when ~= '' then
-                            local len = #_when
-                            if _when[len] == '\\' then
-                                expression = expression .. (expression_count > 0 and ' ' or '') .. string.sub(_when, 1, len - 1) 
-                                expression_count = expression_count + 1
-                                has_multiline = true                                
-                            else
-                                combined = combined .. 
-                                    (and_count > 0 and ' and ' or '') .. 
-                                    '(' .. ((expression_count > 0 and (expression .. ' ') or '') .. _when) .. ')'
-
-                                and_count = and_count + 1
-                                expression = ''
-                                expression_count = 0
-                            end
-                        end
-                    end
-                end
-
-                if expression ~= '' then
-                    if combined == '' then
-                        combined = '(' .. expression .. ')'
-                    else
-                        combined = combined .. ' and (' .. expression .. ')'
-                    end
-                end
-
-                -- if has_multiline then
-                --     writeMessage('multiline: ' .. combined)
-                -- end
-
-                action.when = combined
-            end
+            action.when = actionErrors.normalizeWhen(action.when)
 
             -- Unconditional actions default to a one-second frequency to avoid starvation.
             -- Honor an explicit frequency, including zero.

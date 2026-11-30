@@ -53,6 +53,7 @@ casting=false
 env.smartMove={current={runningHook=true}}
 local stopped, faced=false,false
 local clock, turnAt=0,nil
+local turns=0
 local enemy={id=123,valid_target=true}
 env.windower={ffxi={run=function(value) stopped=value==false end,
     get_mob_by_id=function(id) assert(id==123); return enemy end,
@@ -61,11 +62,14 @@ env.windower={ffxi={run=function(value) stopped=value==false end,
         assert(symbol=='t'); return enemy
     end}}
 env.directionality={
-    faceTarget=function(mob) assert(mob==enemy and stopped); turnAt=clock; return 0 end,
-    turnSettlingTime=function() return turnAt and math.max(0, 0.5-(clock-turnAt)) or 0 end,
+    faceTarget=function(mob) assert(mob==enemy and stopped); turnAt=clock; turns=turns+1; return 0 end,
+    turnSettlingTime=function(duration)
+        assert(duration==2/3)
+        return turnAt and math.max(0, turnAt+duration-clock) or 0
+    end,
     facing=function(_, mob)
         assert(mob==enemy)
-        faced=turnAt~=nil and clock-turnAt>=0.5
+        faced=turnAt~=nil and clock-turnAt>=0.72
         return faced
     end,
 }
@@ -88,6 +92,7 @@ env.sendObservedAction=function(category,resource,id,context,policy,pause)
     return true
 end
 assert(env.sendTargetedRangedAttack(123,{},0))
+assert(turns==1 and clock>=0.72, 'a late heading update should be re-read before issuing another turn')
 stopped,faced,turnAt=false,false,nil
 env.settings={verbosity=0}
 env.VERBOSITY_DEBUG=9
@@ -126,7 +131,13 @@ turnAt = priorTurn
 env.directionality.facing = function() return true end
 env.directionality.faceTarget = function() error('already facing after the previous turn') end
 assert(env.sendTargetedRangedAttack(123,{},0))
-assert(clock - priorTurn >= 0.5, 'a previous face call must settle before dispatch')
+assert(clock >= priorTurn + 2/3, 'a previous face call must settle before dispatch')
+local preparationStarted=clock
+env.directionality.facing=function() return false end
+env.directionality.faceTarget=function() turnAt=clock; return 0 end
+assert(not env.sendTargetedRangedAttack(123,{},0))
+assert(clock==preparationStarted+1.5, 'failed facing must respect the overall preparation budget')
+env.directionality.facing=function() return true end
 file=assert(io.open('lib/action-context.lua'))
 local contextSource=file:read('*a'); file:close()
 local wrapper=assert(contextSource:match('(local function rangedTargetId.-context%.shootAt = function.-\n    end)'))

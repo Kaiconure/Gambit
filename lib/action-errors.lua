@@ -88,6 +88,25 @@ function guard.selectBranch(action, context)
     if evaluated and action._elseCommands and #action._elseCommands > 0 then return 'else' end
 end
 
+function guard.normalizeWhen(conditions)
+    if type(conditions)~='table' then return conditions end
+    local combined, pending = {}, {}
+    for _, condition in ipairs(conditions) do
+        if type(condition)=='string' and condition:match('%S') then
+            condition=condition:match('^%s*(.-)%s*$')
+            if condition:sub(-1)=='\\' then
+                pending[#pending+1]=condition:sub(1,-2)
+            else
+                pending[#pending+1]=condition
+                combined[#combined+1]='('..table.concat(pending,' ')..')'
+                pending={}
+            end
+        end
+    end
+    if #pending>0 then combined[#combined+1]='('..table.concat(pending,' ')..')' end
+    return table.concat(combined,' and ')
+end
+
 function guard.compileCommandList(action, values, branch, output)
     if values == nil then return true end
     if type(values) ~= 'table' then values = {values} end
