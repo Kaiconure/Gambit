@@ -50,7 +50,7 @@ local events,removed={},{}
 local enabled,loggedIn=false,true
 local strategy='leader'
 local ready=false
-local aggroEntries
+local aggroEntries, enhancedAggro
 local listener,unsubscribed,toggles,contexts=nil,false,0,0
 local saves={}
 local visibility={show=false,first=0,second=0,content=0}
@@ -68,7 +68,7 @@ local panel=Status.new({texts={new=primitive},images={new=primitive},
         unregister_event=function(id) removed[id]=true end},
     enabled=function() return enabled end,loggedIn=function() return loggedIn end,
     strategy=function() return strategy end,
-    aggroEntries=function() return aggroEntries end,
+    aggroEntries=function() return aggroEntries, enhancedAggro end,
     ready=function() return ready end,
     toggle=function() toggles=toggles+1; enabled=not enabled end,
     subscribe=function(fn) listener=fn; return function() unsubscribed=true end end,
@@ -200,7 +200,7 @@ setfenv(enableAggro,actionContext); enableAggro()
 local aggroEntry=panel.entries[3]
 assert(#panel.entries==3 and panel.entries[1].definition.name=='Temporary'
     and aggroEntry.label.text.value=='Party Aggro')
-assert(Buffer.uncolored(aggroEntry.valueLabel.text.value)=='Enhanced aggro is off')
+assert(Buffer.uncolored(aggroEntry.valueLabel.text.value)=='Party aggro unavailable')
 aggroEntries={}
 panel.nextUpdate=0; events.prerender()
 assert(aggroEntry.label.text.value=='Party Aggro')
@@ -220,6 +220,15 @@ assert(aggroEntry.label.text.value=='Party Aggro (1)')
 table.remove(aggroEntries)
 panel.nextUpdate=0; events.prerender()
 assert(aggroEntry.label.text.value=='Party Aggro')
+enhancedAggro=false
+panel.nextUpdate=0; events.prerender()
+assert(Buffer.uncolored(aggroEntry.valueLabel.text.value)=='No engaged mobs with shareable claims in range')
+aggroEntries={{name='Beetle',source='shared claim',claim_id=10,claim_name='Tank',distance=8}}
+panel.nextUpdate=0; events.prerender()
+assert(aggroEntry.label.text.value=='Party Aggro (1)')
+aggroText=Buffer.uncolored(aggroEntry.valueLabel.text.value)
+assert(aggroText:find('shared claim: Tank',1,true) and aggroText:find('8.0y',1,true))
+assert(not aggroText:find(utfArrow,1,true) and not aggroText:find('?',1,true))
 assert(actionContext.setPanelTrackingSupplement('aggro',false) and #panel.entries==2)
 assert(panel:setTrackingSupplement('nyzul',true))
 assert(#panel.entries==5 and panel.entries[1].definition.name=='Temporary'

@@ -265,7 +265,9 @@ handlers['aggrolist'] = function()
         return
     end
     partyInfo:refresh(player,party,true)
-    local entries=require('./lib/party-aggro').list(ffxi,partyInfo,os.time())
+    local aggro=require('./lib/party-aggro')
+    local active=aggro.enhancedActive(settings,globals.currentZone,player)
+    local entries=aggro.list(ffxi,partyInfo,os.time(),active,settings)
     if #entries==0 then
         writeMessage('No mobs currently qualify as party aggro.')
         return
@@ -835,6 +837,7 @@ end
 -- follow
 handlers['follow'] = function (args)
     local followDistance = require('./lib/follow-distance')
+    local entityPosition = require('./lib/entity-position')
     local target = arrayIndexOfStrI(args, '-target') or arrayIndexOfStrI(args, '-t')
     local distance = tonumber(arrayIndexOfStrI(args, '-distance') or arrayIndexOfStrI(args, '-d') or 0)
     local cancel = arrayIndexOfStrI(args, '-cancel') or arrayIndexOfStrI(args, '-c')
@@ -842,9 +845,12 @@ handlers['follow'] = function (args)
     local name = arrayIndexOfStrI(args, '-name') or arrayIndexOfStrI(args, '-n')
 
     name = name and makePlayerName(args[name + 1])
-    name = name and windower.ffxi.get_mob_by_name(name)
-    if name and name.valid_target then
-        target = name
+    local namedTarget = name and windower.ffxi.get_mob_by_name(name)
+    if name and not (namedTarget and namedTarget.valid_target) then
+        namedTarget = entityPosition.byName(name, windower.ffxi.get_info().zone) or namedTarget
+    end
+    if namedTarget then
+        target = namedTarget
     elseif target then
         target = windower.ffxi.get_mob_by_target('t')
     end
@@ -867,13 +873,8 @@ handlers['follow'] = function (args)
             writeMessage(text_cornsilk('Follow job %s was cancelled.':format(text_number(jobId, Colors.cornsilk))))
         end
     elseif target then
-        if 
-            target and
-            target.valid_target and
-            target.hpp > 0 and
-            target.id ~= globals.me_id
-        then
-            local job = smartMove:followIndex(target.index, distance)
+        if target.id ~= globals.me_id then
+            local job = smartMove:followMob(target, distance)
             if job then
                 writeMessage(text_cornsilk('Following %s with a distance of %s. Use Ctrl+F to cancel.':format(
                     text_mob(target.name, Colors.cornsilk),
@@ -1053,6 +1054,10 @@ handlers['sendkey'] = function(args)
     local keyBroadcast = require('./lib/key-broadcast')
     if args[1] == '-broadcast' then
         if #args == 2 then keyBroadcast.receive(windower,args[2]) end
+        if #args == 3 then
+            local zone = tonumber(args[3])
+            if zone and zone > 0 and zone % 1 == 0 then keyBroadcast.receive(windower, args[2], zone) end
+        end
         return
     end
     -- Explicit count tokens keep numeric key names unambiguous: "3" is a
@@ -1092,7 +1097,19 @@ end
 handlers['sk'] = handlers['sendkey']
 
 handlers['keybroadcast'] = function(args)
-    require('./lib/key-broadcast').command(args[1] and args[1]:lower(),writeMessage)
+    local option, zoneOnly
+    for _, arg in ipairs(args) do
+        arg = arg:lower()
+        if arg == '-zone' and not zoneOnly then
+            zoneOnly = true
+        elseif not option then
+            option = arg
+        else
+            option = 'invalid'
+            break
+        end
+    end
+    require('./lib/key-broadcast').command(option or (zoneOnly and 'toggle'), writeMessage, zoneOnly)
 end
 handlers['kb'] = handlers['keybroadcast']
 
@@ -1455,9 +1472,12 @@ handlers['config'] = function(args)
             require('./lib/party-aggro').reset()
             hasChanges = true
         end
-        writeMessage('Enhanced aggro detection: %s':format(
-            settings.enhancedAggroDetection and text_green('on') or text_red('off')
-        ))
+        local status = settings.enhancedAggroDetection and text_green('on') or text_red('off')
+        if settings.enhancedAggroDetection and not require('./lib/party-aggro').enhancedActive(
+            settings, globals.currentZone, windower.ffxi.get_player()) then
+            status = status .. ' (paused for this activity)'
+        end
+        writeMessage(('Enhanced aggro detection: %s'):format(status))
     end
 
     if distance > 0 then

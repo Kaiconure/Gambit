@@ -212,7 +212,7 @@ Options for `ignore`: `-target` aliases `-t`; `-note "text"` stores a note; `-al
 | `touch -t` | Interact with the selected entity. Also accepts `-name <name>` (`-n`) or `-id <id>`. |
 | `tap -t` | Interact, then press Escape twice to leave dialog/clear selection. Also accepts `-name <name>` or `-id <id>`. |
 | `sendkey [<count>x] <key> ...` | Send a sequence of Windower key names. An explicit multiplier applies only to the next key; bare numbers remain key names. Alias: `sk`. |
-| `keybroadcast [on\|off\|toggle]` | Mirror menu navigation keys to other clients through Windower's Send addon. Press Shift+Alt+K to toggle. Alias: `kb`. |
+| `keybroadcast [on\|off\|toggle] [-zone]` | Mirror menu navigation keys to other clients. Shift+Alt+K starts global broadcast and Ctrl+Alt+K starts same-zone broadcast. Either stops an active broadcast. Alias: `kb`. |
 | `regen-item-index` | Regenerate `meta/generated-item-name-index.lua` from installed item resources. English short and long names use validated ID hints; missing or stale hints fall back to resource searches and cache results in memory. Ambiguous names retain resource-search behavior. |
 | `profile on\|off` | Enable or disable load timings in chat and `.data/load-profile-<character>.log`. Disabled by default. The local choice survives addon reloads, allowing startup measurements. Use `profile on` before reloading the addon or actions, then `profile off` when finished. |
 
@@ -237,9 +237,11 @@ follows, combat alignment, and reaction movement retain their usual behavior.
 //gbt sendkey 3 enter
 ```
 
-Run `//gbt kb on` on the client you want to control from. With the Send addon
-and an updated Gambit loaded on each client, taps of the arrow keys, Enter,
-and Escape also reach `@others`. Use `//gbt kb off` or Shift+Alt+K to stop.
+Run `//gbt kb on` on the client you want to control from to use Windower's Send
+addon and send arrow keys, Enter, and Escape to `@others` in any zone. Use
+`//gbt kb on -zone` to send those keys through Gambit only to other clients in
+your current zone. `//gbt kb -zone` toggles the same-zone mode. Load an updated
+Gambit on each client. Use `//gbt kb off`, Shift+Alt+K, or Ctrl+Alt+K to stop either mode.
 It starts off on login, and key presses in open chat boxes are skipped.
 Start the characters on the same menu screen, since the broadcast sends
 key presses independently of each character's menu options.
@@ -379,8 +381,10 @@ Configuration changes normally save automatically. The raw-distance exception is
 Enable enhanced aggro detection per character with
 `//gbt config -enhanced-aggro on`. Enabled clients share recent
 directed enemy actions in batches within the same zone and party or alliance.
-Party claims qualify immediately, and content that allows shared claims still
-uses its normal claim rules. An unclaimed engaged enemy needs fresh party
+Party claims qualify immediately. Enhanced detection automatically pauses in
+instanced zones, Walk of Echoes, or while you have Level Restriction, Battlefield,
+Reive Mark, or Elvorseal. The saved preference applies again when you leave the
+activity. Outside those activities, an unclaimed engaged enemy needs fresh party
 aggro evidence before automatic selection. The target strategy still determines
 which eligible enemy to choose, and acquisition still uses local targeting range.
 Enable the setting on each character that should participate.
@@ -406,7 +410,7 @@ Enable the setting on each character that should participate.
 | `rollinfo` | `ri` | Show tracked Corsair rolls; the latest roll is marked with `*`. |
 | `buffs` | — | List your active buffs and their IDs. |
 | `mobbuffs [-limit bt/trust/mob]` | `mb`; option `-l` | Show tracked effects and their sources, optionally filtered to battle target, trusts, or enemies. This is observed effect history, not a complete server buff query. |
-| `aggrolist` | — | Show engaged mobs that qualify through party claim, shared claim, or tracked hostile action. An already-confirmed mob stays tracked while a party client can see it alive, engaged, and claimable. Evidence expires 15 seconds after the last qualifying action or live confirmation. Requires enhanced aggro detection. |
+| `aggrolist` | — | Show engaged mobs that qualify through party claim, shared claim, or tracked hostile action. An already-confirmed mob stays tracked while a party client can see it alive, engaged, and claimable. Evidence expires 15 seconds after the last qualifying action or live confirmation. During an automatic pause, lists in-range mobs with shareable claims. |
 | `equipment -slot <slot> [-verbose]` | Options `-s`, `-v` | Show the equipped item and augments in a slot; verbose adds bag and item IDs. |
 | `cancelbuff -name <buff>` | `cb` | Queue cancellation of a buff. Option aliases: `-names`, `-buff`, `-buffs`, `-n`, `-b`. Always supply one of these options. |
 | `colortest [number]` | — | Display the chat color palette, optionally printing a selected color first. |

@@ -1340,4 +1340,8 @@ run when automation is enabled and eligible to process them.
 
 ### Explicit battle-target selection
 
+`engage()` attacks the current cursor target when idle. Pass an enemy object or
+ID to `engage(target)` to attempt engagement directly. It still respects
+movement-blocking reactions and the normal target and range checks.
+
 setBattleTarget(mob, engage) accepts a mob object or numeric entity ID. The optional engage flag defaults to true for the existing acquisition behavior. Passing false updates only Gambit's tracked battle target when the pending request is processed: it does not change the cursor, issue an attack, broadcast a target, or run the legacy acquisition waits. Invalid/dead targets are rejected. Use explicit phase-gated engagement actions afterward; if switching away from a currently attacked enemy, disengage explicitly before selecting the new one.

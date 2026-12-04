@@ -15,7 +15,11 @@
       "import": "heals/emergency-cure-sequence"
     },
     {
+      "slot": "heals/backup-before-routine"
+    },
+    {
       "when": [
+        "not vars.cure_sequence.single_target_when or execute(vars.cure_sequence.single_target_when)",
         "vars.roles.main_healer or (not skillchaining() and not partyUsingWeaponSkill())",
         "partyByMinField('hpp', 70)",
         "member.distance <= constants.spell_distance",

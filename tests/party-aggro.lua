@@ -110,13 +110,32 @@ assert(entries[2].id==hitMob.id and entries[2].source=='recent hit' and entries[
 assert(entries[2].target_id==10 and entries[2].claim_id==nil)
 assert(entries[3].id==cachedMob.id and entries[3].source=='cached hit' and entries[3].distance==nil)
 assert(entries[3].target_id==20)
+local normal, enhanced=listing.list(listingWindower.ffxi, info, 104, false)
+assert(enhanced==false and #normal==1 and normal[1].id==partyClaim.id)
+assert(normal[1].claim_id==40 and normal[1].related_id==40 and normal[1].distance==3)
+assert(normal[1].source=='party claim' and normal[1].target_id==nil and normal[1].remaining==nil)
 info.shared=true
+normal=listing.list(listingWindower.ffxi, info, 104, false)
+assert(#normal==3 and normal[2].id==sharedClaim.id and normal[2].source=='shared claim')
+listingWindower.ffxi.get_mob_by_target=function(name) if name=='me' then return {z=0} end end
+local range={maxDistance=4,maxDistanceZ=2}
+sharedClaim.z=2
+normal=listing.list(listingWindower.ffxi, info, 104, false, range)
+assert(#normal==2 and normal[2].id==sharedClaim.id) -- Both range bounds are inclusive.
+sharedClaim.z=3
+normal=listing.list(listingWindower.ffxi, info, 104, false, range)
+assert(#normal==1 and normal[1].id==partyClaim.id)
+sharedClaim.z=0
 entries=listing.list(listingWindower.ffxi, info, 115)
 assert(#entries==3 and entries[2].id==sharedClaim.id and entries[2].source=='shared claim')
 assert(entries[1].target_id==nil and entries[2].claim_id==50 and entries[2].target_id==nil)
 info.shared=false
 listing.tick(listingWindower, 16, 115)
 assert(#listing.list(listingWindower.ffxi, info, 115)==1 and not listing.eligible(hitMob,info,115))
+listing.reset()
+assert(#listing.list(listingWindower.ffxi, info, nil, false)==1)
+partyClaim.status=0
+assert(#listing.list(listingWindower.ffxi, info, nil, false)==0)
 for id=125,129 do mobs[id]=nil end
 
 -- Only clients with their own view can extend a confirmed sighting.
@@ -215,16 +234,27 @@ local start = assert(source:find('function processTargeting(', 1, true))
 local body = source:sub(start):gsub("('[^'\r\n]*'):format", '(%1):format')
 local chunk = assert(loadstring(body))
 setfenv(chunk, env)()
-local function selectTarget(strategy)
+env.getTargetStrategy=function() return env.settings.strategy end
+local function selectTarget(strategy, buffs)
     selected = nil
     env.settings.strategy = strategy
-    env.processTargeting({status=0}, {party1_leader=20})
+    env.processTargeting({status=0,buffs=buffs}, {party1_leader=20})
     return selected
 end
 assert(selectTarget('nearest') == near)
 assert(selectTarget('maxhp') == high)
 assert(selectTarget('minhp') == low)
 assert(selectTarget('leader') == nil)
+env.globals={currentZone={id=275,is_layered=true}}
+assert(selectTarget('nearest') == passerby and selectTarget('maxhp') == passerby)
+env.globals.currentZone={id=182}
+assert(selectTarget('nearest') == passerby)
+env.globals.currentZone={id=291}
+for _, buff in ipairs({143,254,511,603}) do
+    assert(selectTarget('nearest',{buff}) == passerby)
+end
+assert(selectTarget('nearest',{269}) == near) -- Ordinary Level Sync is not Level Restriction.
+assert(selectTarget('nearest') == near and env.settings.enhancedAggroDetection)
 env.settings.enhancedAggroDetection = false
 assert(selectTarget('maxhp') == passerby)
 print('PASS: party aggro claims, scoped IPC, duplicate suppression, fallback reporting and strategy eligibility')

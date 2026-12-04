@@ -39,6 +39,10 @@ local job=move.queue[1]
 assert(job.naturalFollow and job.followStyle.distance==style.profile('Carbonite').distance)
 local point=job:pos()
 assert(point[1]>0 and math.abs(point[2])>0)
+target.x=1.24
+point=job:pos();assert(point[1]==me.x and point[2]==me.y)
+assert(move:followIndex(2,0.5,{radius_multiplier=0}))
+point=move.queue[1]:pos();assert(math.abs(point[1]-0.74)<0.0001 and point[2]==me.y)
 target.x=20
 point=job:pos();assert(point[1]==20 and point[2]==0) -- direct catch-up
 target.x=5;me.status=1;assert(job:cycle() and not job.naturalFollow)
@@ -48,6 +52,9 @@ job:oncomplete();assert(turns==0) -- no final target-facing turn
 -- Exercise stop/pause/restart in the actual movement loop, not just completion.
 local block=assert(source:match('(local iteration = function.-)    while%s+continue'))
 env.self=move;env.job=job;env.followStyle=style
+env.Modes={follow='follow'}
+env.actionWait=require('./lib/action-wait')
+env.globals={}
 env.MAX_SPEEDS=20;env.MIN_AVERAGING=20;env.JITTER_ENABLED=false
 env.coordVector=function(value)return V{value.x,value.y}end
 env.vectorAngle=function(value)return math.atan2(-value[2],value[1])end
@@ -68,8 +75,15 @@ iteration();assert(#runs==1 and runs[1]==false and turns==0)
 destination=job.followStyle.resume*0.8
 iteration();assert(#runs==1 and turns==0) -- holds still rather than micro-stepping/turning
 destination=job.followStyle.resume+0.5
-iteration();assert(#runs==2 and type(runs[2])=='number' and turns==1)
+local spell={}
+env.actionWait.register(spell,'spell',1,me.id,0)
+iteration();assert(#runs==2 and runs[2]==false and turns==0) -- A submitted spell is still waiting to start.
+env.actionWait.release(spell)
+env.globals.isSpellCasting=true
+iteration();assert(#runs==3 and runs[3]==false and turns==0)
+env.globals.isSpellCasting=false
+iteration();assert(#runs==4 and type(runs[4])=='number' and turns==0)
 job.naturalFollow=false;destination=0.1
 factory=assert(loadstring(setup..block..finish));setfenv(factory,env)
-iteration=factory();iteration();assert(turns==2) -- ordinary alignment still turns
-print('PASS: stable character spacing/thresholds, heading deadband, sharp/near turns, direct catch-up, combat isolation and stopped facing')
+iteration=factory();iteration();assert(turns==1) -- ordinary alignment still turns
+print('PASS: follow spacing, close direct movement, catch-up, cast pauses, and combat facing')

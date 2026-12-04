@@ -803,14 +803,17 @@ Add the `gambit:panel/aggro` import to your action file's `imports` array:
 }
 ```
 
-The **Party Aggro** section refreshes with the panel and uses the same tracked
-mobs as `//gbt aggrolist`. Its heading shows the count when mobs are tracked.
+The **Party Aggro** section refreshes with the panel. Its heading shows the count
+when mobs are listed. With enhanced detection on, it uses the same tracked mobs
+as `//gbt aggrolist`.
 The arrow points to the last observed target of a mob's
 hostile action. A `?` means Gambit has no recent target evidence. The row also
 shows the evidence source, claim owner, distance in yalms, and time left on
 recorded evidence when available.
 
-The section displays whether enhanced aggro is off or whether the list is empty.
+With enhanced detection off, the panel lists locally visible, engaged mobs with
+a party or shared claim within your configured targeting distance and height limit.
+The row shows the claim owner and distance.
 Enable enhanced aggro with `//gbt config -ea on`. To toggle the section from
 actions, use `setPanelTrackingSupplement('aggro', true)` to show it and
 `setPanelTrackingSupplement('aggro', false)` to remove it.

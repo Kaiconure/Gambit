@@ -267,6 +267,11 @@ changing one later does not modify the other.
 
 ## Change values at runtime
 
+Set `vars.automatic_targeting` to `false` in an action file to use manual
+targeting for that action set. Explicit targeting and engagement actions
+continue to work, and Gambit still tracks the enemy you engage. Your saved
+targeting strategy applies again when you load another action set.
+
 Use variable helpers in Lua commands:
 
 ```lua

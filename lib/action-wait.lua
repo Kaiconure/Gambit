@@ -11,6 +11,12 @@ end
 function Wait.release(record)
     pending[record]=nil
 end
+function Wait.hasPending(kind)
+    for record in pairs(pending) do
+        if record.kind == kind and not record.outcome and not record.abandoned then return true end
+    end
+    return false
+end
 function Wait.clear(outcome,now)
     for record in pairs(pending) do
         record.outcome=record.outcome or outcome

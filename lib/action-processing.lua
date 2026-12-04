@@ -939,7 +939,7 @@ local function doNextActionCycle(time, player, party)
         -- Idle battle actions will always execute alongside idle actions. In a given cycle,
         -- the idle battle actions will always execute first.
         if 
-            settings.strategy == 'manual' and
+            getTargetStrategy() == 'manual' and
             not idleContext.me.is_party_leader and
             idleContext.party_leader_bt
         then
@@ -1011,7 +1011,7 @@ local function doNextActionCycle(time, player, party)
                 if hasPullableMob and not isBattle then
                     -- Manual strategy leaves engagement to actions. A tracked target
                     -- alone must not bypass their gates.
-                    if settings.strategy ~= 'manual' then
+                    if getTargetStrategy() ~= 'manual' then
                         -- Engagement is packet-only. Repeated action cycles provide
                         -- bounded retries without opening a target cursor or tabbing.
                         if player.status ~= STATUS_ENGAGED then

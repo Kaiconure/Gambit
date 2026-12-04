@@ -5,6 +5,23 @@ local lifetime, refreshInterval, batchInterval, batchSize = 15, 4, 0.25, 20
 local sightings, pending, reported, cleared = {}, {}, {}, {}
 local zone, nextBatch
 
+local sharedActivityBuffs = {
+    [143]=true, -- Level Restriction
+    [254]=true, -- Battlefield
+    [511]=true, -- Reive Mark
+    [603]=true, -- Elvorseal
+}
+
+function aggro.enhancedActive(settings, currentZone, player)
+    if not settings or not settings.enhancedAggroDetection then return false end
+    -- Base Walk of Echoes allows shared claims and is not marked as layered.
+    if currentZone and (currentZone.is_layered or currentZone.id == 182) then return false end
+    for _, buff in ipairs(player and player.buffs or {}) do
+        if sharedActivityBuffs[buff] then return false end
+    end
+    return true
+end
+
 function aggro.reset()
     sightings, pending, reported, cleared = {}, {}, {}, {}
     zone, nextBatch = nil, 0
@@ -208,7 +225,8 @@ function aggro.tick(windower, now, timestamp, partyInfo)
 end
 
 function aggro.inLocalRange(mob, me, settings)
-    return me and mob.distance <= settings.maxDistance * settings.maxDistance
+    return me and type(me.z) == 'number' and type(mob.z) == 'number'
+        and type(mob.distance) == 'number' and mob.distance <= settings.maxDistance * settings.maxDistance
         and math.abs(me.z - mob.z) <= settings.maxDistanceZ
 end
 
@@ -239,9 +257,14 @@ function aggro.eligible(mob, partyInfo, timestamp)
     return evidence(mob, partyInfo, timestamp, true) ~= nil
 end
 
-function aggro.list(ffxi, partyInfo, timestamp)
+-- Pass false for a live claim-only list, even when enhanced tracking is inactive.
+-- Targeting settings optionally limit the claim-only list to local targeting range.
+function aggro.list(ffxi, partyInfo, timestamp, enhanced, settings)
+    enhanced = enhanced ~= false
     local result, visible = {}, {}
-    if not zone then return result end
+    if enhanced and not zone then return result, enhanced end
+    local limitRange = not enhanced and settings ~= nil
+    local me = limitRange and ffxi.get_mob_by_target('me')
     local function actorName(id)
         if not id then return end
         local mob = ffxi.get_mob_by_id(id)
@@ -252,11 +275,13 @@ function aggro.list(ffxi, partyInfo, timestamp)
     local function addVisible(mob)
         visible[mob.id] = true
         if mob.spawn_type ~= 16 or mob.status ~= 1 or not mob.hpp or mob.hpp <= 0 or mob.charmed then return end
+        if limitRange and not aggro.inLocalRange(mob, me, settings) then return end
+        local claimId=(mob.claim_id or 0)>0 and mob.claim_id or nil
+        if not enhanced and not claimId then return end
         local source, relatedId, remaining = evidence(mob, partyInfo, timestamp)
         if source then
-            local sighting=currentSighting(mob.id,partyInfo,timestamp)
+            local sighting=enhanced and currentSighting(mob.id,partyInfo,timestamp) or nil
             local targetId=sighting and sighting.target
-            local claimId=(mob.claim_id or 0)>0 and mob.claim_id or nil
             result[#result + 1] = {id=mob.id, name=mob.name, source=source, related_id=relatedId,
                 target_id=targetId, target_name=actorName(targetId), claim_id=claimId, claim_name=actorName(claimId),
                 remaining=remaining, distance=mob.distance and math.sqrt(mob.distance)}
@@ -265,17 +290,19 @@ function aggro.list(ffxi, partyInfo, timestamp)
     for _, mob in pairs(ffxi.get_mob_array() or {}) do
         if mob.id and mob.valid_target then addVisible(mob) end
     end
-    for id in pairs(sightings) do
-        if not visible[id] then
-            local record = currentSighting(id, partyInfo, timestamp)
-            if record then
-                local mob = ffxi.get_mob_by_id(id)
-                if mob and mob.valid_target then
-                    addVisible(mob)
-                else
-                    result[#result + 1] = {id=id, name=mob and mob.name, source='cached hit',
-                        target_id=record.target,target_name=actorName(record.target),
-                        related_id=record.target, remaining=lifetime - (timestamp - latest(record))}
+    if enhanced then
+        for id in pairs(sightings) do
+            if not visible[id] then
+                local record = currentSighting(id, partyInfo, timestamp)
+                if record then
+                    local mob = ffxi.get_mob_by_id(id)
+                    if mob and mob.valid_target then
+                        addVisible(mob)
+                    else
+                        result[#result + 1] = {id=id, name=mob and mob.name, source='cached hit',
+                            target_id=record.target,target_name=actorName(record.target),
+                            related_id=record.target, remaining=lifetime - (timestamp - latest(record))}
+                    end
                 end
             end
         end
@@ -285,7 +312,7 @@ function aggro.list(ffxi, partyInfo, timestamp)
         if ad ~= bd then return ad < bd end
         return a.id < b.id
     end)
-    return result
+    return result, enhanced
 end
 
 aggro.reset()

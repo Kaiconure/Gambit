@@ -40,6 +40,8 @@ local MAX_JITTER        = 3                     -- The maximum duration we'll sp
 local HEADING_TOLERANCE = TWO_PI * 0.0125   -- 1.25% of a unit circle, or 4.5 degrees
 
 local resources = require('resources')
+local entityPosition = require('./lib/entity-position')
+local actionWait = require('./lib/action-wait')
 
 local current_settings = {}
 local followStyle
@@ -316,6 +318,15 @@ local function sm_movement_exp(self, job)
         -- Update the 'me' mob
         me = windower.ffxi.get_mob_by_target('me')
         if not me or not me.x or not me.y then return end
+        -- Named functions and follow actions can run on separate coroutines.
+        if job.mode == Modes.follow and ((globals and globals.isSpellCasting) or actionWait.hasPending('spell')) then
+            speeds={};nextSpeed=1;iterationTime=0
+            jittering=false;shouldJitter=false;jitterUntil=0
+            job.runHeading=nil
+            vme=coordVector(me)
+            windower.ffxi.run(false)
+            return 0.15
+        end
         if require('./lib/movement-afflictions').current(windower.ffxi) then
             job.immobilized=true
             speeds={};nextSpeed=1;iterationTime=0
@@ -836,7 +847,7 @@ end
 
 -------------------------------------------------------------------------------
 -- Returns the job id of the new item on success, or 0 on failure
-function smartMove:moveTo(x, y, immediate, owner)
+function smartMove:moveTo(x, y, immediate, owner, options)
     local job = sm_createBaseJob(self, Modes.position, immediate, owner)
     if not job then
         return
@@ -848,11 +859,12 @@ function smartMove:moveTo(x, y, immediate, owner)
 
     -- Reschedule the job
     job.reschedule = function (self)
-        return smartMove:moveTo(x, y, immediate, owner)
+        return smartMove:moveTo(x, y, immediate, owner, options)
     end
 
     -- Fill in the new job details
     job.position = V({x, y})
+    job.canJitter = not options or options.jitter ~= false
 
     -- Position is always based on the originally provided point
     job.pos = function (self) return self.position end
@@ -1224,7 +1236,9 @@ function smartMove:moveBehindIndex(follow_index, maxDuration, owner)
 end
 
 function smartMove:followMob(mob, distance, options, owner)
-    return self:followIndex(mob and mob.index or 0, distance, options, owner)
+    if mob then
+        return self:followIndex(mob.index, distance, options, owner, mob.id)
+    end
 end
 
 function smartMove:followDistance(mob, distance, options)
@@ -1236,38 +1250,71 @@ function smartMove:followDistance(mob, distance, options)
     return resolveDistance(mob, distance, options, 0.75)
 end
 
-function smartMove:followIndex(follow_index, distance, options, owner)
-    if not self:canMove(owner) then return end
-    -- Validate the target
-    local mob = smartMove.getMobByIndex(follow_index)--windower.ffxi.get_mob_by_index(follow_index)
-    if mob == nil or not mob.valid_target then
-        return
-    end
+local FOLLOW_LOSS_GRACE = 5
+local followVisibilityZone
+local lastValidFollowTargets = {}
 
-    -- Validate ourself. This can be nil on zoning, we'll just try again later.
-    local _me = windower.ffxi.get_mob_by_target('me')
-    if
-        _me == nil or
-        not _me.valid_target or
-        not _me.x or
-        not _me.y
-    then
-        return
+local function recentlyValidFollowTarget(id)
+    local seenAt = lastValidFollowTargets[id]
+    return seenAt and os.clock() - seenAt < FOLLOW_LOSS_GRACE
+end
+
+local function getFollowTarget(index, id, player, zone)
+    if not player or not player.valid_target or not coordVector(player) then return end
+    if followVisibilityZone ~= zone then
+        followVisibilityZone = zone
+        lastValidFollowTargets = {}
     end
+    local mob = index and smartMove.getMobByIndex(index, true)
+    if id and (not mob or mob.id ~= id or not mob.valid_target) and smartMove.getMobById then
+        mob = smartMove.getMobById(id, true) or mob
+    end
+    if mob and id and mob.id ~= id then mob = nil end
+    id = id or (mob and mob.id)
+    if id and id == player.id then return end
+
+    local live = mob and mob.valid_target and mob
+    if live and id then lastValidFollowTargets[id] = os.clock() end
+    if live and live.hpp and live.hpp <= 0 then return nil, false, true end
+    local ipc = entityPosition.byId(id, zone)
+    if ipc then
+        local dx, dy = ipc.x - player.x, ipc.y - player.y
+        local distance = dx * dx + dy * dy
+        if distance <= 50 * 50 then
+            -- Keep Windower's targetability on the follow snapshot.
+            local target = {id=id, name=ipc.name, spawn_type=1}
+            for key, value in pairs(mob or {}) do target[key] = value end
+            target.index = live and live.index or ipc.index
+            target.model_size = target.model_size or 0
+            target.x, target.y, target.z = ipc.x, ipc.y, ipc.z or target.z
+            target.heading = ipc.heading or target.heading
+            target.distance = distance
+            target.last_updated = ipc.t
+            return target, not live
+        end
+    end
+    if live and coordVector(live) then return live, false end
+end
+
+function smartMove:followIndex(follow_index, distance, options, owner, follow_id)
+    if not self:canMove(owner) then return end
+    local _me = windower.ffxi.get_mob_by_target('me')
+    local zone = windower.ffxi.get_info().zone
+    local mob, ipcOnly = getFollowTarget(follow_index, follow_id, _me, zone)
+    if not mob or (ipcOnly and recentlyValidFollowTarget(mob.id)) then return end
 
     -- Create and validate the basic job parameters
     local job = sm_createBaseJob(self, Modes.follow, false, owner)
-    if not job then
+    if not job or job.zone ~= zone then
         return
     end
 
-    -- Cancel the current job
-    self:cancelJob(nil, false, owner)
-
     -- Fill in the new job details
     
-    job.follow_index = follow_index -- Store the follow index
+    job.follow_index = mob.index or follow_index
+    job.follow_id = mob.id
     job.mob = mob                   -- Store the target mob
+    job.ipcOnly = ipcOnly
     job.autoComplete = false        -- Follow operations should not complete when we reach the target (keep following if it moves)
     job.follow_distance = self:followDistance(mob, distance, options)
     if mob.spawn_type==13 or mob.spawn_type==1 then
@@ -1286,59 +1333,54 @@ function smartMove:followIndex(follow_index, distance, options, owner)
 
     job.lost_mob_time = nil
     job.lost_mob_pos = nil
-    job.last_mob = nil
+    job.last_mob = mob
 
     -- Reschedule the job
     job.reschedule = function (self)
-        return smartMove:followIndex(follow_index, requestedDistance, requestedOptions, owner)
+        return smartMove:followIndex(job.follow_index, requestedDistance, requestedOptions, owner, job.follow_id)
     end
 
     -- Determine if the job is still valid
     job.is_valid = function(self)
-        if 
-            self.lost_mob_time and
-            self.lost_mob_pos and
-            (os.clock() < self.lost_mob_time + 5)
-        then
-            local player = windower.ffxi.get_mob_by_target('me')
-            if 
-                    player and
-                    player.heading and
-                    player.x and
-                    player.y
-            then
-                local vToTarget = self.lost_mob_pos:subtract(V{player.x, player.y})
-                if vToTarget:length() > 0.5 then
-                    return true
-                end
-            end
-        end
-
-        return self.mob and self.mob.valid_target and self.mob.hpp > 0
+        return self.mob ~= nil or self.lost_mob_pos ~= nil or self.waitingForIpc
     end
 
     -- Cycling involves syncing up with the current state of our target mob
     job.cycle = function(self)
-        self.mob = smartMove.getMobByIndex(self.follow_index)--windower.ffxi.get_mob_by_index(self.follow_index)
         local player=windower.ffxi.get_mob_by_target('me')
+        local playerPosition = coordVector(player)
+        if windower.ffxi.get_info().zone ~= zone or not playerPosition or not player.valid_target then
+            self.mob, self.lost_mob_pos, self.waitingForIpc = nil, nil, nil
+            return false
+        end
+        local wasIpcOnly = self.ipcOnly
+        local mob, ipcOnly, dead = getFollowTarget(self.follow_index, self.follow_id, player, zone)
+        self.waitingForIpc = ipcOnly and recentlyValidFollowTarget(self.follow_id)
+        self.mob = not self.waitingForIpc and mob or nil
+        if dead then
+            self.lost_mob_pos = nil
+            return false
+        end
+        if self.mob then
+            self.ipcOnly = ipcOnly
+            self.follow_index = self.mob.index or self.follow_index
+            if wasIpcOnly ~= self.ipcOnly then
+                self.follow_distance = smartMove:followDistance(self.mob, requestedDistance, requestedOptions)
+            end
+        end
         self.naturalFollow=self.followStyle and self.mob and (self.mob.spawn_type==13 or self.mob.spawn_type==1)
             and player and player.status~=1 or false
 
-        if 
-            self.mob == nil or
-            self.mob.x == nil or
-            self.mob.y == nil or
-            not self.mob.valid_target
-        then
+        if not self.mob then
             if self.lost_mob_time == nil then
                 if 
                     self.last_mob and
                     (self.last_mob.spawn_type == 13 or self.last_mob.spawn_type == 1) and   -- 13 = Player in party/alliance, 1 = Player out of party/alliance
+                    not wasIpcOnly and
                     self.last_mob.x and
                     self.last_mob.y and
                     self.last_mob.heading
                 then
-                    self.mob = nil
                     self.lost_mob_time = os.clock()
 
                     local vMob = V({self.last_mob.x, self.last_mob.y})
@@ -1346,26 +1388,15 @@ function smartMove:followIndex(follow_index, distance, options, owner)
 
                     local delta_t = self.last_mob.last_updated and (os.clock() - self.last_mob.last_updated) or 0
 
-                    --print('Lost player mob: %s (%d) with delta_t=%.2f':format(self.last_mob.name, self.last_mob.id, delta_t))
-
-                    if 
-                        delta_t <= 3 or
-                        not isNearTeleporter()
-                    then
-                        -- Don't try to follow the target if we're near a teleporter, or if they
-                        -- haven't moved in 2 seconds or more. We'll just stay put in those cases.
+                    -- Keep the old overshoot unless the last update was old and near a teleporter.
+                    if delta_t <= 3 or not isNearTeleporter() then
                         self.lost_mob_pos = vMob:add(vMobForward:scale(2))
-                    else
-                        local player = windower.ffxi.get_mob_by_target('me')
-                        if player and player.valid_target then
-                            -- Use our own current position if available
-                            self.lost_mob_pos = V({player.x, player.y})
-                        else
-                            -- Otherwise just use the last known position of the mob
-                            self.lost_mob_pos = vMob
-                        end
                     end
                 end
+            end
+            if self.lost_mob_pos and (os.clock() >= self.lost_mob_time + FOLLOW_LOSS_GRACE
+                or self.lost_mob_pos:subtract(playerPosition):length() <= 0.5) then
+                self.lost_mob_pos = nil
             end
         else
             self.lost_mob_time = nil
@@ -1387,69 +1418,67 @@ function smartMove:followIndex(follow_index, distance, options, owner)
         then
             return self.lost_mob_pos
         end
+        if self.waitingForIpc then
+            return coordVector(windower.ffxi.get_mob_by_target('me'))
+        end
 
-        -- If we're doing a follow distance, we'll need to run the position calculation
-        if job.follow_distance > 0 then
-            local player = windower.ffxi.get_mob_by_target('me')
+        local player = windower.ffxi.get_mob_by_target('me')
+        local vPlayer = coordVector(player)
+        local vMob = coordVector(self.mob)
+        if job.follow_distance <= 0 or not vPlayer or not vMob then return vMob end
+        local separation = vMob:subtract(vPlayer):length()
+        local closeFollow = self.naturalFollow and separation < 1.25
+        if closeFollow and separation <= job.follow_distance then return vPlayer end
 
-            if player and player.x and player.y then
-                local vPlayer = V({player.x, player.y})
-                local vMob = V({self.mob.x, self.mob.y})
+        local follow_distance = job.follow_distance
+        local h_offset = closeFollow and 0 or smartMove.h_offset
+        if self.naturalFollow and not closeFollow then
+            follow_distance=follow_distance+self.followStyle.distance
+            local range=type(current_settings.followOffset)=='number' and math.abs(current_settings.followOffset) or 1
+            h_offset=self.followStyle.lateral*range
+        end
 
-                local follow_distance = job.follow_distance
-                local h_offset = smartMove.h_offset
-                if self.naturalFollow then
-                    follow_distance=follow_distance+self.followStyle.distance
-                    local range=type(current_settings.followOffset)=='number' and math.abs(current_settings.followOffset) or 1
-                    h_offset=self.followStyle.lateral*range
-                end
-                
-                -- If the player is mounted, we'll increase the distances a bit to account
-                -- for the large mount model sizes and greater movement speed.
-                if player.status == 85 or player.status == 5 then
-                    -- Note: Status 85 is mount, 5 is chocobo
-                    follow_distance = follow_distance + 3
-                    h_offset = self.naturalFollow and h_offset*1.5 or smartMove.h_offset_mounted
-                end
+        -- If the player is mounted, we'll increase the distances a bit to account
+        -- for the large mount model sizes and greater movement speed.
+        if player.status == 85 or player.status == 5 then
+            -- Note: Status 85 is mount, 5 is chocobo
+            follow_distance = follow_distance + 3
+            h_offset = self.naturalFollow and h_offset*1.5 or smartMove.h_offset_mounted
+        end
 
-                -- For players, we'll apply the horizontal offset if one is configured. This is a left or
-                -- right offset relative to the mob's heading.
-                if self.mob.spawn_type == 13 or self.mob.spawn_type == 1 then
-                    -- Prefer the leader's direct path when behind; do not widen
-                    -- the approach with lateral spacing during catch-up.
-                    if self.naturalFollow and vMob:subtract(vPlayer):length()>follow_distance+4 then h_offset=0 end
-                    vMob = findLateralOffset(self.mob, h_offset, requestedOptions)
-                end
+        -- For players, we'll apply the horizontal offset if one is configured. This is a left or
+        -- right offset relative to the mob's heading.
+        if self.mob.heading and (self.mob.spawn_type == 13 or self.mob.spawn_type == 1) then
+            -- Prefer the leader's direct path when behind; do not widen
+            -- the approach with lateral spacing during catch-up.
+            if self.naturalFollow and separation>follow_distance+4 then h_offset=0 end
+            vMob = findLateralOffset(self.mob, h_offset, requestedOptions)
+        end
 
-                local toTarget = vMob:subtract(vPlayer)
-                local distance = toTarget:length()
-                
-                local pos = vPlayer
-                local scale = 0
-                if distance >= follow_distance + 2 then
-                    -- If we're further than the follow distance (by a certain margin),
-                    -- we will simply aim directly at the target. This gets us within
-                    -- the vicinity in a more direct way, and we'll worry about distance
-                    -- precision only when we're relatively close.
-                    scale = 1
-                elseif distance > 0 then
-                    scale = (distance - follow_distance) / distance
-                    if scale < 0 then
-                        scale = 0.01
-                    end
-                end
+        local toTarget = vMob:subtract(vPlayer)
+        local distance = toTarget:length()
 
-                pos = pos:add(toTarget:scale(scale))
-
-                return pos
+        local pos = vPlayer
+        local scale = 0
+        if distance >= follow_distance + 2 then
+            -- If we're further than the follow distance (by a certain margin),
+            -- we will simply aim directly at the target. This gets us within
+            -- the vicinity in a more direct way, and we'll worry about distance
+            -- precision only when we're relatively close.
+            scale = 1
+        elseif distance > 0 then
+            scale = (distance - follow_distance) / distance
+            if scale < 0 then
+                scale = 0.01
             end
         end
 
-        -- Otherwise, just head straight to the mob
-        return V({self.mob.x, self.mob.y})
+        pos = pos:add(toTarget:scale(scale))
+
+        return pos
     end
 
-    job.description = job.description .. ' %d (%03X)':format(follow_index, follow_index)
+    job.description = job.description .. ' ' .. tostring(mob.name or job.follow_id or job.follow_index)
     
     -- Enqueue the new job. For now we only allow one item.
     if not self:canMove(job.owner) then return end
@@ -1528,9 +1557,11 @@ function smartMove:getJobInfo(jobId, includeQueued)
             return {
                 jobId = current.jobId,
                 mode = current.mode,
+                canJitter = current.canJitter,
                 immobilized = current.immobilized,
                 time = current.time,
                 follow_index = current.follow_index,
+                follow_id = current.follow_id,
                 requested_distance = current.requested_distance,
                 requested_radius_multiplier = current.requested_radius_multiplier,
                 route_index = current.routePlan and current.routePlan.index,

@@ -1,25 +1,41 @@
 {
+  "imports": ["gambit:panel/aggro"],
   "vars": {
     "configuration": {
       "commands": ["gbt config -strat leader"]
     }
   },
-  "idle": [
+  "contributions": [
     {
-      "imports": ["configuration", "follow-leader"]
-    }
-  ],
-  "mounted": [
+      "slots": ["idle-setup", "battle-setup"],
+      "actions": [
+        {
+          "imports": ["configuration"]
+        }
+      ]
+    },
     {
-      "imports": ["follow-leader"]
-    }
-  ],
-  "battle": [
+      "slots": ["idle-priority", "battle-priority"],
+      "actions": [
+        {
+          "imports": ["heals/backup-cure-sequence"]
+        }
+      ]
+    },
     {
-      "imports": ["heals/backup-cure-sequence", "frontline-engagement"],
-      "comments": [
-        "This item is here simply to ensure that you don't sit around being killed if aggro'd.",
-        "You'll enter battle and perform any moderate healing as appropriate/available."
+      "slots": ["battle-priority"],
+      "actions": [
+        {
+          "imports": ["frontline-engagement"]
+        }
+      ]
+    },
+    {
+      "slots": ["idle-priority", "mounted-priority"],
+      "actions": [
+        {
+          "imports": ["follow-leader"]
+        }
       ]
     }
   ]

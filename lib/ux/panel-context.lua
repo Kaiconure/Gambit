@@ -144,9 +144,13 @@ function PanelContext.attach(context,canShareClaim,aggroEntries)
         return color(name,unpack(Theme.colors[role]))
     end
     context.aggro_lines=function()
-        local entries=aggroEntries and aggroEntries()
-        if not entries then return {context.color_muted('Enhanced aggro is off')},0 end
-        if #entries==0 then return {context.color_muted('No party aggro tracked')},0 end
+        local entries, enhanced
+        if aggroEntries then entries, enhanced = aggroEntries() end
+        if not entries then return {context.color_muted('Party aggro unavailable')},0 end
+        if #entries==0 then
+            local empty = enhanced == false and 'No engaged mobs with shareable claims in range' or 'No party aggro tracked'
+            return {context.color_muted(empty)},0
+        end
         local lines={}
         local function actor(id,name,outside)
             if not id then return context.color_muted('?') end
@@ -163,8 +167,8 @@ function PanelContext.attach(context,canShareClaim,aggroEntries)
             end
             local distance=entry.distance and (' · '..context.color_number(('%.1fy'):format(entry.distance))) or ''
             local expiry=entry.remaining and (' · '..context.color_number(('%ds'):format(entry.remaining))) or ''
-            lines[#lines+1]=('%s → %s · %s%s%s'):format(
-                mob,actor(entry.target_id,entry.target_name),details,distance,expiry)
+            if enhanced ~= false then mob = mob .. ' → ' .. actor(entry.target_id,entry.target_name) end
+            lines[#lines+1]=('%s · %s%s%s'):format(mob,details,distance,expiry)
         end
         return lines
     end

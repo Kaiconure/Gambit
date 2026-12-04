@@ -32,11 +32,15 @@ local module=assert(loadfile('lib/key-broadcast.lua'))
 setfenv(module,setmetatable({os={clock=function() return clock end}},{__index=_G}))
 local broadcast=module()
 local focused, chat, loggedIn=true,false,true
+local zone, playerName, ipcMessages=100,'Sender',{}
 sent,messages={},{}
 local windower={
     has_focus=function() return focused end,
-    ffxi={get_info=function() return {logged_in=loggedIn,chat_open=chat} end},
+    ffxi={get_info=function() return {logged_in=loggedIn,chat_open=chat,zone=zone} end,
+        get_player=function() return {name=playerName} end,
+        get_party=function() return {} end},
     send_command=function(command) sent[#sent+1]=command end,
+    send_ipc_message=function(message) ipcMessages[#ipcMessages+1]=message end,
 }
 local function report(message) messages[#messages+1]=message end
 local function key(code,down,flags,blocked)
@@ -87,3 +91,47 @@ broadcast.reset()
 broadcast.command(nil,report)
 assert(messages[#messages]:find('OFF',1,true))
 print('PASS: key broadcast toggle, navigation allowlist, chat/focus filters, serialized playback, and echo suppression')
+
+local commandBody=assert(source:match("(handlers%['keybroadcast'%] = function%(args%).-)handlers%['kb'%]"))
+local commandEnv=setmetatable({handlers={},writeMessage=report,
+    require=function() return broadcast end}, {__index=_G})
+setfenv(assert(loadstring(commandBody)),commandEnv)()
+local command=commandEnv.handlers.keybroadcast
+assert(key(37,true,6) and messages[#messages]:find('in this zone',1,true))
+key(37,false)
+key(200,true)
+key(200,false)
+assert(#ipcMessages==1 and #sent==8) -- The sender receives only the physical key.
+local contextSend=require('./lib/context-send')
+playerName,zone='Receiver',101
+contextSend.receive(windower,ipcMessages[1])
+assert(#sent==8)
+zone=100
+contextSend.receive(windower,ipcMessages[1])
+assert(sent[#sent]=='gbt sk -broadcast up 100')
+assert(key(37,true,3) and messages[#messages]:find('OFF',1,true))
+key(37,false)
+assert(key(37,true,3) and messages[#messages]:find('everywhere',1,true))
+key(37,false)
+assert(key(37,true,6) and messages[#messages]:find('OFF',1,true))
+key(37,false)
+command({'-zone','on'})
+assert(messages[#messages]:find('in this zone',1,true))
+command({'off'})
+assert(messages[#messages]:find('OFF',1,true))
+command({'on','-zone'})
+assert(messages[#messages]:find('in this zone',1,true))
+command({'-zone'})
+assert(messages[#messages]:find('OFF',1,true))
+
+broadcast.reset()
+broadcast.receive(windower,'up',101)
+assert(#sent==9)
+broadcast.receive(windower,'up',100)
+broadcast.receive(windower,'enter',100)
+assert(#sent==10 and sent[#sent]:match('^setkey up down;'))
+zone=101
+clock=clock+0.25
+broadcast.tick(windower,clock)
+assert(#sent==10, 'keys queued before zoning must not play in the new zone')
+print('PASS: zone-only routing, both toggle hotkeys, shared off command and drop on zoning')

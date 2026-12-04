@@ -4,7 +4,7 @@ source=source:gsub("('[^'\r\n]*'):format",'(%1):format')
 local scheduled,commands={},{}
 local env=setmetatable({
     V=function(value) return value end,
-    require=function(name) assert(name=='resources'); return {zones={}} end,
+    require=function(name) if name=='resources' then return {zones={}} end;return require(name) end,
     windower={ffxi={
         follow=function(value) commands[#commands+1]={'follow',value} end,
         run=function(value) commands[#commands+1]={'run',value} end,

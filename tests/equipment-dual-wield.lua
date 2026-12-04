@@ -4,9 +4,11 @@ resources={items={
  [2]={id=2,name='Offhand',category='Weapon',type=4,flags={Equippable=true},slots={[0]=true,[1]=true}},
  [3]={id=3,name='Shield',category='Armor',type=5,flags={Equippable=true},slots={[1]=true}},
  [4]={id=4,name='Mantle',category='Armor',type=5,flags={Equippable=true},slots={[15]=true}},
+ [5]={id=5,name='Kaja Grip',category='Weapon',type=4,skill=0,flags={Equippable=true},slots={[1]=true}},
+ [6]={id=6,name='Lycurgos',category='Weapon',type=4,skill=6,flags={Equippable=true},slots={[0]=true}},
 }}
 local items={equipment={main=0,main_bag=0,sub=0,sub_bag=0,back=0,back_bag=0},wardrobe={}}
-for id=1,4 do items.wardrobe[id]={id=id,slot=id,count=1,status=0} end
+for id=1,6 do items.wardrobe[id]={id=id,slot=id,count=1,status=0} end
 findItem=function(query)
  if type(query)=='table'then query=query.id or query.name end
  for _,item in pairs(resources.items)do if item.id==query or item.name==query then return item end end
@@ -36,6 +38,11 @@ assert(inventory.restore_equipment(saved)==2 and #sent==2)
 traits=nil;sent={}
 assert(inventory.equip_many(set)==2 and #sent==2)
 sent={};assert(inventory.equip_many({sub='Shield'})==1 and sent[1].index==3)
+sent={};reads=0
+assert(inventory.equip_many({main='Lycurgos',sub='Kaja Grip'})==2 and #sent==2)
+assert(sent[1].slot==0 and sent[1].index==6 and sent[2].slot==1 and sent[2].index==5 and reads==0)
+sent={}
+assert(inventory.restore_equipment({sub={id=5,localId=5,bagId=8}})==1 and sent[1].index==5)
 -- Empty-slot restoration is legal without Dual Wield.
 sent={};assert(inventory.restore_equipment({sub={empty=true}})==1 and sent[1].index==0)
-print('PASS: live Dual Wield eligibility, mixed-slot progress, weapon/shield fallback, simulation, snapshot restoration and missing trait data')
+print('PASS: Dual Wield eligibility, weapon/shield fallback, grip equipment and restoration, and missing trait data')

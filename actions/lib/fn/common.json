@@ -14,7 +14,7 @@
     {
       "name": "si_self",
       "when": [
-        "(not hasBuff('Sneak') and canUse('Sneak', 'Spectral Jig', 'Silent Oil')) or (not hasBuff('Invisible') and canUse('Invisible', 'Spectral Jig', 'Prism Powder'))"
+        "canUseAbility('Spectral Jig') or ((not hasBuff('Sneak') and canUse('Sneak', 'Spectral Jig', 'Silent Oil')) or (not hasBuff('Invisible') and canUse('Invisible', 'Spectral Jig', 'Prism Powder')))"
       ],
       "commands": [
         "-- Cancel sneak if we're about to use spectral jig",

@@ -24,7 +24,10 @@
           "actor": "Cloud of Darkness",
           "start": { "abilities": "Primordial Surge" },
           "release": { "abilities": ["Waning Vigor", "Expunge"] },
-          "options": { "wait": 2 }
+          "options": { "wait": 2 },
+          "note": [
+            "He absorbs damage after using Primordial Surge, so we face away and pause offensive casting until he ends it with Waning Vigor or Expunge."
+          ]
         },
         [
           {
@@ -93,20 +96,64 @@
           "kind": "enemy_ability",
           "names": [
             "Afflicting Gaze",
+            "Awful Eye",
             "Baleful Gaze",
+            "Beguiling Gaze",
+            "Bill Toss",
+            "Blank Gaze",
             "Blaster",
+            "Blink of Peril",
+            "Chaotic Eye",
+            "Chthonian Ray",
+            "Cold Stare",
+            "Crushing Gaze",
+            "Eerie Eye",
+            "Eternal Damnation",
+            "Fatal Allure",
+            "Faze",
+            "Frigid Shuffle",
+            "Gerjis' Grip",
+            "Gorgon Dance",
             "Grim Glower",
+            "Hex Eye",
+            "Hypnic Lamp",
+            "Hypnogenesis",
+            "Hypnosis",
+            "Hypnotic Sway",
+            "Intimidate",
+            "Jettatura",
+            "Light of Penance",
+            "Lithic Ray",
+            "Minax Glare",
+            "Mind Break",
+            "Monocular Scowl",
             "Mortal Blast",
             "Mortal Ray",
+            "Numbing Glare",
             "Oppressive Glare",
-            "Petro Eyes"
+            "Petro Eyes",
+            "Petro Gaze",
+            "Predatory Glare",
+            "Sylvan Slumber",
+            "Terror Eye",
+            "Tormentful Glare",
+            "Torpefying Charge",
+            "Torpid Glare",
+            "Vacant Gaze",
+            "Yawn"
           ],
           "options": { "wait": 2 }
         },
         {
           "key": "stock-aside-abilities",
           "kind": "enemy_ability",
-          "names": ["Death Prophet"],
+          "names": [
+            "Death Prophet",
+            "Extremely Bad Breath",
+            "Grim Reaper",
+            "Nocturnal Servitude",
+            "Tidal Guillotine"
+          ],
           "options": { "angle": "aside", "wait": 2 }
         },
         {

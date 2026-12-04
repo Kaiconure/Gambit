@@ -3,9 +3,12 @@ local source=f:read('*a');f:close()
 local engaged=false
 local reportedStatus=0
 local commands={}
+local packetTarget, held
 local env={STATUS_IDLE=0,STATUS_ENGAGED=1,SPAWN_TYPE_MOB=16,
     windower={ffxi={get_player=function()return {status=reportedStatus} end}},
-    context={getMobByTarget=function()return {spawn_type=16} end,wait=function()end}}
+    context={getMobByTarget=function()return {spawn_type=16} end,wait=function()end},
+    reactions={blocksMovement=function()return held end},type=type,
+    targetAndEngage=function(id)packetTarget=id;return true end}
 env.context.sendCommand=function(command)
     commands[#commands+1]=command
     if command=='input /attack on' then engaged=true
@@ -13,8 +16,8 @@ env.context.sendCommand=function(command)
     else engaged=not engaged end
 end
 local function helper(name)
-    local body=assert(source:match('context%.'..name..' = function %(%)(.-)\n    end'))
-    local chunk=assert(loadstring('return function()'..body..' end'))
+    local args,body=source:match('context%.'..name..' = function %(([^)]*)%)(.-)\n    end')
+    local chunk=assert(loadstring('return function('..assert(args)..')'..body..' end'))
     setfenv(chunk,env)
     return chunk()
 end
@@ -30,4 +33,9 @@ reportedStatus=0
 local count=#commands
 env.context.getMobByTarget=function()return nil end
 engage();assert(#commands==count)
+assert(engage({id=42}) and packetTarget==42 and #commands==count)
+held=true
+assert(not engage(43) and packetTarget==42)
+held=false
+assert(engage(43) and packetTarget==43)
 print('PASS: engagement and disengagement remain idempotent during player-status latency')
