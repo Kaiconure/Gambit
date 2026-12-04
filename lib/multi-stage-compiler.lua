@@ -120,19 +120,7 @@ local function setup_multi_stage_openers(multi_stage, known_weapon_skills)
                         known_weapon_skills,
                         multi_stage.preferred_weapon_skills,
                         multi_stage.blocked_weapon_skills)
-                    if openers then
-                        stage1.use = openers
-                    else
-                        stage1.use = {'-'}
-
-                        local participants = stage1.participants or multi_stage.participants
-                        if arrayIndexOfStrI(participants, globals.player and globals.player.name) then 
-                            writeWarning('**Unable to %s the initial multi-stage sequence for: %s':format(
-                                text_green('open', Colors.warning),
-                                text_weapon_skill(opening_sc, Colors.warning)
-                            ))
-                        end
-                    end
+                    stage1.use = openers or {'-'}
 
                     local stage2 = stage_meta[2]
 
@@ -180,22 +168,6 @@ local function setup_multi_stage_openers(multi_stage, known_weapon_skills)
                                 participants = participants,
                                 threshold = stage2.threshold or multi_stage.threshold
                             })
-                            
-                            if not use then
-                                if arrayIndexOfStrI(participants, player_name) then
-                                    local list = {unpack(party_using, 1, 5)}
-                                    local using_string = table.concat(list, ', ')
-                                    local more_string = #party_using > #list and '+%s more':format(#party_using - #list) or ''
-                                
-                                    writeWarning('**Unable to %s multi-stage opening step %s for %s if started with: %s %s':format(
-                                        text_green('close', Colors.warning),
-                                        text_number('#%d.%d':format(2, group_i), Colors.warning),
-                                        text_weapon_skill(opening_sc, Colors.warning),
-                                        text_weapon_skill(using_string, Colors.warning),
-                                        text_gray(more_string, Colors.warning)
-                                    ))
-                                end
-                            end
                         end                        
                     end
 
@@ -323,7 +295,9 @@ function compile_multi_stage(multi_stage, capabilityTemplate)
     -- the configuration. Remote roles must not depend on our own weapon skills.
     local template
     if not capabilityTemplate then
-        template = configValues.copy(multi_stage)
+        local copies = {}
+        template = configValues.copy(multi_stage, copies)
+        participantRules.copyProtection(copies)
         compile_multi_stage(template, true)
     end
     local stage_meta = multi_stage and multi_stage.stages or {}
@@ -375,6 +349,23 @@ function compile_multi_stage(multi_stage, capabilityTemplate)
     multi_stage.blocked_weapon_skills = multi_stage.blocked_weapon_skills or {}
 
     setup_multi_stage_openers(multi_stage, known_weapon_skills)
+
+    -- A generated linear chain has a single sequence of required continuations.
+    -- Manual reactions can represent alternatives without specifying their output.
+    local opener = stage_meta[1]
+    local generatedChain = opener and type(opener.open_for) == 'string' and #stage_meta > 2
+    if generatedChain then
+        local expected = opener.open_for:lower()
+        for i = 3, #stage_meta do
+            local stage = stage_meta[i]
+            if type(stage) ~= 'table' or type(stage.continue_from) ~= 'string'
+                or stage.continue_from:lower() ~= expected or type(stage.continue_to) ~= 'string' then
+                generatedChain = false
+                break
+            end
+            expected = stage.continue_to:lower()
+        end
+    end
 
     for i = #stage_meta, 1, -1 do
         local stage = stage_meta[i]
@@ -510,13 +501,16 @@ function compile_multi_stage(multi_stage, capabilityTemplate)
     local player = windower.ffxi.get_player()
     local encoded = capabilities.encode(abilities and abilities.weapon_skills)
     if player and encoded then capabilities.apply(player.name, encoded) end
-    local function isUnfilled(participants, role)
-        -- Missing/empty lists have legacy unrestricted semantics. Only warn for
-        -- an explicitly restricted role whose final list has no real candidates.
-        if not participants or #participants == 0 then return end
+    local function hasNoCandidates(participants)
+        -- Missing/empty lists have legacy unrestricted semantics.
+        if not participants or #participants == 0 then return false end
         for _, name in ipairs(participants) do
-            if name:sub(1,2) ~= '--' then return end
+            if name:sub(1,2) ~= '--' then return false end
         end
+        return true
+    end
+    local function isUnfilled(participants, role)
+        if not hasNoCandidates(participants) then return end
         -- A pending capability reply cannot establish that someone lacks a skill.
         for _, name in ipairs(role and role.participants or {}) do
             if name:sub(1,2) ~= '--' and not capabilities.records[name] then return end
@@ -530,14 +524,89 @@ function compile_multi_stage(multi_stage, capabilityTemplate)
             text_number('#' .. label, Colors.warning),
             text_weapon_skill(#skills > 0 and table.concat(skills, ', ') or 'none available', Colors.warning)))
     end
+    local function possibleParticipants(role, skills)
+        local normalized = {}
+        for _, skill in ipairs(skills or {}) do normalized[#normalized+1] = skill:lower() end
+        local possible = {}
+        for _, name in ipairs(role and role.participants or {}) do
+            if name:sub(1, 2) ~= '--' then
+                local record = capabilities.records[name]
+                if not record or skillchain_helper.filter_weapon_skills(normalized, record.ids) then
+                    possible[#possible+1] = name
+                end
+            end
+        end
+        return possible
+    end
+    local templateOpener = template.stages[1]
+    local openingSkills = string_array_to_map(templateOpener and templateOpener.use)
+    local eligibleOpeners = {}
+    local localOpenings = {}
+    local pairedOpeners = {}
+    local unrestrictedOpening
+    local impossibleChain
+    local playerName = player and makePlayerName(player.name)
+    multi_stage._unavailable_continuation = nil
     for i, stage in ipairs(stage_meta) do
         local role = template.stages[i]
         if i == 2 then
-            local allUnfilled, required, seenSkills = true, {}, {}
+            local kept, removedOpeners, keptOpeners = {}, {}, {}
+            local required, seenSkills = {}, {}
             for j, entry in ipairs(stage.on_ws or {}) do
                 local candidate = role and role.on_ws and role.on_ws[j]
                 entry.participants = capabilities.filter(entry.participants, candidate and candidate.use, skillchain_helper)
-                if not isUnfilled(entry.participants, candidate) then allUnfilled = false end
+                local checkPairing = stage.generated and templateOpener and candidate
+                    and #(templateOpener.participants or {}) > 0 and #(candidate.participants or {}) > 0
+                if checkPairing then
+                    local closers = possibleParticipants(candidate, candidate.use)
+                    local pairedClosers = {}
+                    for skill in pairs(entry.party_using) do
+                        if not eligibleOpeners[skill] then
+                            eligibleOpeners[skill] = openingSkills[skill]
+                                and possibleParticipants(templateOpener, {skill}) or {}
+                        end
+                        local canPair = false
+                        for _, openerName in ipairs(eligibleOpeners[skill]) do
+                            for _, closerName in ipairs(closers) do
+                                if openerName ~= closerName or entry.include_self then
+                                    canPair = true
+                                    pairedOpeners[openerName] = true
+                                    pairedClosers[closerName] = true
+                                    if openerName == playerName then
+                                        localOpenings[skill] = true
+                                    end
+                                end
+                            end
+                        end
+                        if not canPair then
+                            entry.party_using[skill] = nil
+                            removedOpeners[skill] = true
+                        end
+                    end
+                    local participants = {}
+                    for _, name in ipairs(entry.participants) do
+                        if pairedClosers[name] then participants[#participants+1] = name end
+                    end
+                    entry.participants = #participants > 0 and participants or {'--no-capable-participant--'}
+                end
+                if not next(entry.party_using) or isUnfilled(entry.participants, candidate) then
+                    for opener in pairs(entry.party_using) do removedOpeners[opener] = true end
+                else
+                    -- A viable closer may be usable only by another client. Keep
+                    -- the branch visible to opener readiness checks on this one.
+                    if (not entry.use and candidate and candidate.use)
+                        or (stage.generated and #(entry.participants or {}) > 0 and not arrayIndexOfStrI(entry.participants, playerName)) then
+                        entry.use = {'--'}
+                    end
+                    kept[#kept+1] = entry
+                    for opener in pairs(entry.party_using) do
+                        keptOpeners[opener] = true
+                        if not checkPairing then
+                            localOpenings[opener] = true
+                            unrestrictedOpening = true
+                        end
+                    end
+                end
                 for _, skill in ipairs(candidate and candidate.use or {}) do
                     if not seenSkills[skill] then
                         seenSkills[skill] = true
@@ -545,12 +614,49 @@ function compile_multi_stage(multi_stage, capabilityTemplate)
                     end
                 end
             end
-            if allUnfilled then
+            if #kept == 0 then
                 warnUnfilled({'--no-capable-participant--'}, {use=required}, '2')
+                impossibleChain = impossibleChain or stage.generated
             end
+            -- Prune only after resolving every original branch number, so 2.x
+            -- participant overrides and exclusions keep their existing meaning.
+            if stage.generated or next(removedOpeners) then
+                local opener = stage_meta[1]
+                if opener and type(opener.use) == 'table' then
+                    local use = {}
+                    for _, skill in ipairs(opener.use) do
+                        local key = skill:lower()
+                        if stage.generated and (localOpenings[key] or localOpenings['*'])
+                            or not stage.generated and (keptOpeners[key] or keptOpeners['*']
+                                or not (removedOpeners[key] or removedOpeners['*'])) then
+                            use[#use+1] = skill
+                        end
+                    end
+                    opener.use = use
+                end
+            end
+            stage.on_ws = kept
         else
             stage.participants = capabilities.filter(stage.participants, role and role.use, skillchain_helper)
             warnUnfilled(stage.participants, role, tostring(i))
+            if generatedChain and i > 2 and hasNoCandidates(stage.participants) then
+                multi_stage._unavailable_continuation = multi_stage._unavailable_continuation or i
+                impossibleChain = impossibleChain or isUnfilled(stage.participants, role)
+            end
+        end
+    end
+    if stage_meta[2] and stage_meta[2].generated and not unrestrictedOpening and next(pairedOpeners) then
+        local opener = stage_meta[1]
+        local participants = {}
+        for _, name in ipairs(opener.participants or {}) do
+            if pairedOpeners[name] then participants[#participants+1] = name end
+        end
+        opener.participants = #participants > 0 and participants or {'--no-capable-participant--'}
+    end
+    if impossibleChain then
+        -- Keep the stage layout for diagnostics and capability-driven recompilation.
+        for i, stage in ipairs(stage_meta) do
+            if i == 2 then stage.on_ws = {} else stage.use = {} end
         end
     end
 

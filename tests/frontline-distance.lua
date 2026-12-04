@@ -44,7 +44,7 @@ local mob={id=1,index=1,x=0,y=0,heading=0,model_size=4,valid_target=true,hpp=100
 f=assert(io.open('lib/smart-move.lua'));local source=f:read('*a');f:close()
 source=source:gsub("('[^'\r\n]*'):format",'(%1):format')
 local env=setmetatable({V=vec,vector={from_radian=function(a)return vec({math.cos(a),-math.sin(a)})end},
- require=function(name)assert(name=='resources');return {zones={[1]={}}}end,
+ require=function(name)if name=='resources' then return {zones={[1]={}}} end;return require(name)end,
  windower={ffxi={get_mob_by_target=function()return me end,get_mob_by_id=function()return mob end,
  get_mob_by_index=function()return mob end,get_info=function()return {zone=1}end,
  follow=function()end,run=function()end}},

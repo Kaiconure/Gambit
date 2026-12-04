@@ -30,7 +30,7 @@ local function entryVisibility(entry,deps)
     if entry.showError then return true,'[error]' end
     local ok,context=pcall(deps.context,'status panel visibility')
     if not ok or not context then return true,'[unavailable]' end
-    local resetColor=PanelContext.attach(context,deps.canShareClaim)
+    local resetColor=PanelContext.attach(context,deps.canShareClaim,deps.aggroEntries)
     resetColor()
     for _,fn in ipairs(entry.showFns) do
         setfenv(fn,context)
@@ -50,8 +50,9 @@ function Status.new(deps,options)
     end)
     return self
 end
-function Status:configure(options,trackingOverride,waypointOverride)
+function Status:configure(options,trackingOverride,waypointOverride,clearSupplements)
     options=Config.normalize(options)
+    local supplements=not clearSupplements and self.trackingSupplements or nil
     local previousWaypoint=self.waypoint
     if trackingOverride==nil then trackingOverride=self.trackingOverride end
     if trackingOverride==false then trackingOverride=nil end
@@ -64,7 +65,7 @@ function Status:configure(options,trackingOverride,waypointOverride)
     end
     self.trackingOverride=trackingOverride~=nil and copy(tracking) or nil
     local explicitBranches={}
-    for _,supplement in pairs(self.trackingSupplements or {}) do
+    for _,supplement in pairs(supplements or {}) do
         if type(supplement)=='table' and supplement.branch then
             explicitBranches[supplement.id or supplement.name]=supplement.branch
         end
@@ -81,14 +82,14 @@ function Status:configure(options,trackingOverride,waypointOverride)
     end})
     tracking=Config.expandTracking(tracking,options.tracking.sets,nil,selections)
     local supplementNames={}
-    for name,enabled in pairs(self.trackingSupplements or {}) do
+    for name,enabled in pairs(supplements or {}) do
         if enabled then supplementNames[#supplementNames+1]=name end
     end
     table.sort(supplementNames)
     for _,name in ipairs(supplementNames) do
         local supplement=assert(options.tracking.sets[name],
             'Unknown panel tracking supplement: '..tostring(name))
-        local supplementState=self.trackingSupplements[name]
+        local supplementState=supplements[name]
         if type(supplementState)=='table' and supplementState.branch then
             for _,definition in ipairs(supplement) do
                 if definition.branches then explicitBranches[definition.id]=supplementState.branch end
@@ -101,6 +102,7 @@ function Status:configure(options,trackingOverride,waypointOverride)
     if waypointOverride==nil then waypointOverride=self.waypointOverride end
     if waypointOverride==false then waypointOverride=nil end
     waypointOverride=Config.normalizeWaypoint(waypointOverride)
+    self.trackingSupplements=supplements
     self.waypointOverride=waypointOverride and copy(waypointOverride) or nil
     self.waypointConfig=self.waypointOverride or options.waypoint
     if self.waypoint and self.waypoint.background then self.waypoint.background:destroy() end
@@ -266,6 +268,9 @@ function Status:configure(options,trackingOverride,waypointOverride)
 end
 function Status:persist()
     if self.deps.save then self.deps.save(Config.forSave(self.options)) end
+end
+function Status:configureForActionReload(options)
+    self:configure(options,false,false,true)
 end
 function Status:setVisible(visible)
     self.options.visible=visible
@@ -487,7 +492,7 @@ function Status:update()
     for _, entry in ipairs(self.entries) do
         local shown,visibilityValue,visibilityContext,visibilityReset=entryVisibility(entry,self.deps)
         entry.visibilityFailure=visibilityValue~=nil
-        local value
+        local value,count
         if not shown then value=nil
         elseif visibilityValue~=nil then value=visibilityValue
         else
@@ -496,7 +501,8 @@ function Status:update()
             value={}
             local ok,context=true,visibilityContext
             if not context then ok,context=pcall(self.deps.context,'status panel checklist') end
-            local resetColor=visibilityReset or (ok and context and PanelContext.attach(context,self.deps.canShareClaim))
+            local resetColor=visibilityReset or (ok and context and PanelContext.attach(
+                context,self.deps.canShareClaim,self.deps.aggroEntries))
             for _,check in ipairs(entry.checks) do
                 check.shown=ok and context and not check.showError
                 for _,fn in ipairs(check.showFns or {}) do
@@ -574,7 +580,8 @@ function Status:update()
                 if not context then ok,context=pcall(self.deps.context,'status panel') end
                 if not ok or not context then value='[unavailable]'
                 else
-                    local resetColor=visibilityReset or PanelContext.attach(context,self.deps.canShareClaim)
+                    local resetColor=visibilityReset or PanelContext.attach(
+                        context,self.deps.canShareClaim,self.deps.aggroEntries)
                     resetColor()
                     local args={}
                     for index,fn in ipairs(entry.formatFns) do
@@ -597,7 +604,8 @@ function Status:update()
                 if not context then ok,context=pcall(self.deps.context,'status panel') end
                 if not ok or not context then value='[unavailable]'
                 else
-                    local resetColor=visibilityReset or PanelContext.attach(context,self.deps.canShareClaim)
+                    local resetColor=visibilityReset or PanelContext.attach(
+                        context,self.deps.canShareClaim,self.deps.aggroEntries)
                     if entry.fns then
                         value={}
                         for _,fn in ipairs(entry.fns) do
@@ -613,13 +621,15 @@ function Status:update()
                         end
                     else
                         setfenv(entry.fn,context)
-                        local success,result=pcall(entry.fn)
-                        if success then value=result else entry.error=true end
+                        local success,result,resultCount=pcall(entry.fn)
+                        if success then value,count=result,resultCount else entry.error=true end
                     end
                 end
             end
         end
         end
+        entry.count=entry.definition.show_count and type(value)=='table'
+            and (type(count)=='number' and count or #value) or 0
         entry.hidden=value==nil or (type(value)=='table' and #value==0)
         entry.inline=(not entry.checks or entry.visibilityFailure) and (entry.visibilityFailure or
             entry.definition.format~=nil or
@@ -640,6 +650,7 @@ function Status:update()
     for _,entry in ipairs(self.entries) do
         if not entry.hidden then
             local name=Buffer.plain(entry.definition.name,self.deps.windower.from_shift_jis)
+            if entry.count>0 then name=('%s (%d)'):format(name,entry.count) end
             entry.heading=name..(entry.inline and name~='' and ':' or '')
             local headingWidth=textWidth(entry.label,entry.heading)
             entry.valueLabel.x=entry.inline and (10+headingWidth+8) or

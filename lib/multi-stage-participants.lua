@@ -16,6 +16,12 @@ function participants.copyList(list)
     return copy
 end
 
+function participants.copyProtection(copies)
+    for original, copy in pairs(copies) do
+        protectedLists[copy] = protectedLists[original]
+    end
+end
+
 local function resolveParticipants(context, targets, domain)
     if type(targets) == 'string' then targets = {targets} end
     local cleaned, positives, forced = {}, {}, {}

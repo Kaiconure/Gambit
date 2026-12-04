@@ -20,6 +20,7 @@ partyInfo.p_by_id[10] = {}
 partyInfo.a1_by_id[11] = {}
 local sharedClaim = false
 local farDistance = 30
+local arrayLookups, idLookups = 0, 0
 setfenv(partyInfo.canShareClaim, setmetatable({hasBuff=function() return sharedClaim end}, {__index=_G}))
 local function mobs()
     return {
@@ -32,7 +33,11 @@ local env = setmetatable({context=context, SPAWN_TYPE_MOB=16, STATUS_ENGAGED=1,
     partyInfo=partyInfo,
     directionality=directionality,
     executionFactory=dofile('lib/execution-factory.lua'),
-    windower={ffxi={get_mob_array=mobs,get_mob_by_target=function() return me end,get_mob_by_id=function(id)
+    windower={ffxi={get_mob_array=function()
+        arrayLookups = arrayLookups + 1
+        return mobs()
+    end,get_mob_by_target=function() return me end,get_mob_by_id=function(id)
+        idLookups = idLookups + 1
         for _,mob in ipairs(mobs()) do if mob.id==id then return mob end end
     end}}, settings={verbosity=0}, VERBOSITY_DEBUG=9,
     arrayIndexOfStrI=function(values,value) return findName(value,values) end,
@@ -44,7 +49,18 @@ local env = setmetatable({context=context, SPAWN_TYPE_MOB=16, STATUS_ENGAGED=1,
 local chunk=assert(loadstring(body));setfenv(chunk,env);chunk()
 assert(context.findMob(100,20).id==100)
 assert(context.findMob(1,20)==nil) -- Index is no longer an ID selector.
+assert(context.mob==nil)
+assert(context.findMobWhere(100,'distance == 10',{bearing='180+/-75',with_aggro=true}).id==100)
+assert(context.findMobWhere(100,'false',20)==nil and context.mob==nil)
+assert(context.findMob(100,{with_aggro=false})==nil)
+claims[200]=999
+assert(context.findMobWhere(200,'missing.field',20)==nil) -- Claim is checked before the predicate.
+claims[200]=nil
+assert(arrayLookups==0 and idLookups==6)
+assert(context.findMob(math.huge)==nil and context.findMob(100.5)==nil)
+assert(arrayLookups==0 and idLookups==6)
 assert(context.findMob({'ALPHA',200},20).id==200)
+assert(arrayLookups==1 and idLookups==6)
 assert(context.findMob({'Alpha',200},20,true).id==100)
 assert(context.findMob({},20)==nil)
 assert(context.findMob().id==200)
@@ -149,5 +165,22 @@ claims[200]=999
 sharedClaim=true
 assert(context.findMob('Beta',20).id==200)
 assert(#context.findMobs(20,'Beta')==1)
+for _, miss in ipairs({
+    function() return context.findMob('Alpha',20,false) end,
+    function() return context.findMobWhere('Alpha','false',20) end,
+    function() return context.findFirstMob(20,'Missing') end,
+    function() return context.findNextMob(20,'Missing') end,
+    function() return context.findNextMob({min_distance=20,max_distance=10},'Alpha') end,
+    function() return context.findMobs(20,'Missing') end,
+    function() return context.findMobs(0,'Alpha') end,
+}) do
+    assert(context.findMob('Alpha',20) and context.mob)
+    assert(miss()==nil and context.mob==nil)
+end
+assert(context.findNextMob(20,'Alpha') and context.find_result)
+assert(context.findNextMob(20,'Missing')==nil and context.find_result==nil)
+local selected=assert(context.findMob('Alpha',20))
+assert(context.findMobs(20,'Beta') and context.mob==selected)
+print('PASS: failed searches clear their context result')
 print('PASS: outsider claims excluded, party/alliance/unclaimed and shared-claim exceptions accepted')
 print('PASS: nearest mixed names/IDs, radius, engaged filter, index rejection, findMobs calling conventions')

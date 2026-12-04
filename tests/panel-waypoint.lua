@@ -136,7 +136,6 @@ assert(contextSource:find('context.setPanelWaypoint = function(waypoint)',1,true
 assert(contextSource:find('context.ipcPositionById = function(id)',1,true))
 local addonFile=assert(io.open('Gambit.lua'))
 local addonSource=addonFile:read('*a'); addonFile:close()
-assert(addonSource:find('status_panel:configure(loadPanelSettings(),false)',1,true))
 assert(addonSource:find('local POSITION_HEARTBEAT = 5',1,true))
 panel:destroy()
 

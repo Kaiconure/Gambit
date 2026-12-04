@@ -86,9 +86,8 @@ for _,bad in ipairs({{actions={},optional='yes'},{actions={},required_for='GEO'}
 end
 -- Built-ins work even without an explicit phase, including loading and statuses.
 local native=Config.load({'test'},function() return {contributions={
-    ['loading.actions.after']={{commands={'vars.initialized=true'}}},
-    ['statuses.idle.enter.after']={{commands={'record(event.kind)'}}},
-    ['zones.enter.before']={{commands={'record(event.phase)'}}},
+    {slot='loading.actions.after',actions={{commands={'vars.initialized=true'}}}},
+    {slots={'statuses.idle.enter.after','zones.enter.before'},actions={{commands={'record(event.kind)'}}}},
 }} end)
 local notifications={}
 local runtime=Runtime.new(native,{clock=function() return 0 end,report=function(err) error(err) end,
@@ -97,7 +96,7 @@ runtime:loading()
 assert(native.vars.initialized)
 runtime:observe({kind='status',category='idle'},'enter')
 runtime:observe({kind='zone'},'enter')
-assert(notifications[1]=='status' and notifications[2]=='enter')
+assert(notifications[1]=='status' and notifications[2]=='zone')
 
 -- A contribution-level condition is evaluated once and skips its complete
 -- expanded rule run without affecting another contribution to the same slot.

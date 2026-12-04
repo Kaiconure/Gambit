@@ -2,7 +2,7 @@ local f=assert(io.open('lib/target-processing.lua'));local source=f:read('*a');f
 local body=assert(source:match('function processTargeting%(player, party%)(.-)    if not shouldAquireNewTarget'))
 local calls={}
 local mob={id=10,index=2,hpp=100,valid_target=true,spawn_type=16}
-local env={actionStateManager={},SPAWN_TYPE_MOB=16,
+local env={actionStateManager={},SPAWN_TYPE_MOB=16,partyAggro=require('./lib/party-aggro'),
  windower={ffxi={get_mob_by_id=function()return mob end},send_command=function()calls.attack=true end},
  smartMove={cancelJob=function()calls.cancel=true end},coroutine={sleep=function()calls.sleep=true end},
  resetCurrentMob=function(value)calls.selected=value end,setTargetMob=function(value)calls.legacy=value end}
@@ -30,6 +30,7 @@ env.STATUS_ENGAGED=1
 env.TargetStrategy={nearest='nearest',maxhp='maxhp',minhp='minhp',
     aggressor='aggressor',puller='puller'}
 env.settings={maxDistance=27,maxDistanceZ=5}
+env.getTargetStrategy=function() return env.settings.strategy end
 local selection=assert(source:match('(function processTargeting%(player, party%).-\nend)'))
 selection=selection:gsub("('[^'\r\n]*'):format",'(%1):format')
 local process=assert(loadstring(selection))

@@ -17,6 +17,29 @@ result=load({gear={['csv(battle,idle)']={ring1={name='Yacuruna Ring'},
     ring2={name='Yacuruna Ring'},back={name='Repulse Mantle'}},idle={ring2={name='Schneddick Ring'}}}})
 assert(result.gear.idle.ring1.name=='Yacuruna Ring' and result.gear.idle.back.name=='Repulse Mantle')
 assert(result.gear.idle.ring2.name=='Schneddick Ring' and result.gear.battle.ring2.name=='Yacuruna Ring')
+local mantle={name="Cichol's Mantle",augments={'Double Attack +10'},lock_when={"hasBuff('Doom')"}}
+local repulse={name='Repulse Mantle'}
+result=load({gear={['csv(battle,idle)']={back=mantle,head={name='Mask'}},
+    idle={back=repulse},buffs={Doom={added={['csv(ring1,ring2)']=mantle,ring1={var='gear.idle.back'}}}}}})
+assert(result.gear.battle.back.augments[1]=='Double Attack +10' and result.gear.battle.back.lock_when)
+assert(result.gear.idle.back.name=='Repulse Mantle' and result.gear.idle.head.name=='Mask')
+assert(result.gear.idle.back.augments==nil and result.gear.idle.back.lock_when==nil)
+local rings=result.gear.buffs.Doom.added
+assert(rings.ring1.var=='gear.idle.back' and rings.ring1.name==nil and rings.ring1.augments==nil)
+assert(rings.ring2.name==mantle.name and rings.ring2.augments[1]=='Double Attack +10')
+result=load({gear={['csv(battle,idle)']={meta={back={x=1,y=2}}},idle={meta={back={x=3}}}}})
+assert(result.gear.idle.meta.back.x==3 and result.gear.idle.meta.back.y==2)
+
+local layered,layerLoader={},Loader.new(nil,function(source) return source=='player' and 0 or 1 end)
+layerLoader.merge(layered,{gear={idle={back=mantle,head={name='Mask'}}}},'default')
+layerLoader.merge(layered,{gear={idle={back=repulse}}},'player')
+assert(layered.gear.idle.back.name=='Repulse Mantle' and layered.gear.idle.back.augments==nil)
+assert(layered.gear.idle.head.name=='Mask')
+layerLoader.merge(layered,{gear={idle={back=mantle}}},'default')
+assert(layered.gear.idle.back.name=='Repulse Mantle' and layered.gear.idle.back.lock_when==nil)
+layerLoader.merge(layered,{gear={idle={['!back']={name='Repulse Mantle',aug={'Test'},lock_when={'true'}}}}},'default')
+assert(layered.gear.idle.back.aug[1]=='Test' and layered.gear.idle.back.lock_when[1]=='true')
+
 result=load({['csv(A,B)']={piece={name='Ring',meta={stop=true}},list={1,2}},
     A={piece={name='Other'},list={3}}})
 assert(result.A.piece.name=='Other' and result.A.piece.meta.stop)

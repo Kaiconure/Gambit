@@ -65,6 +65,9 @@ Config.defaults =
                     }
                 }
             },
+            aggro = {
+                {name='Party Aggro',expression='aggro_lines()',show_count=true}
+            },
             nyzul = {
                 {
                     id='nyzul_floor',
@@ -294,6 +297,7 @@ function Config.normalize(input)
                     'Tracking references must name a tracking set')
             else
             assert(type(entry.name)=='string','Tracking entries require a name')
+            assert(entry.show_count==nil or type(entry.show_count)=='boolean','Tracking show_count must be boolean')
             if entry.branches~=nil then
                 assert(type(entry.id)=='string' and entry.id:match('^[%a_][%w_-]*$'),
                     'Branched tracking entries require an id without dots or spaces')

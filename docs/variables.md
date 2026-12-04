@@ -255,6 +255,9 @@ changing one later does not modify the other.
   object: its supplied fields override shared fields, while omitted fields remain.
   Nested objects merge recursively; explicit arrays and scalar values replace
   their generated counterparts. Prefix priorities still apply normally.
+- Equipment slots under `vars.gear` take the complete item specification from
+  the winning definition. If it omits `augments` or `lock_when`, those fields
+  are omitted from the resolved slot. Other slots continue to merge normally.
 - Malformed syntax, empty names, or overlapping CSV declarations at the same
   priority in one object cause loading errors. There is no escaping for commas
   inside names and no range/wildcard expansion.
@@ -263,6 +266,11 @@ changing one later does not modify the other.
   syntax, without a `csv(...)` wrapper.
 
 ## Change values at runtime
+
+Set `vars.automatic_targeting` to `false` in an action file to use manual
+targeting for that action set. Explicit targeting and engagement actions
+continue to work, and Gambit still tracks the enemy you engage. Your saved
+targeting strategy applies again when you load another action set.
 
 Use variable helpers in Lua commands:
 

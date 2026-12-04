@@ -253,6 +253,49 @@ handlers['waypoint'] = function(args)
     if not ok then writeError(tostring(message)) end
 end
 
+handlers['aggrolist'] = function()
+    if not settings or not settings.enhancedAggroDetection then
+        writeMessage('Enhanced aggro detection is off. Enable it with gbt config -enhanced-aggro on.')
+        return
+    end
+    local ffxi=windower.ffxi
+    local player, party=ffxi.get_player(),ffxi.get_party()
+    if not player or not party then
+        writeMessage('Aggro list unavailable while the party roster is loading.')
+        return
+    end
+    partyInfo:refresh(player,party,true)
+    local aggro=require('./lib/party-aggro')
+    local active=aggro.enhancedActive(settings,globals.currentZone,player)
+    local entries=aggro.list(ffxi,partyInfo,os.time(),active,settings)
+    if #entries==0 then
+        writeMessage('No mobs currently qualify as party aggro.')
+        return
+    end
+    writeMessage('Party aggro (' .. text_number(tostring(#entries)) .. ')')
+    for _, entry in ipairs(entries) do
+        local id=entry.related_id
+        local member=partyInfo:isMember(id)
+        local related=ffxi.get_mob_by_id(id)
+        local name=(related and related.name) or (type(member)=='table' and member.name)
+            or (id==player.id and player.name)
+        local relatedText=text_number(tostring(id))
+        if name then
+            if member or id==player.id or isMobPlayer(related) or related.spawn_type==SPAWN_TYPE_TRUST then
+                relatedText=text_player(name)
+            elseif related.spawn_type==SPAWN_TYPE_MOB then
+                relatedText=text_mob(name)
+            else
+                relatedText=text_npc(name)
+            end
+        end
+        local distance=entry.distance and (' at %s yalms'):format(text_number(('%.1f'):format(entry.distance))) or ''
+        local expiry=entry.remaining and (' (%s left)'):format(text_number(tostring(entry.remaining..'s'))) or ''
+        writeMessage(('- %s [%s]%s | %s: %s%s'):format(
+            text_mob(entry.name or 'Unknown mob'),text_number(tostring(entry.id)),distance,entry.source,relatedText,expiry))
+    end
+end
+
 handlers['moblist'] = function(args)
     local usage='Usage: gbt moblist [-f <name-prefix>] [-d <range>] [-t <npc|mob|player|all|spawn-type>]'
     local ok,message=pcall(function()
@@ -494,9 +537,11 @@ handlers['events'] = function(args)
 end
 
 handlers['eval'] = function(args)
-    local code = table.concat(args or {}, ' ')
+    args = args or {}
+    local silent = (args[1] or ''):lower() == '-silent'
+    local code = table.concat(args, ' ', silent and 2 or 1)
     if not code:match('%S') then
-        writeMessage('Usage: gbt eval <Lua expression or script>')
+        writeMessage('Usage: gbt eval [-silent] <Lua expression or script>')
         return
     end
     local created, context = pcall(ActionContext.createTemporary, 'gbt eval')
@@ -512,7 +557,7 @@ handlers['eval'] = function(args)
     local ok, value = actionErrors.evaluate(action, context, function()
         return context.execute(code)
     end, 'eval', code)
-    if ok then
+    if ok and not silent then
         valueOutput.write('result', value, 'Eval')
     end
 end
@@ -792,6 +837,7 @@ end
 -- follow
 handlers['follow'] = function (args)
     local followDistance = require('./lib/follow-distance')
+    local entityPosition = require('./lib/entity-position')
     local target = arrayIndexOfStrI(args, '-target') or arrayIndexOfStrI(args, '-t')
     local distance = tonumber(arrayIndexOfStrI(args, '-distance') or arrayIndexOfStrI(args, '-d') or 0)
     local cancel = arrayIndexOfStrI(args, '-cancel') or arrayIndexOfStrI(args, '-c')
@@ -799,9 +845,12 @@ handlers['follow'] = function (args)
     local name = arrayIndexOfStrI(args, '-name') or arrayIndexOfStrI(args, '-n')
 
     name = name and makePlayerName(args[name + 1])
-    name = name and windower.ffxi.get_mob_by_name(name)
-    if name and name.valid_target then
-        target = name
+    local namedTarget = name and windower.ffxi.get_mob_by_name(name)
+    if name and not (namedTarget and namedTarget.valid_target) then
+        namedTarget = entityPosition.byName(name, windower.ffxi.get_info().zone) or namedTarget
+    end
+    if namedTarget then
+        target = namedTarget
     elseif target then
         target = windower.ffxi.get_mob_by_target('t')
     end
@@ -824,13 +873,8 @@ handlers['follow'] = function (args)
             writeMessage(text_cornsilk('Follow job %s was cancelled.':format(text_number(jobId, Colors.cornsilk))))
         end
     elseif target then
-        if 
-            target and
-            target.valid_target and
-            target.hpp > 0 and
-            target.id ~= globals.me_id
-        then
-            local job = smartMove:followIndex(target.index, distance)
+        if target.id ~= globals.me_id then
+            local job = smartMove:followMob(target, distance)
             if job then
                 writeMessage(text_cornsilk('Following %s with a distance of %s. Use Ctrl+F to cancel.':format(
                     text_mob(target.name, Colors.cornsilk),
@@ -1007,6 +1051,15 @@ handlers['verbosity'] = function (args)
 end
 
 handlers['sendkey'] = function(args)
+    local keyBroadcast = require('./lib/key-broadcast')
+    if args[1] == '-broadcast' then
+        if #args == 2 then keyBroadcast.receive(windower,args[2]) end
+        if #args == 3 then
+            local zone = tonumber(args[3])
+            if zone and zone > 0 and zone % 1 == 0 then keyBroadcast.receive(windower, args[2], zone) end
+        end
+        return
+    end
     -- Explicit count tokens keep numeric key names unambiguous: "3" is a
     -- key, whereas "3x down" repeats down three times.
     local sequence = {}
@@ -1035,14 +1088,30 @@ handlers['sendkey'] = function(args)
         writeMessage('Preparing to send key sequence: %s':format(text_yellow(all_keys)))
         for _, entry in ipairs(sequence) do
             for repetition = 1, entry.count do
-                local command = 'setkey %s down; wait 0.1; setkey %s up; wait 0.1;':format(entry.key, entry.key)
-                windower.send_command(command)
+                keyBroadcast.tap(windower,entry.key)
                 coroutine.sleep(0.25)
             end
         end
     end
 end
 handlers['sk'] = handlers['sendkey']
+
+handlers['keybroadcast'] = function(args)
+    local option, zoneOnly
+    for _, arg in ipairs(args) do
+        arg = arg:lower()
+        if arg == '-zone' and not zoneOnly then
+            zoneOnly = true
+        elseif not option then
+            option = arg
+        else
+            option = 'invalid'
+            break
+        end
+    end
+    require('./lib/key-broadcast').command(option or (zoneOnly and 'toggle'), writeMessage, zoneOnly)
+end
+handlers['kb'] = handlers['keybroadcast']
 
 handlers['iteminfo'] = function(args)
     local bag_info = windower.ffxi.get_bag_info()
@@ -1403,9 +1472,12 @@ handlers['config'] = function(args)
             require('./lib/party-aggro').reset()
             hasChanges = true
         end
-        writeMessage('Enhanced aggro detection: %s':format(
-            settings.enhancedAggroDetection and text_green('on') or text_red('off')
-        ))
+        local status = settings.enhancedAggroDetection and text_green('on') or text_red('off')
+        if settings.enhancedAggroDetection and not require('./lib/party-aggro').enhancedActive(
+            settings, globals.currentZone, windower.ffxi.get_player()) then
+            status = status .. ' (paused for this activity)'
+        end
+        writeMessage(('Enhanced aggro detection: %s'):format(status))
     end
 
     if distance > 0 then
@@ -2274,8 +2346,11 @@ handlers['actions'] = function(args)
                 settings.actionInfo.fileName = fileName
                 settings.actions = actions
 
+                smartMove:stop()
                 smartMove:resetWaypointRoutes()
                 recompileActions()
+                local panel = globals.status_panel
+                if panel then panel:configureForActionReload(panel.options) end
                 saveSettings()
             end
         end

@@ -30,15 +30,18 @@
     ],
     "close_skillchain": [
       "logf('Preparing to close SC with %s at %s...', _tblue(weapon_skill.name), _tgreen(me.tp .. ' tp'))",
-      "waitSkillchainWithAbility() and useAbility(me)",
-      "facingEnemy() or (faceEnemy() and wait(0.5))",
-      "useWeaponSkill()"
+      "(not vars.ws.execution_guard or execute(vars.ws.execution_guard)) and waitSkillchainWithAbility() and (not vars.ws.execution_guard or execute(vars.ws.execution_guard)) and useAbility(me)",
+      "(not vars.ws.execution_guard or execute(vars.ws.execution_guard)) and (facingEnemy() or (faceEnemy() and wait(0.5)))",
+      "$macro:guarded_weapon_skill"
     ],
     "open_skillchain": [
       "logf('Preparing to open SC with %s at %s...', _tblue(weapon_skill.name), _tgreen(me.tp .. ' tp'))",
-      "facingEnemy() or (faceEnemy() and wait(0.5))",
-      "recastReady(ability_recast) and useAbility() and wait(0.5)",
-      "useWeaponSkill()"
+      "(not vars.ws.execution_guard or execute(vars.ws.execution_guard)) and (facingEnemy() or (faceEnemy() and wait(0.5)))",
+      "(not vars.ws.execution_guard or execute(vars.ws.execution_guard)) and recastReady(ability_recast) and useAbility() and wait(0.5)",
+      "$macro:guarded_weapon_skill"
+    ],
+    "guarded_weapon_skill": [
+      "(function() local guard = vars.ws.execution_guard; if not guard then return useWeaponSkill() end; if not execute(guard) then return end; local id = bt and bt.id; return useWeaponSkill(nil, function() local target = getMobByTarget('bt'); return target and target.id == id and execute(guard) end, nil, weapon_skill.targets.Self and me.id or id) end)()"
     ],
     "use_weapon_skill": ["useWeaponSkill()"],
     "check_using_ws": ["(partyUsingWeaponSkill2)"],

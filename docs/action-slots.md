@@ -78,9 +78,11 @@ is not guaranteed to run if higher-priority actions keep consuming opportunities
 
 ## Ordered contributions and load-time filters
 
-`contributions` is an ordered array of objects. Every entry requires `slot` and
-an `actions` array, including empty replacements. Repeated entries for the same
-slot are allowed and retain declaration order at equal source/action priority.
+`contributions` is an ordered array of objects. Every entry requires either
+`slot` or `slots`, plus an `actions` array. Use `"slots": ["idle-priority", "mounted-priority"]`
+to contribute the same actions to multiple hooks. Each array entry is one slot
+name and may have its own `!` or `^` prefix. Repeated contributions to the same
+slot retain declaration order at equal source/action priority.
 The legacy name-keyed object form remains readable for external configurations;
 the examples and repository configurations use the ordered form.
 
@@ -180,8 +182,8 @@ retained on either side of the replacement entry. An ordinary empty array remain
 Contribution `slot` fields may contain comma-separated names, each with its own optional
 `!`, such as `"slot": "!priority-buffs, !normal-buffs"`. Whitespace around
 each name is trimmed. This registers separate definitions, not alternatives.
-Empty names and duplicate normalized names within a file are rejected, including
-both ordinary and `!` forms of the same name. Slot references omit the `!`.
+Empty names and duplicate normalized names within one contribution are rejected,
+including ordinary and `!` forms of the same name. Slot references omit the `!`.
 
 Precedence is active namespace before ancestors, followed by non-namespace
 settings and shipped defaults. Within each namespace, character files precede

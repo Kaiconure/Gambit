@@ -4,6 +4,11 @@ The following functions are available for use in your actions. They are broken d
 
 
 
+## Time of day
+
+`is_day` is true from 06:00 through 17:59 Vana'diel time. `is_night` is true
+from 18:00 through 05:59. Both are false when game time is unavailable.
+
 ## Sending commands to other clients
 
 `send(command [, targets])`, `sendParty(command [, targets])`, and
@@ -50,8 +55,9 @@ evaluates the filter using its action context, with `recipient` set to the
 candidate. Filtered sends use the live Gambit IPC roster, refreshed by
 heartbeats. A newly joined client becomes eligible when its presence arrives.
 For an out-of-zone recipient, `has_mob_data`, `valid_target`, and
-`is_participant` are false and `distance` is nil. The recipient's advertised
-job and level can still be used.
+`is_participant` are false and `distance` is nil. When known, recipients
+include `main_job`, `main_job_level`, `sub_job`, `sub_job_level`, and
+`weapon_skill_ids`. Those fields can be used for out-of-zone recipients too.
 
 ```lua
 sendParty('gbt config -strat nearest', '~me', {
@@ -74,7 +80,8 @@ without the post-result delay.
 Omit the duration for one second of padding or pass zero to skip the padding.
 `shoot(duration)` continues to use the current target.
 Both helpers stop movement and confirm facing before firing. After a Gambit
-turn command, they give the heading half a second to settle. When called
+turn command, they give the heading two-thirds of a second to settle and allow
+up to 1.5 seconds to confirm facing. When called
 from a waypoint hook, the route stays active and continues after the hook.
 
 `canShootAt(target)` checks your live ranged equipment, whether you're already
@@ -88,6 +95,11 @@ acting, and whether the target is alive, valid, and within 25 yalms.
 eligible mob. Pass `nil` for the identifier to search across all names. Omit
 `withAggro` or pass `nil` to accept either state, pass `false` for non-engaged
 mobs, or pass `true` for engaged mobs.
+
+A failed mob search clears the context's `mob` value. On success, `findMob`,
+`findMobWhere`, and `findFirstMob` set `mob`. `findNextMob` sets
+`find_result`, which it also clears on a miss. `findMobs` returns its matches
+as a list and leaves the current selection alone when it finds matches.
 
 `findMob(identifier, options)` and `findMobWhere(identifier, expression, options)`
 also accept `min_distance`, `max_distance`, `bearing`, and `with_aggro` in an
@@ -225,8 +237,21 @@ engagement behavior. Set `allow_engaged: true` on a route to permit that automat
 reschedule; ordinary calls to `waypointRoute` remain governed by their action's
 own conditions.
 
+Set `"verbose": true` on the route to log each arrival in cornsilk using the
+waypoint's configured coordinates.
+
 Set `"disabled": true` on a point to skip it and its hooks while keeping it
 in the configuration. If all points are disabled, the route stops.
+
+A point can also have a `when` expression or an array of expressions.
+Arrays run in order and stop at the first false result, just like action
+conditions. Gambit checks the condition when choosing a point and while
+approaching it. A skipped point's hooks do not run. `disabled: true`
+takes precedence over `when`.
+
+```json
+{ "x": 148, "y": 537, "passthrough": true, "when": ["is_night", "not bt"] }
+```
 
 Individual points accept `onenter` and `onleave` in the same string or array
 format as action `commands`. `onenter` runs when navigation reaches the point,
@@ -1314,5 +1339,9 @@ replies have not arrived yet; later evaluation refreshes the plan. Loading actio
 run when automation is enabled and eligible to process them.
 
 ### Explicit battle-target selection
+
+`engage()` attacks the current cursor target when idle. Pass an enemy object or
+ID to `engage(target)` to attempt engagement directly. It still respects
+movement-blocking reactions and the normal target and range checks.
 
 setBattleTarget(mob, engage) accepts a mob object or numeric entity ID. The optional engage flag defaults to true for the existing acquisition behavior. Passing false updates only Gambit's tracked battle target when the pending request is processed: it does not change the cursor, issue an attack, broadcast a target, or run the legacy acquisition waits. Invalid/dead targets are rejected. Use explicit phase-gated engagement actions afterward; if switching away from a currently attacked enemy, disengage explicitly before selecting the new one.

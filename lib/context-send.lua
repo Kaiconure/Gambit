@@ -1,6 +1,8 @@
 local selectors = require('./lib/target-selectors')
 local json = require('./lib/jsonlua')
 local entityPosition = require('./lib/entity-position')
+local jobInfo = require('./lib/job-info')
+local weaponSkillInfo = require('./lib/weapon-skill-info')
 local ipc = {}
 local prefix = 'gbt-send-v1 '
 local scopedPrefix = 'gbt-send-v2 '
@@ -11,7 +13,9 @@ local presenceLifetime = 35
 
 local function presence(player, info, party)
     return {name=player.name,id=player.id,zone=info.zone,main_job=player.main_job,
-        main_job_level=player.main_job_level,is_party_leader=party.party1_leader==player.id}
+        main_job_level=player.main_job_level,sub_job=player.sub_job or false,
+        sub_job_level=player.sub_job and player.sub_job_level or nil,
+        is_party_leader=party.party1_leader==player.id}
 end
 
 function ipc.tick(windower, now)
@@ -106,6 +110,25 @@ local function matches(windower, player, party, message, isSender)
     return matchesSelectors(player,message,party.party1_leader==player.id,isSender,inZone)
 end
 
+local function addRecipientJobInfo(recipient, entry)
+    local name=jobInfo.name(entry.name)
+    local cached=globals and globals.ipc_job_info and globals.ipc_job_info[name]
+    if cached and entry.main_job and cached.main_job~=entry.main_job then cached=nil end
+    recipient.main_job=entry.main_job or (cached and cached.main_job)
+    recipient.main_job_level=entry.main_job_level or (cached and cached.main_job_level)
+    if entry.sub_job~=false then
+        recipient.sub_job=entry.sub_job or (cached and cached.sub_job)
+        recipient.sub_job_level=entry.sub_job_level
+            or (cached and recipient.sub_job==cached.sub_job and cached.sub_job_level) or nil
+    end
+    local weaponSkills=weaponSkillInfo.records[name]
+    if weaponSkills then
+        local ids={}
+        for index,id in ipairs(weaponSkills.ids) do ids[index]=id end
+        recipient.weapon_skill_ids=ids
+    end
+end
+
 local function filterNames(windower, message, player, info, party, predicate)
     local partyNames = {[player.name:lower()]=true}
     for index=1,5 do
@@ -126,9 +149,10 @@ local function filterNames(windower, message, player, info, party, predicate)
             local mob=inZone and windower.ffxi.get_mob_by_id(entry.id) or nil
             if mob and mob.name~=entry.name then mob=nil end
             local valid=mob and mob.valid_target==true or false
-            local recipient={name=entry.name,id=entry.id,zone=entry.zone,main_job=entry.main_job,
-                main_job_level=entry.main_job_level,has_mob_data=mob~=nil,valid_target=valid,
+            local recipient={name=entry.name,id=entry.id,zone=entry.zone,
+                has_mob_data=mob~=nil,valid_target=valid,
                 mob=mob}
+            addRecipientJobInfo(recipient,entry)
             entityPosition.apply(recipient,mob,origin,inZone and info.zone or nil)
             recipient.is_participant=valid and partyNames[key]==true and mob.hpp~=0
                 and type(mob.distance)=='number' and mob.distance>=0 and mob.distance<=20*20

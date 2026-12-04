@@ -25,10 +25,21 @@ context={action={}, execute=function(code)
  return 7
 end}
 eval({'2','+','5'});assert(messages[#messages]=='Eval: 7')
+local before=#messages
+local ran=false
+context.execute=function(code)
+    assert(code=='2 + 5')
+    ran=true
+    return 7
+end
+eval({'-silent','2','+','5'});assert(ran and #messages==before)
+eval({'-silent'});assert(messages[#messages]:find('Usage:',1,true))
 context.execute=function() return false end
 eval({'false'});assert(messages[#messages]=='Eval: false')
 context.execute=function() error('test error') end
 eval({'bad()'});assert(failure and failure~=currentAction and not currentAction._runtimeError)
+failure=nil
+eval({'-silent','bad()'});assert(failure and not currentAction._runtimeError)
 context.execute=function() coroutine.yield('wait');return 9 end
 local thread=coroutine.create(function() eval({'wait()'}) end)
 local ok,value=coroutine.resume(thread);assert(ok and value=='wait')

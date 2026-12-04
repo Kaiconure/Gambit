@@ -14,6 +14,7 @@ local function client(id, roster, zone)
             get_player=function() return {id=id} end,
             get_party=function() return roster end,
             get_mob_by_id=function(mobId) return mobs[mobId] end,
+            get_mob_array=function() return mobs end,
         },
         send_ipc_message=function(message) sent[#sent + 1] = message end,
     }
@@ -53,7 +54,7 @@ observer.tick(observerWindower, 2, 101)
 remote.tick(remoteWindower, 2, 101)
 assert(#observerSent == 0 and #remoteSent == 0)
 assert(remote.eligible(mobs[101], info, 101))
-assert(not remote.eligible(mobs[101], info, 115))
+assert(not remote.eligible(mobs[101], info, 116))
 
 local stranger, strangerWindower = client(50, {p1={mob={id=60}}})
 local differentZone, differentZoneWindower = client(30, party, 292)
@@ -91,6 +92,117 @@ info.shared = false
 fallbackMob.claim_id = 0
 assert(not observer.eligible(fallbackMob, info, 104))
 
+local listing, listingWindower = client(10, party)
+local partyClaim = enemy(125, 9, 100, 40)
+local sharedClaim = enemy(126, 16, 100, 50)
+local hitMob = enemy(127, 25, 100)
+local cachedMob = enemy(128, 36, 100)
+local outsideClaim = enemy(129, 49, 100, 50)
+hit(listing, listingWindower, partyClaim, 20, 1, 100)
+hit(listing, listingWindower, hitMob, 10, 1, 100)
+hit(listing, listingWindower, cachedMob, 20, 1, 100)
+hit(listing, listingWindower, outsideClaim, 40, 1, 100)
+mobs[cachedMob.id]=nil
+local entries=listing.list(listingWindower.ffxi, info, 104)
+assert(#entries==3 and entries[1].id==partyClaim.id and entries[1].source=='party claim')
+assert(entries[1].claim_id==40 and entries[1].target_id==20)
+assert(entries[2].id==hitMob.id and entries[2].source=='recent hit' and entries[2].remaining==11)
+assert(entries[2].target_id==10 and entries[2].claim_id==nil)
+assert(entries[3].id==cachedMob.id and entries[3].source=='cached hit' and entries[3].distance==nil)
+assert(entries[3].target_id==20)
+local normal, enhanced=listing.list(listingWindower.ffxi, info, 104, false)
+assert(enhanced==false and #normal==1 and normal[1].id==partyClaim.id)
+assert(normal[1].claim_id==40 and normal[1].related_id==40 and normal[1].distance==3)
+assert(normal[1].source=='party claim' and normal[1].target_id==nil and normal[1].remaining==nil)
+info.shared=true
+normal=listing.list(listingWindower.ffxi, info, 104, false)
+assert(#normal==3 and normal[2].id==sharedClaim.id and normal[2].source=='shared claim')
+listingWindower.ffxi.get_mob_by_target=function(name) if name=='me' then return {z=0} end end
+local range={maxDistance=4,maxDistanceZ=2}
+sharedClaim.z=2
+normal=listing.list(listingWindower.ffxi, info, 104, false, range)
+assert(#normal==2 and normal[2].id==sharedClaim.id) -- Both range bounds are inclusive.
+sharedClaim.z=3
+normal=listing.list(listingWindower.ffxi, info, 104, false, range)
+assert(#normal==1 and normal[1].id==partyClaim.id)
+sharedClaim.z=0
+entries=listing.list(listingWindower.ffxi, info, 115)
+assert(#entries==3 and entries[2].id==sharedClaim.id and entries[2].source=='shared claim')
+assert(entries[1].target_id==nil and entries[2].claim_id==50 and entries[2].target_id==nil)
+info.shared=false
+listing.tick(listingWindower, 16, 115)
+assert(#listing.list(listingWindower.ffxi, info, 115)==1 and not listing.eligible(hitMob,info,115))
+listing.reset()
+assert(#listing.list(listingWindower.ffxi, info, nil, false)==1)
+partyClaim.status=0
+assert(#listing.list(listingWindower.ffxi, info, nil, false)==0)
+for id=125,129 do mobs[id]=nil end
+
+-- Only clients with their own view can extend a confirmed sighting.
+local watcher, watcherWindower, watcherSent = client(10, party)
+local second, secondWindower, secondSent = client(20, party)
+local blind, blindWindower, blindSent = client(30, party)
+local noHit, noHitWindower = client(40, party)
+blindWindower.ffxi.get_mob_by_id=function() return nil end
+local held = enemy(130, 25, 100)
+local passer = enemy(131, 4, 100)
+hit(watcher,watcherWindower,held,10,0,200)
+watcher.tick(watcherWindower,0,200,info)
+assert(#watcherSent==1)
+assert(blind.receive(blindWindower,watcherSent[1],0,200))
+assert(second.receive(secondWindower,watcherSent[1],0,200))
+second.tick(secondWindower,4,204,info)
+watcher.tick(watcherWindower,4,204,info)
+assert(#watcherSent==2)
+local confirmation=json.parse(watcherSent[2]:sub(#prefix+1)).entries[1]
+assert(confirmation.timestamp==200 and confirmation.confirmed_at==204 and not confirmation.target)
+assert(second.receive(secondWindower,watcherSent[2],4.05,204))
+assert(blind.receive(blindWindower,watcherSent[2],4.05,204))
+assert(noHit.receive(noHitWindower,watcherSent[2],4.05,204))
+second.tick(secondWindower,5,205,info)
+assert(#secondSent==0, 'a confirmation from another observer suppresses the duplicate')
+assert(not noHit.eligible(held,info,205) and not watcher.eligible(passer,info,205))
+blind.tick(blindWindower,16,216,info)
+assert(#blindSent==0 and blind.eligible(held,info,216))
+blind.tick(blindWindower,19,219,info)
+assert(not blind.eligible(held,info,219))
+
+-- A despawn stops local confirmations. A visible death, reset, or outside
+-- action clears the record and prevents old reports from reviving it.
+for _, now in ipairs({8,12,16,20}) do
+    watcher.tick(watcherWindower,now,200+now,info)
+    assert(watcher.eligible(held,info,200+now))
+end
+assert(#watcherSent==6)
+mobs[held.id]=nil
+watcher.tick(watcherWindower,34,234,info)
+assert(watcher.eligible(held,info,234))
+watcher.tick(watcherWindower,35,235,info)
+assert(not watcher.eligible(held,info,235) and #watcherSent==6)
+mobs[held.id]=held
+for index, invalidate in ipairs({
+    function() held.hpp=0 end,
+    function() held.status=0 end,
+    function() held.claim_id=50 end,
+    function(now, stamp) hit(watcher,watcherWindower,held,50,now,stamp) end,
+}) do
+    held.hpp,held.status,held.claim_id=100,1,0
+    local now=40+index*10
+    local stamp=200+now
+    hit(watcher,watcherWindower,held,10,now,stamp)
+    watcher.tick(watcherWindower,now,stamp,info)
+    local freshHit=watcherSent[#watcherSent]
+    assert(blind.receive(blindWindower,freshHit,now,stamp))
+    assert(blind.eligible(held,info,stamp))
+    invalidate(now+2,stamp+2)
+    watcher.tick(watcherWindower,now+2,stamp+2,info)
+    assert(not watcher.eligible(held,info,stamp+2))
+    assert(blind.receive(blindWindower,watcherSent[#watcherSent],now+2,stamp+2))
+    assert(blind.receive(blindWindower,freshHit,now+2,stamp+2))
+    assert(not blind.eligible(held,info,stamp+2))
+end
+mobs[130],mobs[131]=nil,nil
+
 -- Exercise the normal strategy loop with nearby outsiders and a distant party pull.
 local file = assert(io.open('lib/target-processing.lua'))
 local source = file:read('*a')
@@ -122,16 +234,27 @@ local start = assert(source:find('function processTargeting(', 1, true))
 local body = source:sub(start):gsub("('[^'\r\n]*'):format", '(%1):format')
 local chunk = assert(loadstring(body))
 setfenv(chunk, env)()
-local function selectTarget(strategy)
+env.getTargetStrategy=function() return env.settings.strategy end
+local function selectTarget(strategy, buffs)
     selected = nil
     env.settings.strategy = strategy
-    env.processTargeting({status=0}, {party1_leader=20})
+    env.processTargeting({status=0,buffs=buffs}, {party1_leader=20})
     return selected
 end
 assert(selectTarget('nearest') == near)
 assert(selectTarget('maxhp') == high)
 assert(selectTarget('minhp') == low)
 assert(selectTarget('leader') == nil)
+env.globals={currentZone={id=275,is_layered=true}}
+assert(selectTarget('nearest') == passerby and selectTarget('maxhp') == passerby)
+env.globals.currentZone={id=182}
+assert(selectTarget('nearest') == passerby)
+env.globals.currentZone={id=291}
+for _, buff in ipairs({143,254,511,603}) do
+    assert(selectTarget('nearest',{buff}) == passerby)
+end
+assert(selectTarget('nearest',{269}) == near) -- Ordinary Level Sync is not Level Restriction.
+assert(selectTarget('nearest') == near and env.settings.enhancedAggroDetection)
 env.settings.enhancedAggroDetection = false
 assert(selectTarget('maxhp') == passerby)
 print('PASS: party aggro claims, scoped IPC, duplicate suppression, fallback reporting and strategy eligibility')

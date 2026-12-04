@@ -2256,7 +2256,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         actionType = actionType,
         time = time,
         game_info = windower.ffxi.get_info(),
-        strategy = settings.strategy,
+        strategy = getTargetStrategy(),
         is_casting = globals.isSpellCasting,
         is_ranged_attacking = globals.isRangedAttacking,
         gambit = {
@@ -2289,7 +2289,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 age = time - globals.last_spell.time,
                 target=targetMetadata.refresh(globals.last_spell.target,windower.ffxi),
             },
-            strategy = settings.strategy,
+            strategy = getTargetStrategy(),
             distance = settings.maxDistance,
             distance_z = settings.maxDistanceZ,
             follow_distance = require('./lib/follow-distance').get(settings),
@@ -2431,6 +2431,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context.party = party or windower.ffxi.get_party() or {}
 
     context.game_time = { hour = 0, minute = 0, day = 0 }
+    context.is_day = false
+    context.is_night = false
     if context.game_info then
         ------------------------------------
         -- Time info
@@ -2438,6 +2440,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             -- game_info.time is the number of game minutes since Vanadiel midnight
             context.game_time.hour = math.floor(context.game_info.time / 60)
             context.game_time.minute = context.game_info.time % 60
+            context.is_day = context.game_time.hour >= 6 and context.game_time.hour < 18
+            context.is_night = not context.is_day
 
             -- game_info.day is the id of the current day, from 0-7:
             --  Firesday, Earthsday, Watersday, Windsday, Iceday, Lightningday, Lightsday, Darksday
@@ -2974,6 +2978,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         if type(stage_meta) == 'table' and #stage_meta > 0 then
 
             context.compileMultiStage(multi_stage)
+            if multi_stage._unavailable_continuation then return end
             stage_meta = multi_stage.stages
 
             local party_using_weapon_skill = context.partyUsingWeaponSkill()
@@ -2986,6 +2991,17 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             -- we can use a stage weapon skill and we are the next participant up.
             if not party_using_weapon_skill then
                 stage = stage_meta[1]
+                local closer = stage_meta[2]
+                if stage and closer and closer.generated then
+                    if context.isNextSkillchainer(stage.threshold, stage.participants, multi_stage.min_start_tp) then
+                        for _, skill in ipairs(stage.use or {}) do
+                            if context.canUseWeaponSkill({skill}) and context.isInitialCloserReady(stage, closer) then
+                                return 1
+                            end
+                        end
+                    end
+                    return
+                end
 
                 return 
                     stage and 
@@ -3671,11 +3687,17 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     --------------------------------------------------------------------------------------
-    -- Engage with your current target, if idle
-    context.engage = function ()
+    -- Engage with the current cursor target or an explicit enemy, if idle.
+    context.engage = function (target)
         if reactions.blocksMovement() then return false end
         local player = windower.ffxi.get_player()
         if player and player.status == STATUS_IDLE then
+            if target ~= nil then
+                local id = type(target) == 'table' and target.id or target
+                if type(id) ~= 'number' or not targetAndEngage(id) then return false end
+                context.wait(1)
+                return true
+            end
             local t = context.getMobByTarget('t')
             if t and t.spawn_type == SPAWN_TYPE_MOB then
                 -- Cursor acquisition may already have sent an engage packet while
@@ -5044,8 +5066,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             target = target.mob
         end
 
-        -- Bail if we don't have a target, or if the target doesn't have a numeric id
-        if target == nil or type(target.index) ~= 'number' or not target.valid_target then
+        if not target or (type(target.index) ~= 'number' and type(target.id) ~= 'number') then
             return
         end
         
@@ -5065,12 +5086,13 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
         -- Retain an equivalent follow, but replace it when live configuration changes.
         local jobInfo = smartMove:getJobInfo()
-        if jobInfo and jobInfo.follow_index == target.index
+        if jobInfo and ((target.id and jobInfo.follow_id == target.id)
+                or (not target.id and jobInfo.follow_index == target.index))
             and jobInfo.requested_distance == distance
             and jobInfo.requested_radius_multiplier == effectiveMultiplier then
             return jobInfo.jobId
         end
-        return smartMove:followIndex(target.index, distance, options)
+        return smartMove:followMob(target, distance, options)
     end
 
     ---------------------------------------------------------------------------
@@ -5237,7 +5259,19 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 guard.commands(hook,context,phase)
             end
         end
-        local jobId=smartMove:waypointRoute(config,nil,routeKey,context.scopes.battle,true,runHook)
+        local function pointEnabled(point)
+            local guard=require('./lib/action-errors')
+            point.whenAction=point.whenAction or {
+                name=('Waypoint (%s, %s)'):format(point.x,point.y),importedFrom=routeKey,
+                when=guard.normalizeWhen(point.when),
+            }
+            local evaluate=context._evaluateWaypointWhen
+            local ok, enabled=guard.evaluate(point.whenAction,context,function()
+                return evaluate(point.whenAction.when)
+            end,'when',point.whenAction.when)
+            return ok and enabled
+        end
+        local jobId=smartMove:waypointRoute(config,nil,routeKey,context.scopes.battle,true,runHook,pointEnabled)
         return jobId~=nil,jobId
     end
 
@@ -5276,14 +5310,15 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 if 
                     jp and
                     jp[1] == pos.x and
-                    jp[2] == pos.y
+                    jp[2] == pos.y and
+                    (existingJob.canJitter ~= false) == (pos.jitter ~= false)
                 then
                     return true
                 end
             end
         end
 
-        local jobId = smartMove:moveTo(x, y)
+        local jobId = smartMove:moveTo(x, y, nil, nil, pos)
         if jobId then
             local immediate = (tonumber(duration) or 0) <= 0
             if immediate then
@@ -5395,6 +5430,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
     --------------------------------------------------------------------------------------
     context.findNextMob = function(...)
+        context.find_result = nil
         local names = mobFinderArgs(...)
         local minDistance, maxDistance
         if type(names[1]) == 'table' then
@@ -5402,11 +5438,9 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         else
             minDistance, maxDistance = squaredMobDistanceBounds(0, math.abs(math.min(tonumber(names[1]) or 50, 50)))
         end
-        if not minDistance then return end
-
         local best = nil
 
-        if #names > 0 then
+        if minDistance and #names > 0 then
             local mobs = windower.ffxi.get_mob_array()
             
             for key, _mob in pairs(mobs) do
@@ -5440,6 +5474,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 return context.find_result
             end
         end
+        context.mob = nil
     end
 
     --------------------------------------------------------------------------------------
@@ -5527,6 +5562,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     local function findMobMatching(identifier, distance, withAggro, predicate)
+        context.mob = nil
         local bearingStart, bearingSweep, looker
         local minDistance, maxDistance
         if type(distance) == 'table' then
@@ -5550,7 +5586,13 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             minDistance and
             (identifier == nil or type(identifier) == 'number' or type(identifier) == 'string' or type(identifier) == 'table')
         then
-            local mobs = windower.ffxi.get_mob_array()
+            local mobs
+            if type(identifier) == 'number' then
+                if not (identifier >= 1 and identifier <= 0xFFFFFFFF and identifier % 1 == 0) then return end
+                mobs = {windower.ffxi.get_mob_by_id(identifier)}
+            else
+                mobs = windower.ffxi.get_mob_array()
+            end
             local nearest = nil
 
             for key, mob in pairs(mobs) do
@@ -5766,7 +5808,10 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             minDistance, maxDistance = namedMobDistanceBounds(names[1])
             start = 2
         elseif type(names[1]) == 'number' then
-            if names[1] <= 0 then return end
+            if names[1] <= 0 then
+                context.mob = nil
+                return
+            end
             minDistance, maxDistance = squaredMobDistanceBounds(0,names[1])
             start = 2
         end
@@ -5797,7 +5842,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             end
         end
 
-        return count > 0 and results or nil
+        if count > 0 then return results end
+        context.mob = nil
     end
 
     --------------------------------------------------------------------------------------
@@ -6438,14 +6484,14 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     --------------------------------------------------------------------------------------
-    -- Cancells suppression of weapon skills spells via canUseWeaponSkill
+    -- Releases one weapon-skill suppression via canUseWeaponSkill
     context.resumeWeaponSkills = function()
         if context and context.vars then
             if type(context.vars.__suppress_weapon_skills) == 'number' then
                 context.vars.__suppress_weapon_skills = context.vars.__suppress_weapon_skills - 1
             end
 
-            if (tonumber(context.vars.__suppress_offensive_magic) or 0) < 1 then
+            if (tonumber(context.vars.__suppress_weapon_skills) or 0) < 1 then
                 context.vars.__suppress_weapon_skills = false
             end
         end
@@ -7237,7 +7283,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             mob.distance = math.sqrt(mob.distance)
             
             if isMobPlayer(mob) then
-                mob.buffs   = actionStateManager:getMemberBuffsFor(mob.id)
+                mob.buffs   = actionStateManager:getMemberBuffsFor(mob)
                 mob.symbol  = mob.name
                 mob.symbol2 = target
             else
@@ -7299,8 +7345,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 local value = member[field]
                 if type(value) == 'number' then
                     if value <= min then
+                        count = count + 1
                         if result == nil or value < result[field] then
-                            count = count + 1
                             result = member
                         end
                     end
@@ -7421,6 +7467,21 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         if conditions == nil then return true end
         if type(conditions) == 'table' and next(conditions) == nil then return true end
         return context.evaluateAll(conditions, ...)
+    end
+
+    context._evaluateWaypointWhen = function(conditions)
+        if type(conditions)=='string' and not conditions:match('%S') then return true end
+        local info=windower.ffxi.get_info()
+        local time=info and info.time
+        local gameTime=setmetatable({}, {__index=context.game_time})
+        local environment=setmetatable({game_time=gameTime,is_day=false,is_night=false}, {__index=context})
+        if type(time)=='number' then
+            gameTime.hour=math.floor(time/60)
+            gameTime.minute=time%60
+            environment.is_day=gameTime.hour>=6 and gameTime.hour<18
+            environment.is_night=not environment.is_day
+        end
+        return evaluateAllIn(environment,conditions)
     end
 
     --------------------------------------------------------------------------------------

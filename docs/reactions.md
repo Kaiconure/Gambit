@@ -234,7 +234,8 @@ Stock rules are active for every stock job event entry point. They preserve the 
 | `stock-raja-royal-decree` | Raja / Royal Decree | Face away, minimum distance 20, wait 2. |
 | `stock-rani-abilities` | Rani / all abilities | Face away, wait 2. |
 | `stock-urmahlullu-abilities` | Urmahlullu / all abilities | Suppress without turning, wait 2. |
-| `stock-gaze-abilities` | Any enemy / Afflicting Gaze, Baleful Gaze, Blaster, Grim Glower, Mortal Blast, Mortal Ray, Oppressive Glare | Face away, wait 2. |
+| `stock-gaze-abilities` | Any enemy / gaze abilities listed in [face-away.json](../events/lib/reactions/face-away.json), including Bill Toss, Eternal Damnation, Fatal Allure and Petro Gaze | Face away, wait 2. |
+| `stock-aside-abilities` | Any enemy / Death Prophet, Extremely Bad Breath, Grim Reaper, Nocturnal Servitude, Tidal Guillotine | Move out of the enemy's frontal cone, wait 2. |
 | `stock-deathly-glare` | Any enemy / Deathly Glare | Face away, wait 4. |
 | `stock-shah-mat` | Any enemy / Shah Mat | Face away, allow offensive magic, wait 6. |
 | `stock-glavoid-spells` | Glavoid / all spells | Suppress without turning, wait 4. |

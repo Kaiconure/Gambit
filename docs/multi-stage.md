@@ -127,13 +127,21 @@ participant restriction; it does not select an executing closer by itself.
 
 ## Shared weapon-skill capabilities
 
-Compilation warns when a restricted stage has no eligible participants after
-exclusions and capability filtering. Stage 2 produces one warning only when none
-of its alternatives can be filled; individual unavailable alternatives are silent.
+Compilation removes stage-two branches that no eligible participant can close.
+An opening weapon skill is removed if none of its branches can be closed.
+For generated openings, the compiler checks who can use each opening skill
+and whether an eligible closer can follow it. By default this requires two
+different participants. If several openings are available, Gambit can use a
+later option when its closer is ready. Branch overrides such as `2.1` still
+refer to the original configured numbering.
+Stage 2 produces one warning only when none of its alternatives can be filled.
+Other restricted stages warn when they have no eligible participants after
+exclusions and capability filtering.
 Warnings identify the step (such as `#2`) and its required weapon skills. Pending capability replies
-do not produce a confirmed-inability warning. Cached evaluations do not repeat
-warnings; a later recompilation reevaluates them. This diagnostic does not disable
-the whole sequence or add a full-sequence readiness check.
+do not produce a confirmed-inability warning. A generated linear chain waits for
+pending replies when they may fill a required continuation. If a required
+continuation cannot be filled, compilation leaves no executable weapon-skill options.
+Cached evaluations do not repeat warnings. A capability update recompiles the plan.
 
 Gambit exchanges weapon-skill IDs over IPC on addon load and login. It also
 checks the local ability list for changes during the IPC sender loop and

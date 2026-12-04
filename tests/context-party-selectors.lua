@@ -40,3 +40,18 @@ assert(context.member.name=='Unchanged')
 local names=context.partyNames({'mages'});names[1]='Changed'
 assert(context.partyNames({'mages'})[1]~='Changed')
 print('PASS: pure context selector queries, renamed roster, deterministic coordination, exclusions and no enumeration mutation')
+
+local minimum=assert(source:match('(context%.partyByMinField = function.-\n    end)'))
+local attachMinimum=assert(loadstring(minimum))
+setfenv(attachMinimum,{context=context,type=type,tonumber=tonumber,math=math})
+attachMinimum()
+local health={35,70,80,90,10,5}
+for i,hpp in ipairs(health) do
+    local member=context['p'..(i-1)]
+    member.hpp,member.valid_target,member.distance=hpp,true,10
+end
+context.p4.distance=21
+context.p5.is_dead=true
+assert(context.partyByMinField('hpp',80)==context.p0 and context.member_count==3)
+assert(not context.partyByMinField('hpp',30) and context.member_count==0)
+print('PASS: minimum HP lookup counts every eligible party member for group cures')

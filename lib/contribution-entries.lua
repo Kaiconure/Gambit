@@ -11,6 +11,22 @@ local function selectors(value,label)
     array(value,label)
     for _,name in ipairs(value) do assert(type(name)=='string' and name:match('%S'),label..' must contain selectors') end
 end
+
+local function slotNames(entry)
+    if entry.slots == nil then
+        assert(type(entry.slot)=='string' and entry.slot:match('%S'),'Contribution slot must be a nonempty string')
+        return entry.slot
+    end
+    assert(entry.slot == nil, 'Contribution must use either slot or slots')
+    array(entry.slots, 'Contribution slots')
+    assert(#entry.slots > 0, 'Contribution slots must be nonempty')
+    for _, name in ipairs(entry.slots) do
+        assert(type(name)=='string' and name:match('%S') and not name:find(',',1,true),
+            'Contribution slots must contain one nonempty slot name per entry')
+    end
+    return table.concat(entry.slots, ',')
+end
+
 function M.read(definitions,matches,warn,supportsWhen)
     if definitions==nil then return {} end
     assert(type(definitions)=='table','contributions must be an array or legacy object')
@@ -28,7 +44,7 @@ function M.read(definitions,matches,warn,supportsWhen)
             if type(value)=='table' and (value.actions~=nil or value.optional~=nil or value.required_for~=nil
                 or value['for']~=nil or supportsWhen and value.when~=nil) then
                 for key,child in pairs(value) do
-                    assert(key~='slot','Legacy contributions use the object key as their slot')
+                    assert(key~='slot' and key~='slots','Legacy contributions use the object key as their slot')
                     entry[key]=child
                 end
             else entry.actions=value end
@@ -39,18 +55,18 @@ function M.read(definitions,matches,warn,supportsWhen)
     for _,entry in ipairs(entries) do
         assert(type(entry)=='table','Contribution entries must be objects')
         for key in pairs(entry) do
-            local known=key=='slot' or key=='actions' or key=='for' or key=='optional' or key=='required_for'
+            local known=key=='slot' or key=='slots' or key=='actions' or key=='for' or key=='optional' or key=='required_for'
                 or supportsWhen and key=='when'
             local documentation=key=='comment' or key=='note' or key == 'comments' or key == 'notes'
             if not known and not documentation and warn then warn('Unknown contribution field: '..tostring(key)) end
         end
-        assert(type(entry.slot)=='string' and entry.slot:match('%S'),'Contribution slot must be a nonempty string')
+        local names=slotNames(entry)
         array(entry.actions,'Contribution actions')
         assert(entry.optional==nil or type(entry.optional)=='boolean','Contribution optional must be boolean')
         if entry.required_for~=nil then selectors(entry.required_for,'Contribution required_for') end
         if entry['for']~=nil then selectors(entry['for'],'Contribution for') end
         if entry['for']==nil or (matches and matches(entry['for'])) then
-            result[#result+1]={slot=entry.slot,actions=entry.actions,['for']=entry['for'],
+            result[#result+1]={slot=names,actions=entry.actions,['for']=entry['for'],
                 optional=entry.optional,required_for=entry.required_for,
                 when=supportsWhen and entry.when or nil}
         end

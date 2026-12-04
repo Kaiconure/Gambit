@@ -42,6 +42,7 @@
     },
     {
       "when": [
+        "not vars.cure_sequence.single_target_when or execute(vars.cure_sequence.single_target_when)",
         "partyByMinField('hpp', 30)",
         "member.distance <= constants.spell_distance",
         "canUseSpell('Cure VI', 'Cure V', 'Cure IV', 'Cure III', 'Cure II', 'Cure')"
@@ -51,6 +52,7 @@
     },
     {
       "when": [
+        "not vars.cure_sequence.single_target_when or execute(vars.cure_sequence.single_target_when)",
         "partyByMinField('hpp', 50)",
         "member.distance <= constants.spell_distance",
         "canUseSpell('Cure V', 'Cure IV', 'Cure III', 'Cure II', 'Cure')"

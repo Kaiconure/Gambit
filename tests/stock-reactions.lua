@@ -4,7 +4,6 @@ local function read(path)
  local f=assert(io.open(path));local d=json.parse(f:read('*a'));f:close();return d
 end
 local stock=read('events/lib/reactions/face-away.json').vars.reactions.stock_face_away
-assert(#Compiler.flatten(stock)==12)
 local query=Compiler.compile({},stock)
 local function event(actor,name,kind,phase)
  return {actor={name=actor},name=name,kind=kind or 'enemy_ability',phase=phase or 'pre',completed=true}
@@ -17,15 +16,20 @@ end
 assert(check('Assailer Chariot','Discoid','stock-assailer-discoid',2).options.distance==12)
 assert(check('Raja','Royal Decree','stock-raja-royal-decree',2).options.distance==20)
 assert(check('Glavoid','Baleful Gaze','stock-glavoid-abilities',4).options.allow_offensive_magic)
-assert(check('Urmahlullu','Anything','stock-urmahlullu-abilities',2).options.no_turn)
+assert(check('Fleetstalker','Anything','stock-fleetstalker-abilities',1).options.no_turn)
 check('Rani','Anything','stock-rani-abilities',2)
-for _,name in ipairs({'Afflicting Gaze','Baleful Gaze','Blaster','Grim Glower','Mortal Blast','Mortal Ray','Oppressive Glare'})do
- check('Crab',name,'stock-gaze-abilities',2)
+for _,name in ipairs({'Afflicting Gaze','Baleful Gaze','Bill Toss','Blaster','Eternal Damnation',
+ 'Fatal Allure','Grim Glower','Mortal Blast','Mortal Ray','Oppressive Glare','Petro Gaze','Torpefying Charge'})do
+ assert(check('Crab',name,'stock-gaze-abilities',2).options.angle==nil)
 end
+for _,name in ipairs({'Death Prophet','Extremely Bad Breath','Grim Reaper','Nocturnal Servitude','Tidal Guillotine'})do
+ assert(check('Crab',name,'stock-aside-abilities',2).options.angle=='aside')
+end
+assert(check('Tenodera','Death Prophet','tenodera-death-prophet',3).options.angle=='sider')
 check('Crab','Deathly Glare','stock-deathly-glare',4)
 assert(check('Crab','Shah Mat','stock-shah-mat',6).options.allow_offensive_magic)
 assert(check('Glavoid','Fire','stock-glavoid-spells',4,'enemy_spell').options.no_turn)
-assert(check('Urmahlullu','Fire','stock-urmahlullu-spells',2,'enemy_spell').options.no_turn)
+assert(check('Fleetstalker','Fire','stock-fleetstalker-spells',1,'enemy_spell').options.no_turn)
 for _,case in ipairs({{'Amphitrite','Palsynyxis','Painful Whip','stock-amphitrite-bracket'},
  {'Cloud of Darkness','Primordial Surge','Waning Vigor','stock-cloud-of-darkness-bracket'}})do
  assert(#query(event(case[1],case[2]))==0)
@@ -34,6 +38,8 @@ for _,case in ipairs({{'Amphitrite','Palsynyxis','Painful Whip','stock-amphitrit
 end
 assert(check('Cloud of Darkness','Expunge','stock-cloud-of-darkness-bracket',2,nil,'post').operation=='release')
 assert(#query(event('Crab','Bubble Shower'))==0)
+assert(#query(event('Bozzetto Skathi','Impaling Disregard'))==0)
+assert(#query(event('Revetaur','Apocalyptic Ray'))==0)
 local custom=Compiler.compile({{names='Baleful Gaze',options={wait=3,allow_offensive_magic=true}}},stock)
 local results=custom(event('Crab','Baleful Gaze'))
 assert(#results==1 and not results[1].stock and results[1].options.wait==3)

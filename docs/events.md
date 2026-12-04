@@ -688,6 +688,7 @@ or inline imports.
 | Contribution feature | Meaning |
 |---|---|
 | `{"slot": "<slot-name>", "actions": [rules]}` in `contributions` | Add rules at that slot; repeated entries are allowed |
+| `{"slots": ["spells.pre.before", "spells.pre.after"], "actions": [rules]}` | Add rules at each listed slot. Use either `slot` or `slots` in a contribution. |
 | `when: <expression or array>` on a contribution | Evaluate once per event; when false, skip that contribution's complete rule group |
 | `for: ["GEO", "BLM"]` | Include this entry only for matching loading players, before rule compilation |
 | `optional: true` | Suppress missing-slot diagnostics |

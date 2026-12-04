@@ -106,6 +106,11 @@ slot, including copies already used by another slot, are skipped. If none are
 available the slot is left unchanged. Paired slots resolve in deterministic slot
 order and cannot select the same physical copy twice.
 
+When `vars.gear` combines a shared set with an explicit override, each slot
+uses the winning definition's full item specification. For example, an idle
+override of `"back": {"name": "Repulse Mantle"}` inherits the other shared
+slots and can match any Repulse Mantle without an `augments` field.
+
 Candidates must meet the current main-job and level requirements. Weapons requested
 for `sub` also require the currently available Dual Wield trait; shields do not.
 This is checked on each equipment request, so changing from COR/DNC to COR/WAR

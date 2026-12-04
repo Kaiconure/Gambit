@@ -335,6 +335,9 @@ independently and displays its results below the heading, including when the
 array has only one expression. An expression returning an array expands into
 one line per element and uses vertical layout even for a string expression.
 Nil results are omitted; an empty result array has no visible rows.
+Set `"show_count": true` to append the number of list items to the heading.
+A single expression can return a count as its second result. A count of zero
+omits the suffix, even when the list contains a status message.
 An expression takes precedence over a static value even when
 returning `false` or `nil`. A `nil` value hides both the heading and value and
 reserves no rows; the entry reappears when its value becomes non-nil. `false`
@@ -777,16 +780,43 @@ Named tracking supplements are independent of the configured or temporary base
 rows. `setPanelTrackingSupplement(name, true)` appends a stock tracking set, and
 passing `false` removes only that supplement. This allows content integrations
 such as Nyzul to add zone-scoped information without replacing a namespace's
-own panel layout. Supplements survive ordinary panel and action reconfiguration
-until explicitly removed.
+own panel layout. Action reloads, including namespace switches and
+`gbt actions -load`, clear supplements before loading actions run. Settings-only
+reloads and ordinary panel reconfiguration retain them.
 
 `setPanelTracking({})` clears tracking rows; `setPanelTracking(nil)` restores the
 selected configured set. Overrides do not change that selection, its saved
 entries, position, or log history. Later preference saves do not persist the
-override. Settings reloads, explicit panel/addon reloads, selecting a tracking
-set, or `setPanelTracking(nil)` restore configured tracking. Display
+override. Action reloads, explicit panel/addon reloads, selecting a tracking
+set, or `setPanelTracking(nil)` restore configured tracking. Settings-only
+reloads retain temporary tracking. Display
 reconfiguration, including size, theme, visibility, log visibility, and position
 changes, retains the temporary rows.
+
+#### Party aggro supplement
+
+Add the `gambit:panel/aggro` import to your action file's `imports` array:
+
+```json
+{
+  "imports": ["gambit:panel/aggro"]
+}
+```
+
+The **Party Aggro** section refreshes with the panel. Its heading shows the count
+when mobs are listed. With enhanced detection on, it uses the same tracked mobs
+as `//gbt aggrolist`.
+The arrow points to the last observed target of a mob's
+hostile action. A `?` means Gambit has no recent target evidence. The row also
+shows the evidence source, claim owner, distance in yalms, and time left on
+recorded evidence when available.
+
+With enhanced detection off, the panel lists locally visible, engaged mobs with
+a party or shared claim within your configured targeting distance and height limit.
+The row shows the claim owner and distance.
+Enable enhanced aggro with `//gbt config -ea on`. To toggle the section from
+actions, use `setPanelTrackingSupplement('aggro', true)` to show it and
+`setPanelTrackingSupplement('aggro', false)` to remove it.
 
 ### Configure the waypoint sidecar
 
@@ -808,11 +838,11 @@ returns `true` on success:
 
 `setPanelWaypoint(nil)` restores the saved waypoint, or removes the sidecar if
 none is configured. Temporary waypoint data is not written to panel preferences.
-Theme, size, position, visibility, tracking changes, and ordinary action or
-event settings reloads retain it. A dynamic waypoint's last known position is
-also retained while the panel is rebuilt. Explicit panel settings reload,
-`gbt panel reset`, waypoint replacement, and `setPanelWaypoint(nil)` clear or
-replace the temporary state.
+Theme, size, position, visibility, tracking changes, settings-only reloads,
+and event settings reloads retain it. A dynamic waypoint's last known position
+is also retained while the panel is rebuilt. Action reloads, explicit panel
+settings reload, `gbt panel reset`, waypoint replacement, and
+`setPanelWaypoint(nil)` clear or replace the temporary state.
 
 ## Shared appearance and log text
 

@@ -290,7 +290,9 @@ env.skillchain_helper.filter_weapon_skills=function(list, ids)
     local result={}
     for _, skill in ipairs(list or {}) do
         for _, id in ipairs(ids or {1,2}) do
-            if skill:lower()==skills[id] then result[#result+1]=skill end
+            if skill==skills[id] then
+                result[#result+1]=id==2 and 'Savage Blade' or skill
+            end
         end
     end
     return #result>0 and result or nil
@@ -315,7 +317,7 @@ unfilledWarnings={}
 capabilities.apply('Beta','1')
 participation.prepare(capable,ctx,env.compile_multi_stage)
 assert(compileCount==previous+1)
-assert(capable.stages[2].on_ws[1].participants[1]=='--no-matching-participant--')
+assert(#capable.stages[2].on_ws==0 and #capable.stages[1].use==0)
 assert(indexOf(capable.exclusions.Beta,2.1))
 assert(#unfilledWarnings==1 and unfilledWarnings[1]:find('#2.',1,true))
 assert(not unfilledWarnings[1]:find('#2.1',1,true))
@@ -327,11 +329,13 @@ unfilledWarnings={}
 participation.prepare(capable,ctx,env.compile_multi_stage)
 assert(not indexOf(capable.exclusions.Beta,2.1))
 assert(capable.stages[2].on_ws[1].participants[1]=='Beta')
+assert(capable.stages[1].use[1]=='upheaval' and ctx.isNextMultiStageOpener(capable))
 assert(#unfilledWarnings==0)
 capabilities.records.Beta=nil
 capabilities.revision=capabilities.revision+1
 participation.prepare(capable,ctx,env.compile_multi_stage)
 assert(#unfilledWarnings==0, 'Pending capability information must not claim confirmed inability')
+assert(#capable.stages[2].on_ws==1 and capable.stages[1].use[1]=='upheaval')
 capabilities.apply('Beta','1')
 unfilledWarnings={}
 local impossible={participants={'Beta'},stages={{use={'Savage Blade'}},
@@ -346,6 +350,62 @@ local partial={participants={'Beta'},stages={{use={'Upheaval'}},
         {party_using={'Savage Blade'},use={'Upheaval'}}}}}}
 participation.prepare(partial,ctx,env.compile_multi_stage)
 assert(#unfilledWarnings==0, 'A fillable stage-2 alternative must suppress the stage warning')
-assert(partial.stages[2].on_ws[1].participants[1]=='--no-matching-participant--')
-assert(partial.stages[2].on_ws[2].participants[1]=='Beta')
+assert(#partial.stages[2].on_ws==1 and partial.stages[2].on_ws[1].participants[1]=='Beta')
+assert(partial.stages[2].on_ws[1].party_using['savage blade'])
+assert(#partial.stages[1].use==0)
+local overlapping={participants={'Beta'},stages={{use={'Upheaval'}},
+    {on_ws={{party_using={'Upheaval'},use={'Savage Blade'}},
+        {party_using={'Upheaval'},use={'Upheaval'}}}}}}
+participation.prepare(overlapping,ctx,env.compile_multi_stage)
+assert(#overlapping.stages[2].on_ws==1 and overlapping.stages[1].use[1]=='upheaval')
+capabilities.apply('Beta','2')
+env.skillchain_helper.find_skillchain_openings=function()
+    return {all_openers={'upheaval'},groupings={
+        {open_with={'upheaval'},close_with={'savage blade'}},
+        {open_with={'upheaval'},close_with={'savage blade'}},
+    }}
+end
+local generatedPartial={participants={'melee'},stage_participants={['2.1']={'Alpha'},['2.2']={'Beta'}},
+    stages={{open_for='Light'}}}
+participation.prepare(generatedPartial,ctx,env.compile_multi_stage)
+assert(#generatedPartial.stages[2].on_ws==1 and generatedPartial.stages[2].on_ws[1].participants[1]=='Beta')
+assert(indexOf(generatedPartial.exclusions.Alpha,2.1) and generatedPartial.stages[1].use[1]=='upheaval')
+
+env.windower.ffxi.get_abilities=function() return {weapon_skills={1,2}} end
+env.skillchain_helper.find_skillchain_openings=function()
+    return {all_openers={'savage blade','upheaval'},groupings={
+        {open_with={'savage blade'},close_with={'upheaval'}},
+        {open_with={'upheaval'},close_with={'savage blade'}},
+    }}
+end
+local alternative={participants={'melee'},
+    stage_participants={['1']={'Alpha'},['2.1']={'Alpha'},['2.2']={'Beta'}},
+    stages={{open_for='Fusion'}}}
+assert(ctx.isNextMultiStageOpener(alternative))
+assert(table.concat(alternative.stages[1].use,',')=='upheaval')
+assert(#alternative.stages[2].on_ws==1 and alternative.stages[2].on_ws[1].party_using.upheaval)
+assert(alternative.stages[2].on_ws[1].use[1]=='--')
+assert(ctx.weapon_skill.name=='upheaval')
+local readyAlternative={participants={'melee'},
+    stage_participants={['1']={'Alpha'},['2.1']={'Theta'},['2.2']={'Beta'}},
+    stages={{open_for='Fusion'}}}
+ctx.pinfo.Theta.tp=0
+assert(ctx.isNextMultiStageOpener(readyAlternative))
+assert(#readyAlternative.stages[2].on_ws==2 and ctx.weapon_skill.name=='upheaval')
+ctx.pinfo.Theta.tp=1000
+assert(ctx.isNextMultiStageOpener(readyAlternative) and ctx.weapon_skill.name=='savage blade')
+
+env.skillchain_helper.get_skillchain_continuation=function() return {'savage blade'} end
+local linear={participants={'melee'},stage_participants={['1']={'Alpha'},['2']={'Beta'},['3']={'Theta'}},
+    stages={{open_for='Fusion'},{continue_from='Fusion',continue_to='Light I'}}}
+assert(not ctx.isNextMultiStageOpener(linear) and linear._unavailable_continuation==3)
+assert(#linear.stages[1].use==0 and #linear.stages[2].on_ws==0 and #linear.stages[3].use==0)
+capabilities.records.Theta=nil
+capabilities.revision=capabilities.revision+1
+unfilledWarnings={}
+assert(not ctx.isNextMultiStageOpener(linear) and linear._unavailable_continuation==3)
+assert(#unfilledWarnings==0)
+assert(#linear.stages[2].on_ws>0, 'Pending capabilities must not discard a potentially valid plan')
+capabilities.apply('Theta','2')
+assert(ctx.isNextMultiStageOpener(linear) and linear._unavailable_continuation==nil)
 print('PASS: remote capabilities independent of local skills and capability updates rebuild plans')

@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.7.9'
+__version = '1.0.8.0'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -56,6 +56,7 @@ local selfSpellState = require('./lib/self-spell-state')
 local actionWait = require('./lib/action-wait')
 local contextSend = require('./lib/context-send')
 local partyAggro = require('./lib/party-aggro')
+local keyBroadcast = require('./lib/key-broadcast')
 local selfActionState = require('./lib/self-action-state')
 local actionObservation = require('./lib/action-observation')
 local partyAlignment = require('./lib/party-alignment')
@@ -324,6 +325,7 @@ function reloadSettings(actionsName, bypassActions, namespaceOverride, outputPro
     bypassActions = bypassActions and settings.actions ~= nil
 
     settings = loadSettings(actionsName, bypassActions, namespaceOverride, outputProcessed)
+    if not bypassActions then smartMove:stop() end
     smartMove:resetWaypointRoutes()
     profiling.stop('settings/imports')
     logging_settings.verbosity = settings.verbosity
@@ -342,7 +344,14 @@ function reloadSettings(actionsName, bypassActions, namespaceOverride, outputPro
     end
     if globals.status_panel then
         profiling.start('panel')
-        local ok, err = pcall(function() globals.status_panel:configure(loadPanelSettings(),false) end)
+        local ok, err = pcall(function()
+            local panelOptions = loadPanelSettings()
+            if bypassActions then
+                globals.status_panel:configure(panelOptions)
+            else
+                globals.status_panel:configureForActionReload(panelOptions)
+            end
+        end)
         if ok then globals.status_panel_ready = true end
         if not ok then writeError('Could not load panel settings: ' .. tostring(err)) end
         profiling.stop('panel')
@@ -366,8 +375,13 @@ end
 
 -- Player status change
 local lastLeaderSettingsCheck = 0
+local function enhancedAggroActive()
+    return partyAggro.enhancedActive(settings, globals.currentZone,
+        settings and settings.enhancedAggroDetection and windower.ffxi.get_player())
+end
+
 local function configurePartyAggro()
-    local zone = globals.logged_in and settings and settings.enhancedAggroDetection
+    local zone = globals.logged_in and enhancedAggroActive()
         and globals.currentZone
     partyAggro.configure(zone and zone.id > 0 and zone.id or nil)
     return zone and zone.id > 0
@@ -375,7 +389,8 @@ end
 
 windower.register_event('prerender', function()
     local now = os.clock()
-    if configurePartyAggro() then partyAggro.tick(windower, now, os.time()) end
+    keyBroadcast.tick(windower,now)
+    if configurePartyAggro() then partyAggro.tick(windower, now, os.time(), partyInfo) end
     selfSpellState.expire(actionStateManager,globals,now)
     if globals.isRangedAttacking and not actionStateManager:getRangedAttack() then
         globals.isRangedAttacking = false
@@ -385,6 +400,12 @@ windower.register_event('prerender', function()
     if globals.logged_in then contextSend.tick(windower,now) end
     if checkLeaderSettings then checkLeaderSettings() end
 end)
+
+windower.register_event('keyboard', function(dik, down, flags, blocked)
+    return keyBroadcast.keyboard(windower,writeMessage,dik,down,flags,blocked)
+end)
+
+windower.register_event('lose focus', keyBroadcast.clearPressed)
 
 windower.register_event('status change', function(new_id, previous_id)
 
@@ -616,9 +637,14 @@ windower.register_event('load', function()
     globals.status_panel = require('./lib/ux/status-panel').new({
         windower=windower, texts=texts, images=images,
         enabled=function() return globals.enabled end,
-        strategy=function() return settings.strategy end,
+        strategy=getTargetStrategy,
         maxDistance=function() return settings.maxDistance end,
         canShareClaim=function(mob) return partyInfo:canShareClaimOnMob(mob) end,
+        aggroEntries=function()
+            if settings then
+                return partyAggro.list(windower.ffxi,partyInfo,os.time(),enhancedAggroActive(),settings)
+            end
+        end,
         loggedIn=function() return globals.logged_in end,
         ready=function()
             return globals.status_panel_ready and not actionStateManager.needsRecompile
@@ -756,6 +782,7 @@ windower.register_event('login', function ()
 end)
 
 windower.register_event('logout', function()
+    keyBroadcast.reset()
     actionStateManager:clearTrackedTrustBuffs()
     contextSend.reset(windower)
     partyAggro.reset()
@@ -775,6 +802,7 @@ end)
 ---------------------------------------------------------------------
 -- Addon unloaded
 windower.register_event('unload', function()
+    keyBroadcast.reset()
     print('Gambit: Shutdown notification received.')
 
     contextSend.reset(windower)
@@ -1011,7 +1039,7 @@ windower.register_event('ipc message', function (msg)
     elseif command == 'set_bt' then
         -- set_bt -from %s -id %s -index %s -zone %s
 
-        if settings.preTargeting then
+        if settings.preTargeting and getTargetStrategy() == TargetStrategy.leader then
             local zone_id = tonumber(getArgValue(args, '-zone'))
             if type(zone_id) == 'number' and zone_id == (globals.currentZone and globals.currentZone.id) then
                 
@@ -1028,17 +1056,14 @@ windower.register_event('ipc message', function (msg)
                     (target and target.valid_target) and
                     target.index == target_index and
                     target.spawn_type == SPAWN_TYPE_MOB and
-                    (not settings.enhancedAggroDetection or
+                    (not enhancedAggroActive() or
                         (partyAggro.inLocalRange(target, windower.ffxi.get_mob_by_target('me'), settings)
                             and (target.status ~= STATUS_ENGAGED
                                 or partyAggro.eligible(target, partyInfo, os.time()))))
                 then
                     local player = windower.ffxi.get_player()
                     if player.status == STATUS_IDLE and sender.id ~= player.id then
-                        if 
-                            (settings and settings.strategy == TargetStrategy.leader) and
-                            partyInfo:isPartyLeader(sender.id) 
-                        then
+                        if partyInfo:isPartyLeader(sender.id) then
                             printDebug('Received battle target message from %s: %s/%d':format(
                                 sender.name,
                                 target.name,

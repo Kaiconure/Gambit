@@ -4,10 +4,12 @@ file:close()
 local body = assert(source:match('(context.execute = function%(code, %.%.%.%).-)    %-%- "Static" context properties'))
 body = body .. assert(source:match('(    local function sendTo%(domain, command, targets, conditions%).-)    context.sendCommands ='))
 local context = {calls = 0}
+local gameMinutes=360
 context.touch = function() context.calls = context.calls + 1; return true end
 context.fail = function() error('expected condition failure') end
 local chunk = assert(loadstring(body))
 setfenv(chunk, setmetatable({context=context, executionFactory=dofile('lib/execution-factory.lua'),
+    windower={ffxi={get_info=function() return {time=gameMinutes} end}},
     contextSend={send=function(_,domain,command,targets,_,predicate)
         assert(domain=='party' and command=='gbt show' and targets=='~me')
         return predicate({distance=10,main_job_level=99}),predicate({main_job_level=99})
@@ -44,5 +46,12 @@ assert(not pcall(context.evaluateAllConditions, {[1]='true',[3]='true'}))
 local near, remote=context.sendParty('gbt show','~me',{'recipient.distance and recipient.distance<=15',
     'recipient.main_job_level>=75 and touch()'})
 assert(near and not remote and context.calls==2 and context.recipient==nil)
+local normalizeWhen=require('./lib/action-errors').normalizeWhen
+local nightCheck=normalizeWhen({'is_night', '(game_time.hour == 18 or \\', 'game_time.hour == 19)', 'touch()'})
+assert(not context._evaluateWaypointWhen(nightCheck) and context.calls==2)
+gameMinutes=18*60
+assert(context._evaluateWaypointWhen(nightCheck) and context.calls==3)
+assert(context._evaluateWaypointWhen(normalizeWhen({})))
+assert(not context._evaluateWaypointWhen(false))
 print('PASS: evaluateAll scalar/array semantics, short-circuiting, arguments, errors and unchanged execute')
 print('PASS: evaluateAllConditions optional inputs, explicit false, forwarding, short-circuiting and errors')

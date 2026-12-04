@@ -11,6 +11,7 @@ local loader = source:match('(local function loadActionImports.-)local function 
 local documents, warnings = {}, {}
 local env = setmetatable({
     variableScopes=scopes, actionPreconditions=preconditions, actionSlots=slots,
+    profiling=require('./lib/load-profile'),
     variableLoader=require('./lib/variable-loader'),
     settingsPaths={
         getLoadedPrecedence=function() return {'child','base'} end,
@@ -47,5 +48,6 @@ local actions={battle={{import='staged'}}}
 load('Tester', actions, player, 'entry')
 assert(actions.loading[1].name=='multi-stage-overrides')
 assert(actions.loading[2].name=='multi-stage-compile')
-assert(actions.vars.ws.multi_stage_settings.default.participants[1]=='melee')
+assert(actions.vars.ws.multi_stage.participants[1]=='fighter')
+assert(actions.vars.ws.multi_stage_settings.default.stage_participants['1'][1]=='COR')
 print('PASS: real nested import loader preserves multi-stage preset and loading action order')

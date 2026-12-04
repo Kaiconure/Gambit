@@ -1,4 +1,5 @@
 -- Expand explicit csv(...) keys before priority-aware variable merging.
+local equipmentSlots=require('./lib/equipment/variable-slots')
 local function keyInfo(raw,inherited)
     if type(raw)~='string' then return raw,inherited,'' end
     local prefix=raw:sub(1,1)
@@ -9,7 +10,7 @@ end
 local function identity(name,priority) return tostring(priority)..':'..tostring(name) end
 -- Objects combine recursively; explicit scalars/arrays replace generated ones.
 -- Keep differently prioritized keys separate for the normal variable loader.
-local function overlay(base,specific,priority)
+local function overlay(base,specific,priority,inGear)
     if type(base)~='table' or type(specific)~='table' or base[1]~=nil or specific[1]~=nil then
         return specific
     end
@@ -22,14 +23,16 @@ local function overlay(base,specific,priority)
         local name,childPriority=keyInfo(raw,priority)
         local previous=keys[identity(name,childPriority)]
         if previous~=nil then
-            child=overlay(base[previous],child,childPriority)
+            if not equipmentSlots.isSlot(inGear,name) then
+                child=overlay(base[previous],child,childPriority,equipmentSlots.insideGear(inGear,name))
+            end
             base[previous]=nil
         end
         base[raw]=child
     end
     return base
 end
-local function expand(value,inherited,label)
+local function expand(value,inherited,label,inGear)
     if type(value)~='table' then return value end
     local result,generated={},{}
     -- Expand shared definitions first, independently of JSON/pairs ordering.
@@ -44,17 +47,20 @@ local function expand(value,inherited,label)
                 local id=identity(item,priority)
                 assert(not generated[id],label..': overlapping CSV variable '..item)
                 generated[id]=prefix..item
-                result[prefix..item]=expand(child,priority,label..'.'..item)
+                result[prefix..item]=expand(child,priority,label..'.'..item,equipmentSlots.insideGear(inGear,item))
             end
         end
     end
     for raw,child in pairs(value) do
         local name,priority=keyInfo(raw,inherited)
         if type(name)~='string' or not name:match('^csv%(') then
-            local specific=expand(child,priority,label..'.'..tostring(name))
+            local childInGear=equipmentSlots.insideGear(inGear,name)
+            local specific=expand(child,priority,label..'.'..tostring(name),childInGear)
             local shared=generated[identity(name,priority)]
             if shared then
-                specific=overlay(result[shared],specific,priority)
+                if not equipmentSlots.isSlot(inGear,name) then
+                    specific=overlay(result[shared],specific,priority,childInGear)
+                end
                 result[shared]=nil
             end
             result[raw]=specific

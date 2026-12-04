@@ -276,7 +276,8 @@ local function equipment_requirements()
         if item.level and (not player or not player.main_job_level or player.main_job_level < item.level) then
             return false
         end
-        if slotId==1 and (item.category=='Weapon' or item.type==4) then
+        -- Grips use the Weapon category with skill 0 and do not need Dual Wield.
+        if slotId==1 and item.skill~=0 and (item.category=='Weapon' or item.type==4) then
             if dualWield==nil then
                 dualWield=false
                 local abilities=windower.ffxi.get_abilities and windower.ffxi.get_abilities()

@@ -5,7 +5,7 @@ local now=0
 local actor={id=2,index=2,x=0,y=0,heading=0,hpp=100,valid_target=true}
 local me={x=1,y=0}
 local env=setmetatable({V=function(value)return value end,
- require=function(name)assert(name=='resources');return {zones={[1]={}}}end,
+ require=function(name)if name=='resources' then return {zones={[1]={}}} end;return require(name)end,
  windower={ffxi={get_info=function()return {zone=1}end,follow=function()end,run=function()end}},
  coroutine={schedule=function()end,sleep=coroutine.yield}}, {__index=_G})
 local chunk=assert(loadstring(source));setfenv(chunk,env)

@@ -127,6 +127,23 @@ slots.addAutomatic(placeholders,{'battle','imports','functions'})
 assert(#placeholders.battle==2 and placeholders.battle[2].slot=='battle-fallback')
 assert(#placeholders.imports==0 and #placeholders.functions==0)
 print('PASS: automatic hooks in every executable section, missing sections, explicit placement, imports and idempotence')
+local sharedSlots={contributions={
+    {slots={'idle-priority','mounted-priority'},actions={{commands={'shared()'}}}},
+    {slots={'!battle-setup','^pull-setup'},actions={{commands={'array_setup()'}}}},
+    {slot='battle-setup, ^pull-setup',actions={{commands={'sibling()'}}}},
+}}
+load('Tester',sharedSlots,player,'entry')
+assert(sharedSlots.idle[1].commands[1]=='shared()' and sharedSlots.mounted[1].commands[1]=='shared()')
+assert(sharedSlots.idle[1]~=sharedSlots.mounted[1])
+assert(sharedSlots.battle[1].commands[1]=='array_setup()' and sharedSlots.battle[2].commands[1]=='sibling()')
+assert(sharedSlots.pull[1].commands[1]=='array_setup()')
+for _,entry in ipairs({{slot='idle-priority',slots={'mounted-priority'}},{slots={}},
+    {slots='idle-priority'},{slots={{'idle-priority'}}},{slots={'idle-priority, mounted-priority'}},
+    {slots={'idle-priority','!idle-priority'}}}) do
+    entry.actions={}
+    assert(not pcall(load,'Tester',{contributions={entry}},player,'entry'))
+end
+print('PASS: contribution slot arrays, independent instances, prefixes and validation')
 for _, placeholder in ipairs({
     {slots={'burst','nuke','burst'}},
     {slot={'burst','nuke','burst'}},
@@ -636,27 +653,27 @@ print('PASS: nested slots preserve loading/function destinations, fallback alias
 -- Exercise production WS policies through the import loader. Other libraries
 -- are irrelevant here; WS leaf imports are markers so ordering is observable.
 documents['melee-ws']=diskDocument('settings/namespaces/_base/actions/lib/melee-ws.json')
-for _,name in ipairs({'ws/mp-recovery','ws/staged/four-part-light','ws/two-part-light','ws/three-part-light'}) do
+for _,name in ipairs({'ws/mp-recovery','ws/staged/four-part-light','ws/staged/light','ws/staged/light-light'}) do
  documents[name]={actions={{commands={name}}}}
 end
 local magePath='./settings/namespaces/base/actions/lib/common/(mages).json'
 env.targetSelectors=realSelectors
 local policyPath='./settings/namespaces/child/actions/lib/common/common.json'
 documents[magePath]=diskDocument('settings/namespaces/_base/actions/lib/common/(mages).json')
-for _,policy in ipairs({'_base','boss/_normal','xp','sortie/_a','sortie/_b','sortie/_ghatjot','sortie/_leshonn','clear-offense'}) do
+for _,policy in ipairs({'_base','boss/_normal','battle','sortie/a','sortie/b','sortie/ghatjot','sortie/leshonn','clear-offense'}) do
  local policyDoc=policy=='_base' and {} or policy=='clear-offense' and {contributions={['!ws-main']={}}}
   or diskDocument('settings/namespaces/'..policy..'/actions/lib/common/common.json')
  documents[policyPath]={contributions={}}
- for _,entry in ipairs(require('./lib/contribution-entries').read(policyDoc.contributions)) do
+ for _,entry in ipairs(require('./lib/contribution-entries').read(policyDoc.contributions,function() return true end)) do
   local key=entry.slot
   if key=='ws-main' or key=='!ws-main' or key=='!ws-mp-recovery' then table.insert(documents[policyPath].contributions,entry) end
  end
  for _,job in ipairs({'WAR','PLD','COR','BLU','SAM','BLM','GEO','WHM','RDM'}) do
   local selectedPlayer={name='Tester',main_job=job,main_job_level=99}
   local isMage=realSelectors.matchesPlayer(selectedPlayer,{'mages'})
-  local isMelee=realSelectors.matchesPlayer(selectedPlayer,{'melee','ranged'})
+  local isFighter=realSelectors.matchesPlayer(selectedPlayer,{'fighters'})
   env.settingsPaths.commonFiles=function() return isMage and {magePath,policyPath} or {policyPath} end
-  local entryName=(job=='SAM' or job=='BLU') and '(melee)' or job:lower()
+  local entryName=(job=='SAM' or job=='BLU') and '(fighters)' or job:lower()
   local layout=diskDocument('settings/namespaces/_base/actions/'..entryName..'.json')
   for index,action in ipairs(layout.battle) do
    if action.slot=='ws-main' then assert(layout.battle[index-1].slot=='ws-mp-recovery') end
@@ -678,12 +695,19 @@ for _,policy in ipairs({'_base','boss/_normal','xp','sortie/_a','sortie/_b','sor
    end
   end
   local expected={}
-  local suppressMP=policy=='sortie/_ghatjot' or policy=='sortie/_leshonn'
+  local suppressMP=policy=='sortie/leshonn'
   if isMage and not suppressMP then expected[#expected+1]='ws/mp-recovery' end
-  if policy=='sortie/_ghatjot' and (job=='WAR' or job=='PLD') then expected[#expected+1]='ws/three-part-light' end
-  if isMelee and policy~='clear-offense' then expected[#expected+1]='finisher_ws()';expected[#expected+1]='all_out_ws()' end
-  if isMelee and (policy=='boss/_normal' or policy=='xp') then expected[#expected+1]='ws/staged/four-part-light' end
-  if policy=='sortie/_a' and (job=='WAR' or job=='PLD') then expected[#expected+1]='ws/two-part-light' end
+  if policy=='sortie/ghatjot' then
+   if isFighter or job=='RDM' then expected[#expected+1]='all_out_ws()' end
+  elseif isFighter then
+   if policy=='sortie/a' then expected[#expected+1]='ws/staged/light'
+   elseif policy=='sortie/b' then expected[#expected+1]='ws/staged/light-light'
+   elseif policy~='clear-offense' then
+    if policy=='battle' then expected[#expected+1]='ws/staged/four-part-light' end
+    expected[#expected+1]='finisher_ws()';expected[#expected+1]='all_out_ws()'
+    if policy=='boss/_normal' then expected[#expected+1]='ws/staged/four-part-light' end
+   end
+  end
   assert(table.concat(actual,',')==table.concat(expected,','),policy..'/'..job..': '..table.concat(actual,','))
  end
 end

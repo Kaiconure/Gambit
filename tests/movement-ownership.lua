@@ -38,4 +38,13 @@ assert(#move.queue==1 and move.queue[1].jobId==owned)
 move:stop();assert(move:canMove() and #move.queue==0 and move.previousJob==nil)
 assert(move:acquireMovement(token));move:shutdown()
 assert(move.movementOwner==nil and not move:acquireMovement(token))
+-- A lifecycle stop also invalidates an unowned request waiting to enqueue.
+move=new();move.current={jobId=10,description='old follow',is_valid=function() return true end}
+thread=coroutine.create(function()return move:moveTo(1,2)end)
+assert(coroutine.resume(thread) and coroutine.status(thread)=='suspended')
+move:stop()
+move.cancel=false;move.current=nil
+assert(coroutine.resume(thread) and coroutine.status(thread)=='suspended')
+assert(coroutine.resume(thread) and coroutine.status(thread)=='dead' and #move.queue==0)
+assert(move:moveTo(3,4,true) and #move.queue==1)
 print('PASS: exclusive tokens, starts/follows/resumes/cancellations, idle gaps, suspended-call race and lifecycle override')

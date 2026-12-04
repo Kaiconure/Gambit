@@ -1,6 +1,12 @@
 --------------------------------------------------------------------------------------
 local partyAggro = require('./lib/party-aggro')
 
+function getTargetStrategy()
+    local vars = actionStateManager and actionStateManager.vars
+    if vars and vars.automatic_targeting == false then return 'manual' end
+    return settings and settings.strategy
+end
+
 -- These are mobs that should be ignored when you have an elvorseal
 local ELVORSEAL_BACKGROUND_MOBS = {
     "Eschan Corse",
@@ -119,6 +125,7 @@ local function setTargetMob(mob, engage)
 end
 
 local function shouldAquireNewTarget(player, party)
+    local strategy = getTargetStrategy()
     local checkEngagement = true
 
     local current_t = windower.ffxi.get_mob_by_target('t')
@@ -129,7 +136,7 @@ local function shouldAquireNewTarget(player, party)
     -- Make sure we don't fixate on a mob we can't actually engage
     local currentTarget = globals.target
     local currentMob = currentTarget:mob()
-    local lostPartyAggro = settings.enhancedAggroDetection
+    local lostPartyAggro = partyAggro.enhancedActive(settings, globals.currentZone, player)
         and currentMob and currentTarget._automatic_aggro and player.status ~= STATUS_ENGAGED
         and (currentMob.status ~= STATUS_ENGAGED
             or not partyAggro.eligible(currentMob, partyInfo, os.time()))
@@ -151,7 +158,7 @@ local function shouldAquireNewTarget(player, party)
     --     return false
     -- end
     
-    if settings.strategy ~= TargetStrategy.manual then
+    if strategy ~= TargetStrategy.manual then
         if 
             currentMob and (
                 (current_t and current_t.id == currentMob.id) or    -- Our current target is the same as the tracked mob    -OR-
@@ -259,7 +266,7 @@ local function shouldAquireNewTarget(player, party)
                 -- aren't properly facing.
                 if timeWithTarget >= settings.retargetDelay then
                     -- Return true here, unless we're manually targeting
-                    return settings.strategy ~= TargetStrategy.manual
+                    return strategy ~= TargetStrategy.manual
                 end
             end
         end
@@ -276,7 +283,7 @@ local function shouldAquireNewTarget(player, party)
         player.status == STATUS_RESTING
     then
         -- Return true here, unless we're manually targeting
-        return settings.strategy ~= TargetStrategy.manual
+        return strategy ~= TargetStrategy.manual
     end
 
     return false
@@ -741,10 +748,10 @@ function processTargeting(player, party)
         return
     end
 
-    local strategy = settings.strategy
+    local strategy = getTargetStrategy()
     local mobs = windower.ffxi.get_mob_array()
     local meMob = windower.ffxi.get_mob_by_target('me')
-    local enhancedAggro = settings.enhancedAggroDetection
+    local enhancedAggro = partyAggro.enhancedActive(settings, globals and globals.currentZone, player)
     local observedAt = enhancedAggro and os.time()
 
     local function eligibleLeaderTarget(mob)
