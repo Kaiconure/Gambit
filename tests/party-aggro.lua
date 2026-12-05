@@ -62,6 +62,8 @@ stranger.receive(strangerWindower, tankSent[1], 1.3, 100)
 differentZone.receive(differentZoneWindower, tankSent[1], 1.3, 100)
 assert(not stranger.eligible(mobs[101], info, 101))
 assert(not differentZone.eligible(mobs[101], info, 101))
+assert(not stranger.directTarget(mobs[101].id))
+assert(not differentZone.directTarget(mobs[101].id))
 remote.configure(292)
 assert(not remote.eligible(mobs[101], info, 101))
 
@@ -113,7 +115,7 @@ assert(entries[3].target_id==20)
 local normal, enhanced=listing.list(listingWindower.ffxi, info, 104, false)
 assert(enhanced==false and #normal==1 and normal[1].id==partyClaim.id)
 assert(normal[1].claim_id==40 and normal[1].related_id==40 and normal[1].distance==3)
-assert(normal[1].source=='party claim' and normal[1].target_id==nil and normal[1].remaining==nil)
+assert(normal[1].source=='party claim' and normal[1].target_id==20 and normal[1].remaining==nil)
 info.shared=true
 normal=listing.list(listingWindower.ffxi, info, 104, false)
 assert(#normal==3 and normal[2].id==sharedClaim.id and normal[2].source=='shared claim')
@@ -166,6 +168,7 @@ blind.tick(blindWindower,16,216,info)
 assert(#blindSent==0 and blind.eligible(held,info,216))
 blind.tick(blindWindower,19,219,info)
 assert(not blind.eligible(held,info,219))
+assert(blind.directTarget(held.id)==10)
 
 -- A despawn stops local confirmations. A visible death, reset, or outside
 -- action clears the record and prevents old reports from reviving it.
@@ -173,20 +176,23 @@ for _, now in ipairs({8,12,16,20}) do
     watcher.tick(watcherWindower,now,200+now,info)
     assert(watcher.eligible(held,info,200+now))
 end
+assert(watcher.directTarget(held.id)==10)
 assert(#watcherSent==6)
 mobs[held.id]=nil
 watcher.tick(watcherWindower,34,234,info)
 assert(watcher.eligible(held,info,234))
 watcher.tick(watcherWindower,35,235,info)
 assert(not watcher.eligible(held,info,235) and #watcherSent==6)
+assert(watcher.directTarget(held.id)==10)
 mobs[held.id]=held
 for index, invalidate in ipairs({
     function() held.hpp=0 end,
+    function() held.hpp,held.valid_target,held.status=0,false,2 end,
     function() held.status=0 end,
     function() held.claim_id=50 end,
     function(now, stamp) hit(watcher,watcherWindower,held,50,now,stamp) end,
 }) do
-    held.hpp,held.status,held.claim_id=100,1,0
+    held.hpp,held.valid_target,held.status,held.claim_id=100,true,1,0
     local now=40+index*10
     local stamp=200+now
     hit(watcher,watcherWindower,held,10,now,stamp)
@@ -197,11 +203,49 @@ for index, invalidate in ipairs({
     invalidate(now+2,stamp+2)
     watcher.tick(watcherWindower,now+2,stamp+2,info)
     assert(not watcher.eligible(held,info,stamp+2))
+    assert(watcher.directTarget(held.id)==nil)
     assert(blind.receive(blindWindower,watcherSent[#watcherSent],now+2,stamp+2))
     assert(blind.receive(blindWindower,freshHit,now+2,stamp+2))
     assert(not blind.eligible(held,info,stamp+2))
+    assert(blind.directTarget(held.id)==nil)
 end
 mobs[130],mobs[131]=nil,nil
+
+-- Direct targeting survives a later scripted spell in the same IPC batch.
+local attacker, attackerWindower, attackerSent = client(10, party)
+local backup, backupWindower = client(20, party)
+local add = enemy(132, 36, 90)
+hit(attacker,attackerWindower,add,10,0,300)
+attacker.observe({actor_id=add.id,category=4,targets={{id=30}}},attackerWindower.ffxi,0.1,300)
+hit(attacker,attackerWindower,add,30,0.2,300,40)
+attacker.tick(attackerWindower,1,301,info)
+local combined=json.parse(attackerSent[1]:sub(#prefix+1)).entries[1]
+assert(combined.target==30 and combined.direct.target==10)
+assert(backup.receive(backupWindower,attackerSent[1],1,301))
+assert(backup.directTarget(add.id)==10)
+
+-- A newer ordinary attack changes the observed target. An outside swing clears
+-- it, and a late party report cannot resurrect it.
+attacker.observe({actor_id=add.id,category=2,targets={{id=20}}},attackerWindower.ffxi,3,303)
+attacker.tick(attackerWindower,4,304,info)
+assert(backup.receive(backupWindower,attackerSent[2],4,304))
+assert(backup.directTarget(add.id)==20)
+hit(attacker,attackerWindower,add,50,5,305)
+attacker.tick(attackerWindower,5,305,info)
+assert(backup.receive(backupWindower,attackerSent[3],5,305))
+assert(backup.receive(backupWindower,attackerSent[2],5,305))
+assert(backup.directTarget(add.id)==nil)
+assert(attacker.directTarget(add.id)==nil)
+backup.tick(backupWindower,21,321,info)
+assert(backup.receive(backupWindower,attackerSent[2],21,321))
+assert(backup.directTarget(add.id)==nil)
+hit(attacker,attackerWindower,add,10,6,306)
+attacker.observe({actor_id=add.id,category=4,targets={{id=50}}},attackerWindower.ffxi,7,307)
+assert(attacker.directTarget(add.id)==10)
+add.hpp=0
+attacker.tick(attackerWindower,8,308,info)
+assert(attacker.directTarget(add.id)==nil)
+mobs[add.id]=nil
 
 -- Exercise the normal strategy loop with nearby outsiders and a distant party pull.
 local file = assert(io.open('lib/target-processing.lua'))
@@ -257,4 +301,20 @@ assert(selectTarget('nearest',{269}) == near) -- Ordinary Level Sync is not Leve
 assert(selectTarget('nearest') == near and env.settings.enhancedAggroDetection)
 env.settings.enhancedAggroDetection = false
 assert(selectTarget('maxhp') == passerby)
+
+-- The normal Gambit hook keeps collecting in a paused zone even with the
+-- filter disabled, and zone changes discard the old observations.
+local main = assert(io.open('Gambit.lua'))
+local configure = assert(main:read('*a'):match('(local function configurePartyAggro%(%)%s*.-\nend)'))
+main:close()
+local configureChunk = assert(loadstring(configure .. '\nreturn configurePartyAggro'))
+setfenv(configureChunk, env)
+local configureAggro = configureChunk()
+env.globals.logged_in = true
+env.globals.currentZone={id=275,is_layered=true}
+assert(configureAggro())
+hit(tank,tankWindower,near,10,5,105)
+assert(tank.directTarget(near.id)==10 and selectTarget('nearest')==passerby)
+env.globals.currentZone={id=291}
+assert(configureAggro() and tank.directTarget(near.id)==nil)
 print('PASS: party aggro claims, scoped IPC, duplicate suppression, fallback reporting and strategy eligibility')

@@ -1,0 +1,20 @@
+{
+  "about": {
+    "author": "@Kaiconure"
+  },
+  "vars": {
+    "^keep_berserk": {
+      "disabled": false
+    }
+  },
+  "actions": [
+    {
+      "when": [
+        "not vars.keep_berserk.disabled",
+        "canUseAbility('Berserk') and not hasEffectOf(ability)"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequencies": 5
+    }
+  ]
+}

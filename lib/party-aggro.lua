@@ -3,6 +3,7 @@ local aggro = {}
 local prefix = 'gbt-party-aggro-v1 '
 local lifetime, refreshInterval, batchInterval, batchSize = 15, 4, 0.25, 20
 local sightings, pending, reported, cleared = {}, {}, {}, {}
+local direct, directPending, directReported = {}, {}, {}
 local zone, nextBatch
 
 local sharedActivityBuffs = {
@@ -24,6 +25,7 @@ end
 
 function aggro.reset()
     sightings, pending, reported, cleared = {}, {}, {}, {}
+    direct, directPending, directReported = {}, {}, {}
     zone, nextBatch = nil, 0
 end
 
@@ -72,6 +74,49 @@ local function observerDelay(members, playerId, targetId)
     return 0.4 + rank * (batchInterval + 0.05)
 end
 
+local function observeDirect(id, target, members, playerId, now, timestamp)
+    local prior = direct[id]
+    local member = members[target] and target or nil
+    local clearedTarget = not member and prior and prior.target
+    if not member and not clearedTarget then return end
+
+    local record = {target=member, cleared_target=clearedTarget or nil, timestamp=timestamp, localHit=true}
+    direct[id] = record
+    local last, queued = directReported[id], directPending[id]
+    if member and last and last.target == member and now - last.time < refreshInterval then
+        directPending[id] = nil
+    else
+        record.due = queued and queued.target == member and queued.due
+            or (member and math.max(now + observerDelay(members, playerId, member), last and last.time + 1 or 0) or now)
+        directPending[id] = record
+    end
+end
+
+local function receiveDirect(id, record, members, now, timestamp)
+    if type(record) ~= 'table' or type(record.timestamp) ~= 'number'
+        or record.timestamp > timestamp or timestamp - record.timestamp >= lifetime then return end
+    local target, clearedTarget = record.target, record.cleared_target
+    if target ~= nil then
+        if type(target) ~= 'number' or not members[target] or clearedTarget ~= nil then return end
+    elseif type(clearedTarget) ~= 'number' or not members[clearedTarget] then
+        return
+    end
+    local prior = direct[id]
+    if prior and record.timestamp < prior.timestamp then return end
+    local sameSecond = prior and record.timestamp == prior.timestamp
+    if sameSecond and (prior.localHit or target ~= nil)
+        and (target ~= prior.target or clearedTarget ~= prior.cleared_target) then return end
+    if not sameSecond or not prior.localHit then
+        direct[id] = {target=target, cleared_target=clearedTarget, timestamp=record.timestamp}
+    end
+    local queued = directPending[id]
+    if queued and queued.timestamp <= record.timestamp and queued.target == target
+        and queued.cleared_target == clearedTarget then
+        directPending[id] = nil
+    end
+    directReported[id] = {target=target, time=now}
+end
+
 function aggro.observe(action, ffxi, now, timestamp)
     if not zone then return end
     local category = action.category
@@ -86,6 +131,11 @@ function aggro.observe(action, ffxi, now, timestamp)
     if not player then return end
     local members = partyMembers(ffxi, player)
     local id = mob.id
+    -- Ordinary melee and ranged attacks identify one primary target. A spell
+    -- or ability can pick a scripted target or report just one AoE victim.
+    if category == 1 or category == 2 then
+        observeDirect(id, target, members, player.id, now, timestamp)
+    end
     if not members[target] then
         clearSighting(id, now, timestamp)
         return
@@ -119,6 +169,7 @@ function aggro.receive(windower, message, now, timestamp)
         if type(entry) == 'table' and type(entry.id) == 'number' and type(entry.timestamp) == 'number'
             and entry.timestamp <= timestamp then
             local id = entry.id
+            receiveDirect(id, entry.direct, members, now, timestamp)
             local prior, queued = sightings[id], pending[id]
             local target = entry.confirmed_target or entry.target
             if members[entry.cleared_target] and timestamp - entry.timestamp < lifetime then
@@ -159,10 +210,25 @@ function aggro.receive(windower, message, now, timestamp)
     return true
 end
 
+local function enemyById(ffxi, id)
+    local mob = ffxi.get_mob_by_id(id)
+    if mob and mob.spawn_type == 16 then return mob end
+end
+
+local function invalidSighting(mob, members, partyInfo, age)
+    if mob.status == 2 or mob.status == 3 then return true end
+    if not mob.valid_target then return false end
+    local claim = mob.claim_id or 0
+    return mob.hpp == 0 or mob.charmed
+        or (claim ~= 0 and not members[claim] and not (partyInfo and partyInfo:canShareClaim(claim)))
+        or (mob.status == 0 and claim == 0 and age >= 2)
+end
+
 function aggro.tick(windower, now, timestamp, partyInfo)
     if not zone or now < nextBatch then return end
     nextBatch = now + batchInterval
-    if not next(sightings) and not next(pending) and not next(reported) and not next(cleared) then return end
+    if not next(sightings) and not next(pending) and not next(reported) and not next(cleared)
+        and not next(direct) and not next(directReported) then return end
     local player = windower.ffxi.get_player()
     if not player then return end
     local members = partyMembers(windower.ffxi, player)
@@ -170,15 +236,10 @@ function aggro.tick(windower, now, timestamp, partyInfo)
         if not fresh(record, timestamp) or not members[record.target] then
             sightings[id], pending[id] = nil, nil
         else
-            local mob = windower.ffxi.get_mob_by_id(id)
-            local visible = mob and mob.valid_target and mob.spawn_type == 16
-            local claim = visible and (mob.claim_id or 0)
-            local claimable = claim and (claim == 0 or members[claim]
-                or (partyInfo and partyInfo:canShareClaim(claim)))
-            if visible and (mob.hpp == 0 or mob.charmed or not claimable
-                or (mob.status == 0 and claim == 0 and timestamp - record.timestamp >= 2)) then
+            local mob = enemyById(windower.ffxi, id)
+            if mob and invalidSighting(mob, members, partyInfo, timestamp - record.timestamp) then
                 clearSighting(id, now, timestamp)
-            elseif visible and mob.hpp and mob.hpp > 0 and mob.status == 1 then
+            elseif mob and mob.valid_target and mob.hpp and mob.hpp > 0 and mob.status == 1 then
                 record.confirmed_at = timestamp
                 local last = reported[id]
                 if not pending[id] and timestamp > record.timestamp and
@@ -202,7 +263,7 @@ function aggro.tick(windower, now, timestamp, partyInfo)
     for id, stamp in pairs(cleared) do
         if timestamp - stamp >= lifetime then cleared[id] = nil end
     end
-    local entries = {}
+    local entries, entriesById = {}, {}
     for id, record in pairs(pending) do
         if not members[record.target or record.cleared_target] or not fresh(record, timestamp) then
             pending[id] = nil
@@ -211,6 +272,7 @@ function aggro.tick(windower, now, timestamp, partyInfo)
                 target=not record.confirmed_at and record.target or nil,
                 confirmed_target=record.confirmed_at and record.target or nil,
                 confirmed_at=record.confirmed_at, cleared_target=record.cleared_target}
+            entriesById[id] = entries[#entries]
             local last = reported[id]
             reported[id] = {target=record.target, time=now, timestamp=latest(record),
                 hitAt=record.target and not record.confirmed_at and record.timestamp
@@ -219,8 +281,57 @@ function aggro.tick(windower, now, timestamp, partyInfo)
             if #entries == batchSize then break end
         end
     end
+    for id, record in pairs(direct) do
+        -- Keep the last attack until contrary evidence. Clears only need to
+        -- outlive any older reports still eligible for IPC delivery.
+        if not members[record.target or record.cleared_target]
+            or (not record.target and timestamp - record.timestamp >= lifetime) then
+            direct[id], directPending[id] = nil, nil
+        elseif record.target and not sightings[id] then
+            -- A scripted action can clear the broader sighting while the
+            -- direct attack still has evidence of its own.
+            local mob = enemyById(windower.ffxi, id)
+            if mob and invalidSighting(mob, members, partyInfo, timestamp - record.timestamp) then
+                observeDirect(id, nil, members, player.id, now, timestamp)
+            end
+        end
+    end
+    for id, record in pairs(directReported) do
+        if now - record.time >= lifetime then directReported[id] = nil end
+    end
+    for id, record in pairs(directPending) do
+        local entry = entriesById[id]
+        if timestamp - record.timestamp >= lifetime then
+            directPending[id] = nil
+        elseif record.due <= now and (entry or #entries < batchSize) then
+            if not entry then
+                entry = {id=id, timestamp=record.timestamp}
+                entries[#entries + 1] = entry
+            end
+            entry.direct = {target=record.target, cleared_target=record.cleared_target, timestamp=record.timestamp}
+            directReported[id] = {target=record.target, time=now}
+            directPending[id] = nil
+        end
+    end
     if #entries > 0 then
         windower.send_ipc_message(prefix .. json.stringify({zone=zone, reporter=player.id, entries=entries}))
+    end
+end
+
+function aggro.directTarget(id)
+    local record = direct[id]
+    return record and record.target
+end
+
+function aggro.directTargets()
+    local id
+    return function()
+        local target
+        repeat
+            id = next(direct, id)
+            if id then target = aggro.directTarget(id) end
+        until not id or target
+        return id, target
     end
 end
 
@@ -280,7 +391,7 @@ function aggro.list(ffxi, partyInfo, timestamp, enhanced, settings)
         if not enhanced and not claimId then return end
         local source, relatedId, remaining = evidence(mob, partyInfo, timestamp)
         if source then
-            local sighting=enhanced and currentSighting(mob.id,partyInfo,timestamp) or nil
+            local sighting=currentSighting(mob.id,partyInfo,timestamp)
             local targetId=sighting and sighting.target
             result[#result + 1] = {id=mob.id, name=mob.name, source=source, related_id=relatedId,
                 target_id=targetId, target_name=actorName(targetId), claim_id=claimId, claim_name=actorName(claimId),

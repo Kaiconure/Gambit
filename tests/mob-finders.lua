@@ -2,6 +2,7 @@ local f = assert(io.open('lib/action-context.lua')); local source = f:read('*all
 source = source:gsub("('[^'\r\n]*'):format", '(%1):format'):gsub('("[^"\r\n]*"):format', '(%1):format')
 local body = assert(source:match('(local function squaredMobDistanceBounds.-context%.findMobWhere = function.-\n    end)'))
 body = body .. '\n' .. assert(source:match('(context%.findMobs = function.-)\n    %-%-%-%-'))
+body = body .. '\nreturn findMobMatching'
 local context = {}
 local directionFile=assert(io.open('lib/directionality.lua'))
 local directionSource=directionFile:read('*a')
@@ -46,7 +47,8 @@ local env = setmetatable({context=context, SPAWN_TYPE_MOB=16, STATUS_ENGAGED=1,
     varargs=function(args) if #args==1 and type(args[1])=='table' then return args[1] end return args end,
     arrayAppend=function(t,v) t[#t+1]=v end,
 }, {__index=_G})
-local chunk=assert(loadstring(body));setfenv(chunk,env);chunk()
+local chunk=assert(loadstring(body));setfenv(chunk,env)
+local findMobMatching=chunk()
 assert(context.findMob(100,20).id==100)
 assert(context.findMob(1,20)==nil) -- Index is no longer an ID selector.
 assert(context.mob==nil)
@@ -184,3 +186,58 @@ assert(context.findMobs(20,'Beta') and context.mob==selected)
 print('PASS: failed searches clear their context result')
 print('PASS: outsider claims excluded, party/alliance/unclaimed and shared-claim exceptions accepted')
 print('PASS: nearest mixed names/IDs, radius, engaged filter, index rejection, findMobs calling conventions')
+
+local helpers = assert(source:match('(local function enumerateContextByExpression.-)local function getNextMemberEnumerator'))
+    .. assert(source:match('(local function createMemberNamesExpression.-)local function setPartyEnumerators'))
+local attach = assert(loadstring(helpers .. '\nreturn setAggroFinders'))
+local tracker = dofile('lib/party-aggro.lua')
+env.partyAggro = tracker
+env.targetSelectors = require('./lib/target-selectors')
+env.ALL_MEMBER_FIELD_NAMES = {'p0', 'p1', 'p2', 'a11'}
+setfenv(attach,env)
+attach()(context, findMobMatching)
+local function member(id, name, job)
+    return {id=id, name=name, main_job=job, isNameMatch=function(test) return name:lower()==test end}
+end
+context.p0 = member(10,'Tank','PLD')
+context.p1 = member(20,'Healer','WHM')
+context.p2 = member(30,'Arcanist','RDM')
+context.a11 = member(11,'Ally','BRD')
+context.me = context.p0
+env.windower.ffxi.get_player = function() return context.me end
+env.windower.ffxi.get_party = function()
+    return {p1={mob=context.p1},p2={mob=context.p2},a11={mob=context.a11}}
+end
+env.windower.send_ipc_message = function() end
+tracker.configure(291)
+local function attack(id, victim)
+    tracker.observe({actor_id=id,category=1,targets={{id=victim}}},env.windower.ffxi,100,100)
+end
+claims[200]=0
+sharedClaim=false
+attack(100,30)
+attack(200,20)
+attack(300,11)
+context.bt={id=100}
+local beforeSearch = arrayLookups
+assert(context.findMemberTargetedBy(context.bt,'healer.1')==context.p2)
+assert(context.findMemberTargetedBy(100,context.p2)==context.p2)
+assert(context.findMemberTargetedBy(100,'WHM')==nil and context.member==nil)
+assert(context.findMemberTargetedBy(300,'Ally')==context.a11)
+local found, victim=context.findMobTargeting({'mages','~RDM'})
+assert(found.id==200 and victim==context.p1 and context.member==victim)
+assert(context.findMobTargeting(30).id==100 and context.member==context.p2 and context.mob.distance==10)
+assert(context.findMobTargeting('mages',{min_distance=10,max_distance=10}).id==100)
+assert(context.findMobTargeting('mages',{max_distance=4})==nil and context.mob==nil and context.member==nil)
+assert(context.findMobTargeting({})==nil and context.bt.id==100)
+claims[200]=999
+assert(context.findMemberTargetedBy(200)==nil)
+assert(context.findMobTargeting('mages').id==100)
+assert(arrayLookups==beforeSearch)
+tracker.tick(env.windower,220,220,partyInfo)
+assert(context.findMobTargeting('mages').id==100 and context.member==context.p2)
+assert(context.findMemberTargetedBy(100)==context.p2)
+tracker.reset()
+assert(context.findMobTargeting('mages')==nil and context.mob==nil and context.member==nil)
+assert(context.findMemberTargetedBy(100)==nil)
+print('PASS: attack target finders, selectors and IDs, context resets, distance, retained observations and claim checks')

@@ -733,8 +733,11 @@ local function getNextBattleAction(context)
                     context.effect_count            = 0     -- Current buff/effect count (e.g. you could have multiple Ballad effects at once)
                     context.member                  = nil   -- The result of a targeting enumerator
                     context.member_count            = 0     -- The count of members in the current search enumerator
+                    context.party_match             = nil   -- First member selected by partyNames or partyMatches
+                    context.party_matches           = {}    -- All members selected by partyNames or partyMatches
                     context.mob                     = nil   -- The result of a mob search iterator
                     context.mob_by_target           = nil   -- The result of a successful getMobByTarget operation
+                    context.nearest_mob             = nil   -- The result of a mobs in range search
                     context.point                   = nil   -- The result of a position lookup
                     context.result                  = nil   -- The result of the latest arrayiterator operation
                     context.player_result           = nil   -- The result of the latest find player operation

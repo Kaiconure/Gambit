@@ -424,6 +424,12 @@ The imported staged library defines the sequence and its settings preset. Its
 and static exclusions. Multi-stage lists also support protected `!` participants
 that override manual exclusions, but cannot grant missing weapon skills.
 
+Set `vars.ws.all_out_melee.ws_spacing` to `3` to leave three seconds after the
+last tracked party weapon skill on the same target. It defaults to `0`. While
+the weapon skill is deferred, other actions can still run. Once an all-out
+action starts, it can finish even if another party member uses a weapon skill
+during preparation. The setting uses the normal 7.75-second tracking window.
+
 All base entry points place `ws-mp-recovery` immediately before `ws-main`.
 Mage MP recovery contributes to `ws-mp-recovery`; normal melee imports use
 normal priority in `ws-main`, and the example adds the staged chain at low

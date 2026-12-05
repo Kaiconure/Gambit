@@ -233,21 +233,20 @@ function selectors.resolve(context, targets)
     return resolve(context, targets, true)
 end
 
--- Sort already-filtered matches by selector precedence, then shared entity identity.
--- Pure name expansion for coordination; does not touch context.member/members.
-function selectors.orderedNames(context, targets, ignoreWaypointScope)
+-- Resolve party members in selector order without touching context.member/members.
+function selectors.orderedMembers(context, targets, ignoreWaypointScope)
     local scope = not ignoreWaypointScope and waypointScopes[coroutine.running() or mainThread]
-    context = scope and scope.roster or context
-    local positive, negative = resolve(context, targets, true, nil, ignoreWaypointScope)
+    local selectionContext = scope and scope.roster or context
+    local positive, negative = resolve(selectionContext, targets, true, nil, ignoreWaypointScope)
     local roster, result, seen = {}, {}, {}
     for index = 0, 5 do
-        local member = context['p' .. index]
+        local member = selectionContext['p' .. index]
         if member then roster[#roster+1] = member end
     end
     table.sort(roster, selectors.alphabetical)
     local function matchesName(member, name)
         local key = name:lower()
-        return key == '*' or (key == 'me' and isSelf(context, member))
+        return key == '*' or (key == 'me' and isSelf(selectionContext, member))
             or key == (member.name or ''):lower()
             or key == (member.symbol or ''):lower() or key == (member.symbol2 or ''):lower()
     end
@@ -259,9 +258,21 @@ function selectors.orderedNames(context, targets, ignoreWaypointScope)
                 for _, exclusion in ipairs(negative) do
                     if matchesName(member, exclusion) then excluded = true; break end
                 end
-                if not excluded then result[#result+1]=name; seen[name:lower()]=true end
+                if not excluded then
+                    local live = scope and context and context.party1_by_id and context.party1_by_id[member.id]
+                    result[#result+1] = live and live.name == name and live or member
+                    seen[name:lower()] = true
+                end
             end
         end
+    end
+    return result
+end
+
+function selectors.orderedNames(context, targets, ignoreWaypointScope)
+    local result = selectors.orderedMembers(context, targets, ignoreWaypointScope)
+    for index, member in ipairs(result) do
+        result[index] = member.name or member.mob.name
     end
     return result
 end

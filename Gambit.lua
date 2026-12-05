@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.8.0'
+__version = '1.0.8.1'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -381,8 +381,7 @@ local function enhancedAggroActive()
 end
 
 local function configurePartyAggro()
-    local zone = globals.logged_in and enhancedAggroActive()
-        and globals.currentZone
+    local zone = globals.logged_in and globals.currentZone
     partyAggro.configure(zone and zone.id > 0 and zone.id or nil)
     return zone and zone.id > 0
 end

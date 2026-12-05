@@ -123,6 +123,31 @@ findMobs({min_distance = 15, max_distance = 20}, "Lentic Toad")
 It uses the player's live heading by default. Supply a looker with position
 and heading to check the bearing from another reference.
 
+### Finding enemies attacking party members
+
+`findMemberTargetedBy(enemy [, targets])` accepts an enemy object such as
+`bt` or its numeric ID. It returns the member that enemy was last observed
+attacking and sets `member`. A miss clears `member`.
+
+`findMobTargeting([targets [, options]])` returns the nearest living,
+locally targetable, claimable enemy last observed attacking a matching member.
+The member is the second return value. The call sets `mob` and `member`
+together and clears both on a miss. Finder options match `findMob`, with a
+default maximum distance of 50 yalms.
+
+For both calls, pass a member object, a member ID, or regular target selectors
+such as a character name, `'mages'`, or `{'healers', '~me'}`. Omit `targets`
+to accept any roster member. For example, use `findMobTargeting('mages',
+{max_distance = 15})` in a `when` clause and use `mob` as the target of Provoke.
+
+These calls use the last observed direct melee or ranged attack, including
+misses. The observation has no fixed timeout. A newer direct attack updates
+the target. An attack on someone outside the roster, a known death, an
+unclaimed disengage, or a non-shareable claim clears the observation. It
+also clears when the target leaves the roster or you change zones. Gambit
+collects and shares observations even when enhanced aggro filtering is
+off or paused.
+
 ## Relative positioning and following
 
 `alignRelative(target, partner, angle, distance)` positions you around `target`
@@ -474,6 +499,10 @@ selector order (alphabetical within each job/group, deduplicated with exclusions
 applied). `partyMatches(targets, member)` tests membership; `member` defaults to
 `me`. Both accept the existing names, jobs, groups, `me`, `*`, `^`, and `~`
 selector syntax and leave `member`, enumerators, and target selection unchanged.
+Both calls store the ordered member objects in `party_matches` and the first
+one in `party_match`. `partyMatches` populates those fields even if the member
+being tested is outside the selection. With no matches, `party_matches` is
+empty and `party_match` is `nil`. The results belong to the current action.
 Use `partyNames({'PLD', 'RUN'})[1]` for a consistent primary tank, or
 `partyMatches({'melee_dps', 'ranged'})` to test whether the current character is a DD.
 The `party` and `alliance` selectors also work in roster searches. They filter
@@ -962,7 +991,9 @@ The nearest point in the assigned slice is tried first when starting outside
 the allowed arcs. Once you occupy an allowed arc, positioning prefers any part
 of your assigned slice on that arc. If your slice is on another arc, your current
 arc takes precedence. Movement tries the current arc's destinations before
-trying other arcs. Attempts share the existing duration budget and check progress
+trying other arcs. Matching party members within 1.25 yalms of each other try
+the interior of their assigned slices, even after a distance-priority arrival.
+Attempts share the existing duration budget and check progress
 in short steps. Continuing progress or untried alternatives return to the scheduler
 using `progress_retry_delay`; exhausted attempts use `retry_delay`. Cancellation
 does not restart movement via an alternative.

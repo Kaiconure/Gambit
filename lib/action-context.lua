@@ -14,6 +14,7 @@ local magicBurst = require('./lib/magic-burst')
 local magicSkills = require('./meta/magic-skills')
 local cureSpell = require('./lib/cure-spell')
 local targetMetadata = require('./lib/target-metadata')
+local partyAggro = require('./lib/party-aggro')
 -- Keep related dependencies together to stay below Lua 5.1's 60-upvalue limit.
 local equipmentHelpers = {
     restore = require('./lib/equipment/restore'),
@@ -1024,6 +1025,64 @@ local function createMemberNamesExpression(context, names)
 end
 -----------------------------------------------------------------------------------------
 -- 
+local function setAggroFinders(context, findMobMatching)
+    local function matchingMembers(targets)
+        local id = type(targets) == 'table' and targets.id or targets
+        local expression
+        if type(id) == 'number' then
+            if id < 1 or id > 0xFFFFFFFF or id % 1 ~= 0 then return {} end
+            expression = ('id == %.0f'):format(id)
+        elseif targets == nil then
+            expression = 'true'
+        else
+            local selectors = type(targets) == 'string' and {targets} or targets
+            if type(selectors) ~= 'table' or #selectors == 0 then return {} end
+            expression = createMemberNamesExpression(context, selectors)
+        end
+        local members = {}
+        for _, member in ipairs(enumerateContextByExpression(context, ALL_MEMBER_FIELD_NAMES, expression)) do
+            if member.id and not member.is_dead then members[member.id] = member end
+        end
+        return members
+    end
+
+    context.findMemberTargetedBy = function(enemy, targets)
+        context.member = nil
+        local id = type(enemy) == 'table' and enemy.id or enemy
+        if type(id) ~= 'number' then return end
+        local target = partyAggro.directTarget(id)
+        if not target then return end
+        local live = windower.ffxi.get_mob_by_id(id)
+        if live and (live.status == 2 or live.status == 3 or (live.valid_target
+            and (live.spawn_type ~= SPAWN_TYPE_MOB or live.charmed or not live.hpp
+                or live.hpp <= 0 or not partyInfo:canShareClaimOnMob(live)))) then return end
+        context.member = matchingMembers(targets)[target]
+        return context.member
+    end
+
+    context.findMobTargeting = function(targets, options)
+        context.mob, context.member = nil, nil
+        if options ~= nil and type(options) ~= 'table' then return end
+        local members = matchingMembers(targets)
+        if not next(members) then return end
+
+        local mobs, victims = {}, {}
+        for id, target in partyAggro.directTargets() do
+            if members[target] then
+                local mob = windower.ffxi.get_mob_by_id(id)
+                if mob and mob.valid_target and mob.status ~= 2 and mob.status ~= 3
+                    and not mob.charmed and type(mob.distance) == 'number' then
+                    mobs[#mobs + 1] = mob
+                    victims[id] = members[target]
+                end
+            end
+        end
+        local mob = findMobMatching(nil, options, nil, nil, mobs)
+        if mob then context.member = victims[mob.id] end
+        return mob, context.member
+    end
+end
+
 local function setPartyEnumerators(context)
     -- Expression selectors reserve only the final table for ordering options;
     -- preceding arguments retain their string.format positions, including nils.
@@ -1076,22 +1135,34 @@ local function setPartyEnumerators(context)
         return tank==context.me or (tank and tank.id~=nil and context.me.id~=nil
             and tank.id==context.me.id) or false
     end
-    -- Pure selector queries: no member-enumerator or selected-target side effects.
-    context.partyNames = function(targets)
-        return targetSelectors.orderedNames(context, targets)
+    -- Selector queries leave the member enumerator and selected target alone.
+    local function resolvePartyMatches(targets)
+        local matches = targetSelectors.orderedMembers(context, targets)
+        context.party_match = matches[1]
+        context.party_matches = matches
+        return matches
     end
-    context.partyMatches = function(targets, member)
-        member=member or context.me
-        if not member or type(member.name)~='string' then return false end
-        for _,name in ipairs(targetSelectors.orderedNames(context, targets)) do
-            if name:lower()==member.name:lower() then return true end
+    context.partyNames = function(targets)
+        local names = {}
+        for index, match in ipairs(resolvePartyMatches(targets)) do
+            names[index] = match.name or match.mob.name
+        end
+        return names
+    end
+    local function matchesPartyMember(matches, member)
+        if not member or type(member.name) ~= 'string' then return false end
+        local name = member.name:lower()
+        for _, match in ipairs(matches) do
+            local matchName = match.name or match.mob.name
+            if matchName:lower() == name then return true end
         end
         return false
     end
+    context.partyMatches = function(targets, member)
+        return matchesPartyMember(resolvePartyMatches(targets), member or context.me)
+    end
     context.selfMatches = function(...)
-        -- A simplification wrapper for checking yourself against a match
-        local targets = varargs({...})
-        return context.partyMatches(targets)
+        return matchesPartyMember(targetSelectors.orderedMembers(context, varargs({...})), context.me)
     end
 
     -----------------------------------------------------------------------------------------
@@ -1676,9 +1747,10 @@ end
 
 -----------------------------------------------------------------------------------------
 -- 
-local function setEnumerators(context)
+local function setEnumerators(context, findMobMatching)
     setPartyEnumerators(context)
     setArrayEnumerators(context)
+    setAggroFinders(context, findMobMatching)
 end
 
 -----------------------------------------------------------------------------------------
@@ -4550,9 +4622,9 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
     --------------------------------------------------------------------------------------
     --
-    local function alignmentPositionMatches(target, spec, distance, position, tolerance, options)
+    local function alignmentPositionMatches(target, spec, distance, position, tolerance, options, spreading)
         if not target or not position then return false end
-        local arrived = options and options.distance_priority and options.arrived
+        local arrived = not spreading and options and options.distance_priority and options.arrived
         local bearing = alignment.bearing(target, position)
         -- Use the nearest allowed position so arrival tolerance also applies at
         -- arc boundaries. A strict angular check can repeatedly reject a move
@@ -4565,12 +4637,28 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         return matches
     end
 
+    local alignmentSpacing = 1.25
+    local function stackedWithAlignmentPeer(me, plan)
+        if not me or not context.pinfo then return false end
+        for _, name in ipairs(plan.members or {}) do
+            local member = context.pinfo[name]
+            local mob = member and member.mob
+            if mob and mob.id ~= me.id and mob.valid_target and not member.is_dead
+                and type(mob.x) == 'number' and type(mob.y) == 'number' then
+                local dx, dy = mob.x - me.x, mob.y - me.y
+                if dx * dx + dy * dy < alignmentSpacing * alignmentSpacing then return true end
+            end
+        end
+        return false
+    end
+
     local function preferredAlignment(target, angle, distance, options)
         local spec=alignment.parse(angle)
         local plan=options and options.distribute~=nil and require('./lib/party-alignment').plan(target,spec,distance,options) or nil
         local preferred=plan and plan.preferred or spec
         local me=plan and not plan.fallback and windower.ffxi.get_mob_by_target('me')
         local currentArc=me and alignment.arcAt(spec,alignment.bearing(target,me))
+        local assignedHere = true
         if currentArc then
             local localSlices={arcs={}}
             for _,arc in ipairs(preferred.arcs) do
@@ -4578,34 +4666,49 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     localSlices.arcs[#localSlices.arcs+1]=arc
                 end
             end
-            preferred=#localSlices.arcs>0 and localSlices or currentArc
+            assignedHere = #localSlices.arcs > 0
+            preferred = assignedHere and localSlices or currentArc
         end
-        return preferred,plan,spec
+        local spreading = assignedHere and me and stackedWithAlignmentPeer(me, plan)
+        if spreading then
+            -- At a shared boundary, the nearest point in either slice may be
+            -- the same point. Aim into the assigned slice while stacked.
+            local dx, dy = me.x - target.x, me.y - target.y
+            local radius = math.max(alignmentSpacing, math.sqrt(dx * dx + dy * dy))
+            local inset = math.deg(math.asin(alignmentSpacing / radius))
+            local interior = {arcs={}}
+            for _,arc in ipairs(preferred.arcs) do
+                interior.arcs[#interior.arcs+1] = {arc[1], math.max(0, arc[2] - inset)}
+            end
+            preferred = interior
+        end
+        return preferred,plan,spec,spreading
     end
 
     context.aligned = function(target, angle, distance, tolerance, options)
-        local spec=preferredAlignment(target,angle,distance,options)
+        local spec, _, _, spreading = preferredAlignment(target,angle,distance,options)
         return alignmentPositionMatches(target, spec, distance,
-            windower.ffxi.get_mob_by_target('me'), tolerance, options)
+            windower.ffxi.get_mob_by_target('me'), tolerance, options, spreading)
     end
 
     context.aligning = function(target, angle, distance, tolerance, options)
         local job = smartMove:getJobInfo()
-        local spec=preferredAlignment(target,angle,distance,options)
+        local spec, _, _, spreading = preferredAlignment(target,angle,distance,options)
         return job and job.position and alignmentPositionMatches(target, spec, distance,
-            {x=job.position[1], y=job.position[2]}, tolerance, options) or false
+            {x=job.position[1], y=job.position[2]}, tolerance, options, spreading) or false
     end
 
     context.align = function(target, angle, distance, duration, noFace, tolerance, options)
         if not context.movementAvailable() then return nil, 'reserved' end
         if require('./lib/movement-afflictions').current(windower.ffxi) then return false,'immobilized' end
-        local preferredSpec,plan,spec = preferredAlignment(target,angle,distance,options)
-        if alignmentPositionMatches(target,preferredSpec,distance,windower.ffxi.get_mob_by_target('me'),tolerance,options) then return true end
+        local preferredSpec,plan,spec,spreading = preferredAlignment(target,angle,distance,options)
+        if alignmentPositionMatches(target,preferredSpec,distance,windower.ffxi.get_mob_by_target('me'),tolerance,options,spreading) then return true end
         if not target or not target.id then return false end
         local me = windower.ffxi.get_mob_by_target('me')
         if not me then return false end
         local cache = context.action and context.action._alignment
         local key = tostring(angle) .. ':' .. tostring(distance) .. ':' .. tostring(options and options.radius_multiplier) .. ':' .. (plan and plan.key or '')
+        if spreading then key = key .. ':spread' end
         if not cache or cache.target ~= target.id or not plan and cache.scope ~= context.battleScope or cache.key ~= key then
             cache = {target=target.id, scope=context.battleScope, key=key}
             if context.action then context.action._alignment = cache end
@@ -4642,8 +4745,13 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 duration=moveDuration,
                 tolerance=tonumber(tolerance) or (not spec.exact and smartMove.tolerance or nil)})
             local updated = windower.ffxi.get_mob_by_id(target.id)
-            if success and updated and alignmentPositionMatches(updated,spec,distance,windower.ffxi.get_mob_by_target('me'),tolerance,options) then
-                if plan then require('./lib/party-alignment').accept(plan,alignment.bearing(updated,windower.ffxi.get_mob_by_target('me'))) end
+            local arrivedPosition = success and windower.ffxi.get_mob_by_target('me')
+            if updated and alignmentPositionMatches(updated,spec,distance,arrivedPosition,tolerance,options) then
+                if plan then
+                    local acceptedFallback = spreading and not alignmentPositionMatches(
+                        updated,preferredSpec,distance,arrivedPosition,tolerance,options,true)
+                    require('./lib/party-alignment').accept(plan,alignment.bearing(updated,arrivedPosition),acceptedFallback)
+                end
                 cache.preferred = candidate
                 cache.pending = nil
                 if not noFace and context.movementAvailable() then directionality.faceTarget(updated) end
@@ -5561,7 +5669,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             looker or windower.ffxi.get_mob_by_target('me'), target, start, sweep)
     end
 
-    local function findMobMatching(identifier, distance, withAggro, predicate)
+    local function findMobMatching(identifier, distance, withAggro, predicate, candidates)
         context.mob = nil
         local bearingStart, bearingSweep, looker
         local minDistance, maxDistance
@@ -5587,7 +5695,9 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             (identifier == nil or type(identifier) == 'number' or type(identifier) == 'string' or type(identifier) == 'table')
         then
             local mobs
-            if type(identifier) == 'number' then
+            if candidates then
+                mobs = candidates
+            elseif type(identifier) == 'number' then
                 if not (identifier >= 1 and identifier <= 0xFFFFFFFF and identifier % 1 == 0) then return end
                 mobs = {windower.ffxi.get_mob_by_id(identifier)}
             else
@@ -5608,7 +5718,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                         then
                             if
                                 (withAggro == nil or (mob.status == STATUS_ENGAGED) == (not not withAggro)) and
-                                (nearest == nil or nearest.distance > mob.distance) and
+                                (nearest == nil or nearest.distance > mob.distance
+                                    or (candidates and nearest.distance == mob.distance and mob.id < nearest.id)) and
                                 (not bearingStart or directionality.bearingInRange(looker, mob, bearingStart, bearingSweep))
                             then
                                 local accepted = true
@@ -5703,12 +5814,14 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     -- Returns the number of mobs within [distance] of you
     context.mobsInRange = function (distance, withAggro)
         local count = 0
+        local nearest = nil
 
+        context.nearest_mob = nil
         if type(distance) == 'number' and distance > 0 then
             local mobs = windower.ffxi.get_mob_array()
             local distanceSquared = distance * distance
             
-            local nearest = nil
+            
 
             for key, mob in pairs(mobs) do
                 if 
@@ -5736,6 +5849,15 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             end
         end
 
+        if nearest then
+            local result = { symbol = 'nearest_mob', mob = nearest }
+
+            initContextTargetSymbol(context, result)
+
+            result.distanceTo = result.distance
+            context.nearest_mob = result
+        end
+
         return count
     end
 
@@ -5743,18 +5865,18 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     -- Returns the number of mobs within [distance] of the specified point
     context.mobsInRangeOf = function(point, distance, withAggro)
         local count = 0
+        local nearest = nil
 
         -- If no point is specified, we'll assume we're measuring from ourself (default mobsInRange behavior)
         if point == nil then
             return context.mobsInRange(distance, withAggro)
         end
 
+        context.nearest_mob = nil
         if point and type(point.x) == 'number' and type(point.y) == 'number' then
             if type(distance) == 'number' and distance > 0 then
                 local mobs = windower.ffxi.get_mob_array()
                 local distanceSquared = distance * distance
-                
-                local nearest = nil
 
                 for key, mob in pairs(mobs) do
                     if 
@@ -5789,6 +5911,15 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     end
                 end
             end
+        end
+
+        if nearest then
+            local result = { symbol = 'nearest_mob', mob = nearest }
+            
+            initContextTargetSymbol(context, result)
+
+            result.distanceTo = math.sqrt(nearest.distanceTo)
+            context.nearest_mob = result
         end
 
         return count
@@ -6745,6 +6876,14 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
     context.waitSC = context.waitSkillchain
 
+    -- Keep the action scheduler available while a recent party WS is too fresh.
+    context.weaponSkillSpacingReady = function(seconds)
+        seconds = tonumber(seconds) or 0
+        if seconds <= 0 then return true end
+        local weaponSkill = actionStateManager:getPartyWeaponSkillInfo(context.bt)
+        return not weaponSkill or os.clock() - weaponSkill.time >= seconds
+    end
+
     --------------------------------------------------------------------------------------
     -- Similar to waitSkillchain above, except it waits for a shorter time period to
     -- allow for use of an ability (SA, TA, flourishes, etc)
@@ -7591,7 +7730,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context._tdefault   = function(text) return colorize(Colors.cornsilk, text, Colors.cornsilk) end
 
     -- Final setup
-    setEnumerators(context)
+    setEnumerators(context, findMobMatching)
 
     return context
 end

@@ -1,0 +1,20 @@
+{
+  "about": {
+    "author": "@Kaiconure"
+  },
+  "vars": {
+    "^keep_defender": {
+      "disabled": false
+    }
+  },
+  "actions": [
+    {
+      "when": [
+        "not vars.keep_defender.disabled",
+        "canUseAbility('Defender') and not hasEffectOf(ability)"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequencies": 5
+    }
+  ]
+}

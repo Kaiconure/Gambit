@@ -6,7 +6,7 @@ local function read(name)local f=assert(io.open(root..name));local d=json.parse(
 local f=assert(io.open('lib/action-context.lua'));local source=f:read('*a');f:close()
 source=source:gsub("('[^'\r\n]*'):format", '(%1):format')
 local start=assert(source:find('local function setArrayEnumerators(context)',1,true))
-local finish=assert(source:find('local function setEnumerators(context)',start,true))
+local finish=assert(source:find('local function setEnumerators(',start,true))
 local chunk=assert(loadstring(source:sub(start,finish-1)..'\nreturn setArrayEnumerators'))
 setfenv(chunk,setmetatable({varargs=function(args) if #args==1 and type(args[1])=='table' then return args[1] end return args end},{__index=_G}))
 local context={vars=read('setup.json').vars,action={enumerators={}},results={},me={name='Miyajima'},time=0}

@@ -699,6 +699,10 @@ for _,policy in ipairs({'_base','boss/_normal','battle','sortie/a','sortie/b','s
   if isMage and not suppressMP then expected[#expected+1]='ws/mp-recovery' end
   if policy=='sortie/ghatjot' then
    if isFighter or job=='RDM' then expected[#expected+1]='all_out_ws()' end
+  elseif policy=='sortie/leshonn' then
+   if job=='PLD' or job=='WAR' or job=='COR' then
+    expected[#expected+1]='finisher_ws()';expected[#expected+1]='all_out_ws()'
+   end
   elseif isFighter then
    if policy=='sortie/a' then expected[#expected+1]='ws/staged/light'
    elseif policy=='sortie/b' then expected[#expected+1]='ws/staged/light-light'
