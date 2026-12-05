@@ -389,7 +389,8 @@ inventory.equip_many = function(pieces, all_items, simulate, changes, session)
                 exclusion_list[#exclusion_list+1]=selected
                 if selectedChoice.lock_when~=nil then
                     lockRequests[info.id]={slot=info.id,item={id=selected.id,
-                        localId=selected.localId,bagId=selected.bagId},lock_when=selectedChoice.lock_when}
+                        localId=selected.localId,bagId=selected.bagId},lock_when=selectedChoice.lock_when,
+                        buff_gear_key=selectedChoice.buff_gear_key}
                 end
                 if selected~=equipped then
                     swaps[#swaps+1]={slot_id=info.id,slot=slot,item=selected,augments=selected.matched_augments}
@@ -456,8 +457,10 @@ inventory.equip_many = function(pieces, all_items, simulate, changes, session)
         local manager=session or inventory.equipment_manager
         if manager then
             for _,op in ipairs(operations) do
-                if lockRequests[op.slot] then
-                    op.lock_when=lockRequests[op.slot].lock_when
+                local lock=lockRequests[op.slot]
+                if lock then
+                    op.lock_when=lock.lock_when
+                    op.buff_gear_key=lock.buff_gear_key
                     lockRequests[op.slot]=nil
                 end
             end

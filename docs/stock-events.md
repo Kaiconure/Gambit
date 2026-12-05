@@ -1053,9 +1053,6 @@ Every stock entry point except `empty.json` imports `lib/buffs/all`. Define
         "Doom": {
           "active": {
             "ring1": {"name": "Eshmun's Ring"}
-          },
-          "removed": {
-            "ring1": {"name": "Your Normal Ring"}
           }
         },
         "15": {
@@ -1080,10 +1077,13 @@ against other Gambit swaps while the buff remains active. Gambit checks your
 current buffs once after events load or you enter a zone. An explicit item
 `lock_when` can further restrict the lock. ID-specific candidates take
 precedence over name-based candidates for the same slot. Existing equipment
-locks can still protect the slot. When an active buff ends, another active set
-can take over the slot.
+locks can still protect the slot. When an active buff ends, Gambit checks
+the slots its gear still occupies. Another active buff can take over those
+slots. Otherwise, Gambit uses the explicit `removed` gear for each slot or
+restores it from the current `gear.idle` or `gear.battle` set. If the current
+set has no item for the slot, Gambit leaves it as it is.
 
-Use `added` for a one-time swap on gain and `removed` to restore gear on loss.
+Use `added` for a one-time swap on gain and `removed` for a custom swap on loss.
 These sets run before active gear is applied. For each of these phases,
 name-based gear runs first, followed by ID-specific gear. Buff notifications
 share the event's batched equipment phase and leave restoration to your rules.

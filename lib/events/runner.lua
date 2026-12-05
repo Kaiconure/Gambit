@@ -59,7 +59,7 @@ function Runner:run(request,phase)
     Matches.attach(context.event)
     if loading or request.section=='zones' or request.section=='buffs' then
         context.equipActiveBuffGear=function()
-            return Buffs.equipActiveGear(context,request.event,phase,self.buffResources)
+            return Buffs.equipActiveGear(context,request.event,phase,self.buffResources,session)
         end
     end
     local active=true

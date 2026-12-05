@@ -77,6 +77,15 @@ phase.inventory.equip_many({back={name='Fallback Mantle',lock_when={"hasBuff('Do
 phase.inventory.equip_many({back={name='Original Mantle'}})
 assert(phase.planned[15].item.id==2 and not manager.locks.slots[15])
 phase:discard(); assert(not manager.locks.slots[15])
+-- Buff ownership follows the resolved candidate and is registered only at commit.
+phase=manager:session()
+phase.inventory.equip_many({back={{name='Missing',lock_when={'true'},buff_gear_key='missing'},
+    {name='Fallback Mantle',lock_when={'false'},buff_gear_key='doom'}}})
+assert(not manager:session():buffGearSlots())
+phase:commit()
+assert(manager:session():buffGearSlots()[15]=='doom' and not manager.locks.slots[15])
+ack(15,2); ack(15,1)
+assert(not manager:session():buffGearSlots())
 print('PASS: item locks through equip/push/pop, candidates, already-equipped pieces and phase plans')
 reset()
 local ctx=context()
