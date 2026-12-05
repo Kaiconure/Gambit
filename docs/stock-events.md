@@ -1042,8 +1042,8 @@ or execute custom code. See [enemy events](events.md#enemy-spells-and-abilities)
 ### Configure buff-specific gear
 
 Every stock entry point except `empty.json` imports `lib/buffs/all`. Define
-`gear.buffs["English buff name"].added` / `.removed` in your `.vars.json` file.
-For more specific overrides, use `gear.buffs["buff id"].added` / `.removed`:
+`active`, `added`, or `removed` under `gear.buffs["English buff name"]` in your
+`.vars.json` file. Use a quoted buff ID for a more specific rule.
 
 ```json
 {
@@ -1051,16 +1051,16 @@ For more specific overrides, use `gear.buffs["buff id"].added` / `.removed`:
     "gear": {
       "buffs": {
         "Doom": {
-          "added": {
-            "ring1": {"name": "Eshmun's Ring", "lock_when": ["hasBuff('Doom')"]}
+          "active": {
+            "ring1": {"name": "Eshmun's Ring"}
           },
           "removed": {
             "ring1": {"name": "Your Normal Ring"}
           }
         },
         "15": {
-          "added": {
-            "ring2": {"name": "Your Other Doom Ring", "lock_when": ["hasBuff('Doom')"]}
+          "active": {
+            "ring2": {"name": "Your Other Doom Ring"}
           },
           "removed": {
             "ring2": {"name": "Your Normal Second Ring"}
@@ -1073,10 +1073,20 @@ For more specific overrides, use `gear.buffs["buff id"].added` / `.removed`:
 ```
 
 Replace placeholder item names with your equipment. JSON object keys are strings,
-so ID buckets use quoted IDs such as `"15"`. Name-based gear runs first, then
-ID-specific gear. ID sets override overlapping slots and retain other pieces
-from the name set. Both sets are optional and use the same batched equipment
-phase. There is no automatic snapshot restoration for buff notifications.
+so ID buckets use quoted IDs such as `"15"`.
+
+`active` equips the set when you gain the buff and locks each selected item
+against other Gambit swaps while the buff remains active. Gambit checks your
+current buffs once after events load or you enter a zone. An explicit item
+`lock_when` can further restrict the lock. ID-specific candidates take
+precedence over name-based candidates for the same slot. Existing equipment
+locks can still protect the slot. When an active buff ends, another active set
+can take over the slot.
+
+Use `added` for a one-time swap on gain and `removed` to restore gear on loss.
+These sets run before active gear is applied. For each of these phases,
+name-based gear runs first, followed by ID-specific gear. Buff notifications
+share the event's batched equipment phase and leave restoration to your rules.
 
 Buff gear names are case-insensitive (`Doom`, `doom`, and `DOOM` are equivalent).
 Do not define multiple keys differing only in case. The stock buff module
@@ -1087,9 +1097,9 @@ table again with `setVar('gear.buffs', caseInsensitiveKeys(vars.gear.buffs))`.
 
 Names use English resources. A name can match multiple buff IDs; an ID set can
 also run when the name is unknown. Sets support equipment candidates, variable
-references, `lock_when`, and `meta.stop` like other stock gear sets. A name set
-with `meta.stop=true` intentionally prevents the later ID override and further
-handlers in that phase. Prefer leaving it unset when layering gear or cleanup.
+references, and `lock_when` like other stock gear sets. A name-based `added`
+or `removed` set with `meta.stop=true` skips the ID override and later handlers
+in that phase, including the active gear rule.
 
 ### React to buffs without replacing the stock entry point
 

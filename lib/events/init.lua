@@ -157,7 +157,7 @@ function Service:reload(outputProcessed,entryName)
     if deps.clearEquipmentLocks then deps.clearEquipmentLocks() end
     self.selectedFile=entryName
     profiling.start('event runtime initialization')
-    self.runtime=Runtime.new(config,{context=deps.context,report=deps.report,
+    self.runtime=Runtime.new(config,{context=deps.context,report=deps.report,resources=deps.resources,
         debug=function(message,lostLifecycle)
             if deps.debug then deps.debug(message) end
             if lostLifecycle and deps.diagnostic then deps.diagnostic(message) end

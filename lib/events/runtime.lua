@@ -27,7 +27,7 @@ end
 function Runtime.new(config,deps)
     local self=setmetatable({config=config,deps=deps,pending={},sequence=0,
         deferredObservations={},
-        runner=Runner.new(config,deps.context,deps.report,deps.equipmentSession,deps.targetSnapshot)},Runtime)
+        runner=Runner.new(config,deps)},Runtime)
     self:compileReactions()
     return self
 end

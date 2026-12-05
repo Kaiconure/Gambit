@@ -2,10 +2,12 @@ local profiling=require('./lib/load-profile')
 -- Event rules must finish synchronously; the normal yielding scheduler is unused.
 local copy=require('./lib/variable-values').copy
 local Matches=require('./lib/events/matches')
+local Buffs=require('./lib/events/buffs')
 local Runner={}
 Runner.__index=Runner
-function Runner.new(config,context,report,equipmentSession,targetSnapshot)
-    return setmetatable({config=config,context=context,report=report,equipmentSession=equipmentSession,targetSnapshot=targetSnapshot},Runner)
+function Runner.new(config,deps)
+    return setmetatable({config=config,context=deps.context,report=deps.report,equipmentSession=deps.equipmentSession,
+        targetSnapshot=deps.targetSnapshot,buffResources=deps.resources and deps.resources.buffs},Runner)
 end
 local function evaluate(expression,context)
     local thread=coroutine.create(function()
@@ -55,6 +57,11 @@ function Runner:run(request,phase)
     end
     context.event.phase=phase
     Matches.attach(context.event)
+    if loading or request.section=='zones' or request.section=='buffs' then
+        context.equipActiveBuffGear=function()
+            return Buffs.equipActiveGear(context,request.event,phase,self.buffResources)
+        end
+    end
     local active=true
     local phaseFailed=false
     local stopped=false
