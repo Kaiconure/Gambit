@@ -22,7 +22,6 @@
       "when": [
         "bt",
         "not vars.ninjutsu.yellow_proc_only or runningAsFunction()",
-        "not runningAsFunction() or functionIteration() == 1",
         "bt.distance <= 20",
         "bt.mob_time >= (vars.ninjutsu.debuffs.hojo.delay or vars.ninjutsu.debuffs.delay or 2)",
         "hasSpell(vars.ninjutsu.debuffs.hojo.spells) and canUseSpell(spell)",
@@ -37,6 +36,7 @@
       ],
       "frequency": 1,
       "scope": "battle",
+      "max_iterations": 1,
       "name": "keep_hojo"
     }
   ]

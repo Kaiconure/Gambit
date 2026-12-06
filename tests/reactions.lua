@@ -31,6 +31,9 @@ M.observe(interrupt);assert(not M.active())
 M.faceAway(a,{wait=0,no_turn=true,allow_weapon_skills=true})
 assert(not M.blocksMovement() and not M.suppresses('weapon_skills') and M.suppresses('offensive_magic'))
 assert(M.blocksAction('spell',{targets={Enemy=true}}))
+assert(not M.blocksAction('spell',{id=112,targets={Enemy=true}})) -- Flash
+assert(not M.blocksAction('spell',{id=818,targets={Enemy=true}})) -- Geo-Frailty
+assert(M.blocksAction('spell',{id=144,targets={Enemy=true}})) -- An ordinary nuke
 assert(not M.blocksAction('spell',{targets={Enemy=true,Party=true}}))
 assert(not M.blocksAction('spell',{targets={Self=true}}))
 M.observe(event(2,10,nil,'post'));assert(not M.active())

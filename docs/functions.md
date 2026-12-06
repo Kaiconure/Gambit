@@ -1027,7 +1027,7 @@ sendWindowerCommands({'input /echo Ready', 'lua c other start'})
 
 `evaluateAll(conditions, ...)` returns a boolean. A string is evaluated through the existing execution cache; an array evaluates each condition in order and stops at the first falsy result. Boolean inputs are used directly, numbers are truthy (including zero), and both `nil` and an empty array return false. Arrays must be contiguous; nested arrays are not supported. Expression errors propagate to the action guard.
 
-Use `evaluateAllConditions(vars.idle_precondition)` for an optional reusable list of requirements, or `not evaluateAllConditions(vars.primary_tank_precondition)` for its inverse. Strings returned by expressions are treated as values, not executed recursively.
+Use `evaluateAllConditions(vars.idle_precondition)` for an optional reusable list of requirements. Strings returned by expressions are treated as values, not executed recursively.
 
 `execute` remains unchanged: it evaluates every expression in an array and returns the final expression's results, rather than combining them with AND.
 
@@ -1081,6 +1081,18 @@ Callers acquire/resume reservations separately; this helper never acquires or
 extends them, even when the selected target changes. Roll actions use this helper
 after resolving their party anchor on each attempt.
 
+### Enemy action in progress
+
+`enemyActionInProgress()` returns true while Gambit observes the current battle
+target readying a TP move or casting a spell. Pass a mob table, such as
+`enemyActionInProgress(mob)`, to check another enemy. The check keeps working
+when a reaction consumes the ability flag and clears when Gambit observes the
+result or interruption. A timeout clears the state if the result is missed.
+
+```json
+"when": ["bt", "not enemyActionInProgress()"]
+```
+
 ### Abyssea red proc search
 
 For complete custom-action examples and configuration tables, see
@@ -1094,14 +1106,11 @@ and all `abyssea/blue/use*` selectors also choose their corresponding mode.
 Yellow can run alongside either. All colors' observations continue updating
 regardless of the selected weapon search.
 
-Mode selection belongs to the action files. They pass a live `is_active` expression
-in the explicit Lua config, allowing queued WS requests to be cancelled if the
-mode changes before dispatch. Custom action callers can provide their own
-`is_active` expression string or AND array of expression strings without using
-this variable path. Expressions are evaluated in the action context on every
-check, including queued dispatch. Empty arrays are false; callbacks remain
-supported for Lua callers. Already transmitted
-equipment or action packets cannot be recalled.
+The stock proc actions pass `not enemyActionInProgress()` through `is_active`.
+Red and blue also check the selected weapon mode there. Each runner evaluates
+`is_active` in the action context again before queued dispatch. Custom callers
+can pass their own expression string, AND array of expression strings, or Lua
+callback. An empty array is false.
 
 Import `abyssea/red-proc` in battle actions to run the red search. The action file
 resolves `weapon_set_name`, `weapons.LOW`/`weapons.HIGH`, shared weapon-set

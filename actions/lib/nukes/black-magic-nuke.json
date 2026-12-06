@@ -9,7 +9,7 @@
         "not vars.black_magic_nuke.targets or vars.black_magic_nuke.targets[bt.name]",
         "me.mpp >= vars.black_magic_nuke.min_mpp",
         "bt.hpp <= vars.black_magic_nuke.max_hpp and bt.hpp >= vars.black_magic_nuke.min_hpp",
-        "not partyUsingWeaponSkill()",
+        "vars.black_magic_nuke.hold_for_weapon_skill == false or not partyUsingWeaponSkill()",
         "canUseSpell(randomize(withTierRange(vars.black_magic_nuke.min_tier, vars.black_magic_nuke.max_tier, vars.black_magic_nuke.spells)))"
       ],
       "commands": [
@@ -19,7 +19,7 @@
       ],
       "delay": 3,
       "scope": "battle",
-      "comment": "Nukes with normal, single-target black magic. Customize by defining variables: max_tier, frequency, min_mpp."
+      "comment": "Nukes with normal, single-target black magic. Set hold_for_weapon_skill to false to allow nukes during a party weapon-skill window."
     }
   ],
   "vars": {
@@ -28,6 +28,7 @@
       "min_tier": "I",
       "frequency": 20,
       "min_mpp": 30,
+      "hold_for_weapon_skill": true,
       "max_hpp": 100,
       "min_hpp": 0,
       "delay": 0,

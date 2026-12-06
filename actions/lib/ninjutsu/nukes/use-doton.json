@@ -16,7 +16,6 @@
       "when": [
         "bt",
         "not vars.ninjutsu.yellow_proc_only or runningAsFunction()",
-        "not runningAsFunction() or functionIteration() == 1",
         "bt.distance <= 20",
         "hasSpell(vars.ninjutsu.nukes.doton.spells) and canUse(spell)",
         "findItemInInventory('Makibishi', 'Inoshishinofuda') or \\",
@@ -28,6 +27,7 @@
         "useSpell(bt) and postpone(vars.ninjutsu.nukes.doton.frequency or vars.ninjutsu.nukes.frequency or 5)"
       ],
       "scope": "battle",
+      "max_iterations": 1,
       "name": "use_doton"
     }
   ]

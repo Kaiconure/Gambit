@@ -42,7 +42,7 @@ candidates. Import this file in your namespace's **battle** actions.
     {
       "when": ["bt", "vars.custom_procs.weapon_mode == 'red'"],
       "commands": [
-        "abyssea.runRedProc({state=vars.custom_procs.red_state, all_ws=vars.custom_procs.red_skills, is_active=\"vars.custom_procs.weapon_mode == 'red'\", allow_outside_abyssea=vars.custom_procs.outside_testing})"
+        "abyssea.runRedProc({state=vars.custom_procs.red_state, all_ws=vars.custom_procs.red_skills, is_active={\"vars.custom_procs.weapon_mode == 'red'\", 'not enemyActionInProgress()'}, allow_outside_abyssea=vars.custom_procs.outside_testing})"
       ],
       "frequency": 2,
       "scope": "battle"
@@ -50,7 +50,7 @@ candidates. Import this file in your namespace's **battle** actions.
     {
       "when": ["bt"],
       "commands": [
-        "abyssea.runYellowProc({state=vars.custom_procs.yellow_state, spells=vars.custom_procs.yellow_spells, allow_outside_abyssea=vars.custom_procs.outside_testing})"
+        "abyssea.runYellowProc({state=vars.custom_procs.yellow_state, spells=vars.custom_procs.yellow_spells, is_active='not enemyActionInProgress()', allow_outside_abyssea=vars.custom_procs.outside_testing})"
       ],
       "frequency": 6,
       "scope": "battle"
@@ -62,7 +62,9 @@ candidates. Import this file in your namespace's **battle** actions.
 Each call advances the search rather than running an entire rotation in one
 call. Schedule repeated calls through ordinary actions. Do not treat a runner's
 return value as proof of a proc; consult observations instead. Casting and weapon
-skill execution still use Gambit's normal action lifecycle.
+skill execution still use Gambit's normal action lifecycle. The shipped proc
+actions use `not enemyActionInProgress()` in `is_active` to pause the search
+while the selected monster is readying a TP move or casting a spell.
 
 Keep the supplied `state` table persistent across calls. A fresh configuration
 object on each call is fine when it references that persistent table. Without
@@ -76,6 +78,7 @@ progress when the selected monster ID/index changes.
 | --- | --- | --- |
 | `state` | Config object | Table owning mutable search progress. |
 | `enabled` | `true` | `false` disables this runner. |
+| `is_active` | Always active | Live expression string, array of expression strings, or Lua callback. Rechecked before queued spell or WS dispatch. Arrays use short-circuit AND. An empty array is false. |
 | `on_stagger` | `"stop"` | Stop on this color's confirmed stagger. `"full_rotation"` removes the hint restriction and continues the supplied pool. |
 | `allow_outside_abyssea` | `false` | Allow cycling outside Abyssea for testing. Does not enable detection there. |
 | `ws_allow_list` | Unrestricted | Target-name map, e.g. `{["Ansherekh"]=true}`. If supplied, a target must have a truthy entry. An empty map allows nothing. Applies to yellow as well. |
@@ -132,7 +135,6 @@ Replace the sample blue skills with your chosen time-window pool.
 | `all_ws` | Red's 13-skill catalog; required for blue | Array of WS names. Red filters it against its catalog; blue uses the supplied pool and filters hints by weapon type. |
 | `weapons` | No configured rotation | Array of item references or equipment sets. Sets can include `main`/`sub`, or blue `range`/`ammo`. Items must be owned, accessible to the equipment resolver, and usable by the current job/level. |
 | `weapon_set_name` | None | Label used to recognize a selected set change; does not resolve a variable or list. |
-| `is_active` | Always active | Expression string or array of expression strings, re-evaluated during search and before queued WS dispatch. Arrays short-circuit with AND; an empty array is false. Lua callbacks are also supported. |
 | `swap_delay` | `5` | Minimum seconds between swap requests. |
 | `empty_pass_delay` | `10` | Seconds before retrying a pass with no usable skills or an incomplete equipment probe. |
 | `refresh_delay` | `2` | Seconds to wait after confirmed equipment changes before checking skills. |
@@ -146,9 +148,11 @@ For several activation conditions, use an array just as with action conditions:
 }
 ```
 
-Expressions use the calling action context and are evaluated again before a
-queued WS is sent. Passing the expression text preserves that live check; the
-configuration does not accept a captured boolean for `is_active`.
+Pass expression text in `is_active` to evaluate it in the calling action
+context each time. Expressions can read the request's configuration through
+`(...)`. The stock weapon searches use that to compare the requested set to the
+currently selected set before sending a queued skill. Use `enabled` for a fixed
+boolean.
 
 Timing fields accept numbers from 0 to 3600 seconds. Zero disables that delay.
 The current weapon is checked first; omitting `weapons` supports current-equipment

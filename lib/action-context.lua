@@ -22,7 +22,6 @@ local equipmentHelpers = {
     slotInfo = require('./lib/equipment/slot-info'),
 }
 local checklist = require('./lib/checklist')
-local offensiveMagicExceptions = require('./meta/offensive-magic-exceptions')
 
 -- A mob need not have observed buffs yet. Resource objects have an ID but
 -- no mob index, so they remain valid spell/ability arguments rather than targets.
@@ -3193,14 +3192,32 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         local info=windower.ffxi.get_info()
         return variableValues.copy(require('./lib/abyssea-weakness').get(info and info.zone,target or context.bt))
     end
+    local function procActivationCheck(config, color)
+        local condition = config.is_active
+        local kind = type(condition)
+        local field = 'Invalid '..color..' proc is_active: '
+        assert(condition == nil or kind == 'function' or kind == 'string' or kind == 'table',
+            field..'expected expression string, array of strings, or function')
+        if kind == 'table' then
+            local count = 0
+            for key, value in pairs(condition) do
+                assert(type(key) == 'number' and key % 1 == 0 and key >= 1 and key <= #condition and type(value) == 'string',
+                    field..'expected contiguous array of expression strings')
+                count = count + 1
+            end
+            assert(count == #condition, field..'expected contiguous array of expression strings')
+        end
+        return function()
+            if config.enabled == false then return false end
+            local current = config.is_active
+            if current == nil then return true end
+            if type(current) == 'function' then return current() end
+            return context.evaluateAll(current, config)
+        end
+    end
     local function runWeaponProc(config,policy,color)
         policy.validate(config)
-        local function active()
-            if config.enabled==false then return false end
-            if config.is_active==nil then return true end
-            if type(config.is_active)=='function' then return config.is_active() end
-            return context.evaluateAll(config.is_active)
-        end
+        local active=procActivationCheck(config,color)
         if not active() then return end
         local info=windower.ffxi.get_info()
         if not config.allow_outside_abyssea and not require('./lib/abyssea-weakness').isZone(info and info.zone) then return end
@@ -3276,10 +3293,13 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 local selected=current(slot)
                 local ammo=slot=='range' and current('ammo')
                 if not selected then return false end
-                return context.useWeaponSkill(name,function()
+                local blockedByCondition
+                local landed,result=context.useWeaponSkill(name,function()
                     local live=windower.ffxi.get_mob_by_id(target.id)
                     local observed=context.abyssea.getWeaknesses(target)
-                    if not live or live.id~=target.id or live.index~=target.index or live.hpp==0 or not active() then return false end
+                    if not live or live.id~=target.id or live.index~=target.index or live.hpp==0 then return false end
+                    blockedByCondition=not active()
+                    if blockedByCondition then return false end
                     local equipped=current(slot)
                     if not equipped or equipped.key~=selected.key then return false end
                     if slot=='range' then
@@ -3294,6 +3314,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     end
                     return false
                 end,true,target.id)
+                return landed,blockedByCondition or (result and not result.dispatched and result.outcome=='reloaded')
             end,
             allowed=function()
                 local live=windower.ffxi.get_mob_by_id(target.id)
@@ -3316,17 +3337,19 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context.abyssea.runYellowProc = function(config)
         local yellow=require('./lib/abyssea-yellow')
         yellow.validate(config)
+        local active=procActivationCheck(config,'yellow')
         local info=windower.ffxi.get_info()
         if not config.allow_outside_abyssea and not require('./lib/abyssea-weakness').isZone(info and info.zone) then return end
         local target=context.bt
         if not target then return end
         if config.ws_allow_list and not config.ws_allow_list[target.name] then return end
         if config.ws_black_list and config.ws_black_list[target.name] then return end
+        if not active() then return end
         local function allowed(name)
             -- Backline casters may have no game battle target. Validate the
             -- monster selected by Gambit rather than requiring melee engagement.
             local live=windower.ffxi.get_mob_by_id(target.id)
-            if config.enabled==false or not live or live.id~=target.id or live.index~=target.index or live.hpp==0 then return false end
+            if not live or live.id~=target.id or live.index~=target.index or live.hpp==0 then return false end
             local observed=context.abyssea.getWeaknesses(target)
             local weakness=observed and observed.yellow or {}
             if weakness.triggered and config.on_stagger~='full_rotation' then return false end
@@ -3364,11 +3387,14 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 end
                 return false
             end,
-            allowed=allowed,
+            allowed=function(name) return active() and allowed(name) end,
             use=function(name)
-                return context.useSpell(target,name,false,function()
-                    return allowed(name) and context.canUseSpell(name)
+                local blockedByCondition
+                local success,result=context.useSpell(target,name,false,function()
+                    blockedByCondition=not active()
+                    return not blockedByCondition and allowed(name) and context.canUseSpell(name)
                 end)
+                return success,result,blockedByCondition or (result and not result.dispatched and result.outcome=='reloaded')
             end,
         })
     end
@@ -4288,15 +4314,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 if type(spell) ~= 'nil' then
                     spell = findSpell(spell)
                     if spell then
-                        -- We will identify offensive spells as those that can target an enemy but not a player.
-                        -- There's a bit of a gray area here, mainly around curative spells cast on undead, but
-                        -- this logic should be correct in 99% of cases or more.
                         local suppress = (context.vars.__suppress_offensive_magic or reactions.suppresses('offensive_magic')) and
-                            not offensiveMagicExceptions[spell.id] and
-                            spell.targets.Enemy and 
-                            not spell.targets.Self and
-                            not spell.targets.Party and
-                            not spell.targets.Ally
+                            reactions.isOffensiveSpell(spell)
 
                         if not suppress then
                             local canUse, recast = canUseSpell(player, spell, recasts)
@@ -6628,6 +6647,10 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         end
 
         return true
+    end
+
+    context.enemyActionInProgress = function(target)
+        return actionStateManager:isEnemyActionInProgress(target or context.bt)
     end
 
     --------------------------------------------------------------------------------------

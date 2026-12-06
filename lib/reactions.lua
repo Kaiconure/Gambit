@@ -1,6 +1,7 @@
 -- Shared across isolated event contexts. No waits, scheduled action coroutines,
 -- or mutations of the legacy suppression counters.
 local copy=require('./lib/variable-values').copy
+local offensiveMagicExceptions=require('./meta/offensive-magic-exceptions')
 local M={}
 local deps,holds,sequence,lastTick,lastUnlock,lastFacing,movement
 local debugging=false
@@ -216,12 +217,15 @@ function M.blocksActionsWhileMoving()
     end
     return false
 end
+function M.isOffensiveSpell(spell)
+    local targets=spell and spell.targets
+    return targets and targets.Enemy and not offensiveMagicExceptions[spell.id]
+        and not targets.Self and not targets.Party and not targets.Ally or false
+end
 function M.blocksAction(kind,resource)
     if M.blocksActionsWhileMoving() then return true end
     if kind=='weapon_skill' then return M.suppresses('weapon_skills') end
-    local targets=resource and resource.targets
-    return kind=='spell' and M.suppresses('offensive_magic') and targets and targets.Enemy
-        and not targets.Self and not targets.Party and not targets.Ally or false
+    return kind=='spell' and M.suppresses('offensive_magic') and M.isOffensiveSpell(resource)
 end
 -- Raw definitions remain supported for direct callers. Stock event settings
 -- supply a precompiled immutable handle instead.

@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.8.1'
+__version = '1.0.8.2'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -463,6 +463,7 @@ windower.register_event('zone change', function(zone_id)
 
     -- Clear tracking info
     actionStateManager:clearOthersSpells()
+    actionStateManager:clearEnemyActionsInProgress()
     actionStateManager:clearTrackedTrustBuffs()
 
     local player = windower.ffxi and windower.ffxi.get_player()
@@ -598,7 +599,9 @@ windower.register_event('load', function()
         end,
         schedule=function(fn,delay) return coroutine.schedule(fn,delay) end,
         report=function(message) writeError('[events] '..message) end,
-        notifyWeakness=function(message) writeMessage('[abyssea] '..message) end,
+        notifyWeakness=function(message,confirmed)
+            writeMessage('[abyssea] '..message,confirmed and Colors.green or Colors.gold)
+        end,
         announce=function(message) writeMessage('[events] '..message) end,
         debug=function(message) writeDebug('[events] '..message) end,
         diagnostic=function(message) printDebug('[events] %s',message) end,
@@ -782,6 +785,7 @@ end)
 
 windower.register_event('logout', function()
     keyBroadcast.reset()
+    actionStateManager:clearEnemyActionsInProgress()
     actionStateManager:clearTrackedTrustBuffs()
     contextSend.reset(windower)
     partyAggro.reset()

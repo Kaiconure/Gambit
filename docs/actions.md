@@ -31,7 +31,9 @@ Both entry points and imported libraries can define a top-level `imports` array.
 
 These imports are resolved in the separate, non-executable imports area. Libraries can recursively import variables, macros, named functions, and explicit loading actions without placing ordinary actions into the caller's battle/idle/etc. list. Explicit `loading` actions still run at load; named `functions` remain callable functions.
 
-A library's top-level `actions` array continues to replace its import at the caller's position. Use `actions` for rules that should execute in that area, and top-level `imports` for dependencies outside it. Scoped variable overrides and preconditions on the importing action are inherited by its library dependencies. A direct string is shorthand for `{"import": "a"}`; use the object form for options such as `with_vars`, `precondition`, or `silent`. Grouped objects such as `{"imports": ["a", "b"]}` remain supported. Direct string entries are supported only in top-level `imports`, not executable action arrays.
+A library's top-level `actions` array continues to replace its import at the caller's position. Use `actions` for rules that should execute in that area, and top-level `imports` for dependencies outside it. Imported actions inherit preconditions and scoped variable overrides. Named actions in `actions` keep their inherited preconditions when called manually. Entries declared in `functions` use their own `precondition` and `when`, with variable scopes inherited from the import.
+
+A direct string in top-level `imports` is shorthand for `{"import": "a"}`. Use the object form for options such as `with_vars`, `precondition`, or `silent`. Grouped objects such as `{"imports": ["a", "b"]}` remain supported.
 
 Spell, job ability, and weapon skill commands wait on matching packet observations, even when no event handlers are configured. Equipment preparation has a separate bounded wait; action deadlines begin at dispatch. Missing notifications and rejections return control rather than leaving automation waiting indefinitely.
 

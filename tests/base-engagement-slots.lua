@@ -29,7 +29,7 @@ end
 for _,job in ipairs({'WHM','BLM','RDM','GEO','COR'})do
  for _,group in ipairs(selectors.entryPointGroups(job,false))do assert(group~='melee',job) end
 end
-for _,job in ipairs({'(melee)','pld','war','blm','cor','geo','rdm','whm'})do
+for _,job in ipairs({'(fighters)','pld','war','blm','cor','geo','rdm','whm'})do
  local doc=read('settings/namespaces/_base/actions/'..job..'.json')
  for _,kind in ipairs({'pull','battle'})do
   local found=0
