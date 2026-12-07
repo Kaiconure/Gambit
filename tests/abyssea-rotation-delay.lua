@@ -28,6 +28,12 @@ current=a;now=21;step();now=23;step();now=24;step();current=b;now=26;step();now=
 local before=#swaps
 observation.blue.weapon_type='sword';now=29;step()
 assert(#swaps==before+1,'new hint releases exhausted-pass delay')
+config={all_ws={'Sword'},weapon_set_name='weapons.LOW',weapons={a}}
+current={id=99,key='other',skill=2,slot='main'}
+step();assert(config._blue_rotation.pending.key=='a')
+now=now+1
+config.weapon_set_name='weapons.HIGH';config.weapons={b}
+step();assert(config._blue_rotation.pending.key=='b','a different set supersedes a pending weapon and its swap delay')
 assert(not pcall(Blue.validate,{all_ws={'Sword'},swap_delay=-1}))
 assert(not pcall(Blue.validate,{all_ws={'Sword'},empty_pass_delay=math.huge}))
 print('PASS: minimum swap interval, exhausted-pass backoff, retry and immediate hint invalidation')

@@ -17,11 +17,11 @@ function Abyssea.attach(service,listen)
             local name=mob.name or tostring(mob.id)
             local source=remote and ' [IPC]' or ''
             if element and element~=oldElement then
-                deps.notifyWeakness(prefix..'search: '..element..' ('..name..').'..source)
+                deps.notifyWeakness(prefix..'search: '..element..' ('..name..').'..source,false)
             end
             if triggered and not oldTriggered then
                 deps.notifyWeakness(prefix..'confirmed on '..name..
-                    (actor and ' by '..actor or '')..'.'..source)
+                    (actor and ' by '..actor or '')..'.'..source,true)
             end
         end
         if changed and not remote and deps.windower.send_ipc_message then

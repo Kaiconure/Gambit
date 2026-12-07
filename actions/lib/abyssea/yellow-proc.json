@@ -31,7 +31,7 @@
     },
     {
       "commands": [
-        "abyssea.runYellowProc({state=vars.abyssea.yellow_proc, spells=vars.abyssea.yellow_proc.all_spells, tools=vars.abyssea.yellow_proc.tools, on_stagger=vars.abyssea.yellow_proc.on_stagger, allow_outside_abyssea=vars.abyssea.allow_outside_abyssea, ws_allow_list=vars.abyssea.ws_allow_list, ws_black_list=vars.abyssea.ws_black_list})"
+        "abyssea.runYellowProc({state=vars.abyssea.yellow_proc, spells=vars.abyssea.yellow_proc.all_spells, tools=vars.abyssea.yellow_proc.tools, is_active='not enemyActionInProgress()', on_stagger=vars.abyssea.yellow_proc.on_stagger, allow_outside_abyssea=vars.abyssea.allow_outside_abyssea, ws_allow_list=vars.abyssea.ws_allow_list, ws_black_list=vars.abyssea.ws_black_list})"
       ],
       "comment": "Repeat ready yellow candidates; hints filter their spell element and yellow stagger applies completion policy.",
       "delay": 2,

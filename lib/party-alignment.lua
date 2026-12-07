@@ -123,9 +123,11 @@ function M.plan(target,spec,distance,options)
     local key=group..':'..tostring(party.party1_leader)..':'..table.concat(names,',')
     if assignment~=key then fallbacks={};assignment=key end
     return {full=spec,preferred=fallbacks[key] and spec or alignment.slice(spec,index,#names),
-        key=key,count=#names,fallback=not not fallbacks[key]}
+        key=key,count=#names,members=names,fallback=not not fallbacks[key]}
 end
-function M.accept(plan,bearing)
-    if plan and not alignment.contains(plan.preferred,bearing) then fallbacks[plan.key]=true end
+function M.accept(plan,bearing,settledOutsidePreferred)
+    if plan and (settledOutsidePreferred or not alignment.contains(plan.preferred,bearing)) then
+        fallbacks[plan.key]=true
+    end
 end
 return M

@@ -188,3 +188,49 @@ assert(#scopedLocal==2 and #scopedPartyCommands==2 and #scopedAllyCommands==2
     and #scopedNeighborCommands==1)
 selectors.bindWaypointScope(nil)
 print('PASS: IPC context send domains, sender exclusion, live selectors, and literal command transport')
+
+local alpha={id=501,name='Alpha',main_job='WAR'}
+local bravo={id=502,name='Bravo',main_job='WAR'}
+local function slot(player) return {name=player.name,mob={id=player.id}} end
+local roster={party1_leader=leader.id,p0=slot(leader),p1=slot(bravo),p2=slot(alpha)}
+local indexSender,indexLocal=client(leader,1,roster)
+local alphaClient,alphaCommands=client(alpha,1,{party1_leader=leader.id,p1=slot(leader)})
+local bravoClient,bravoCommands=client(bravo,1,{party1_leader=leader.id,p1=slot(leader)})
+globals={ipc_job_info={Alpha=alpha,Bravo=bravo}}
+for _,war in ipairs({alpha,bravo}) do
+    assert(ipc.receive(indexSender,'gbt-presence-v1 '..json.stringify({
+        name=war.name,id=war.id,zone=1,main_job=war.main_job,
+    })))
+end
+indexSender.ffxi.get_mob_by_id=function(id)
+    local player=id==alpha.id and alpha or id==bravo.id and bravo or leader
+    return {name=player.name,distance=100,valid_target=true,hpp=100}
+end
+local function deliverIndexed()
+    for _,receiver in ipairs({alphaClient,bravoClient,scopedAlly}) do
+        assert(ipc.receive(receiver,messages[#messages]))
+    end
+end
+local function participant(recipient) return recipient.is_participant end
+assert(ipc.send(indexSender,'zone','maxhp','war.1',nil,participant))
+deliverIndexed()
+assert(alphaCommands[1]=='maxhp' and #bravoCommands==0 and #indexLocal==0)
+assert(ipc.send(indexSender,'zone','nearest',{'war','~war.1'},nil,participant))
+deliverIndexed()
+assert(#alphaCommands==1 and bravoCommands[1]=='nearest')
+assert(ipc.send(indexSender,'party','second','war.2'))
+deliverIndexed()
+assert(bravoCommands[2]=='second')
+assert(ipc.send(indexSender,'all','except first','~war.1'))
+deliverIndexed()
+assert(#alphaCommands==1 and bravoCommands[3]=='except first' and indexLocal[1]=='except first')
+assert(not ipc.send(indexSender,'zone','nobody',{'war.3','~war.1'}))
+roster.party1_leader=bravo.id
+assert(ipc.send(indexSender,'zone','leader first','war.1'))
+deliverIndexed()
+assert(#alphaCommands==1 and bravoCommands[4]=='leader first')
+assert(ipc.send(indexSender,'zone','exclude self first','^war.1'))
+deliverIndexed()
+assert(#alphaCommands==1 and bravoCommands[5]=='exclude self first')
+globals=nil
+print('PASS: send indexes share party order, filter resolved recipients, and keep absent positive selectors empty')

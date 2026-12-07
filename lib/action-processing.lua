@@ -371,8 +371,31 @@ function sendObservedAction(category, resource, target, context, policy, pauseFo
     local targetMob=type(target)=='string' and windower.ffxi.get_mob_by_target(target)
     local targetId=type(target)=='number' and target or (targetMob and targetMob.id)
     if not targetId then return false,actionWait.result({outcome='failed'}) end
-    local followJob=pauseFollow and smartMove:cancelJob()
-    if not pauseFollow then smartMove:resetJitter() end
+    local followJob
+    if pauseFollow then
+        local scope=require('./lib/target-selectors').waypointScopeForThread()
+        local hookJob=scope and scope.movementJob
+        if hookJob then
+            if smartMove.cancel or smartMove.shutting_down or smartMove.current~=hookJob then
+                return false,actionWait.result({outcome='failed'})
+            end
+            -- This command is running inside the movement job. Stop its run
+            -- while casting and let it resume the route when the hook returns.
+            windower.ffxi.run(false)
+            if category==actionCategories.SPELL then
+                -- Give the client time to settle after stopping autorun.
+                coroutine.sleep(2/3)
+                if smartMove.cancel or smartMove.shutting_down or smartMove.current~=hookJob then
+                    return false,actionWait.result({outcome='cancelled'})
+                end
+                if actionStateManager:isActing() then return false,actionWait.result({outcome='busy'}) end
+            end
+        else
+            followJob=smartMove:cancelJob()
+        end
+    else
+        smartMove:resetJitter()
+    end
     local record={validate=policy and policy.validate,require_landed=policy and policy.require_landed}
     local ok,err=pcall(targetedAction.send,category,resource,targetId,record)
     if not ok or not err then
@@ -733,8 +756,11 @@ local function getNextBattleAction(context)
                     context.effect_count            = 0     -- Current buff/effect count (e.g. you could have multiple Ballad effects at once)
                     context.member                  = nil   -- The result of a targeting enumerator
                     context.member_count            = 0     -- The count of members in the current search enumerator
+                    context.party_match             = nil   -- First member selected by partyNames or partyMatches
+                    context.party_matches           = {}    -- All members selected by partyNames or partyMatches
                     context.mob                     = nil   -- The result of a mob search iterator
                     context.mob_by_target           = nil   -- The result of a successful getMobByTarget operation
+                    context.nearest_mob             = nil   -- The result of a mobs in range search
                     context.point                   = nil   -- The result of a position lookup
                     context.result                  = nil   -- The result of the latest arrayiterator operation
                     context.player_result           = nil   -- The result of the latest find player operation

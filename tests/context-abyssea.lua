@@ -4,19 +4,25 @@ local Weakness=require('./lib/abyssea-weakness')
 local Red=require('./lib/abyssea-red')
 Weakness.clear()
 local target={id=200,index=2,hpp=90,spawn_type=16,status=1,name='NM'}
-local plan={enabled=true,all_ws={'Cyclone','Energy Drain'}}
+local plan={enabled=true,all_ws={'Cyclone','Energy Drain'},is_active='not enemyActionInProgress()'}
 local context={bt=target,vars=setmetatable({},{__index=function() error('helper must not read action variables') end}),
     player={main_job_id=1,main_job_level=99},log=function() end}
 local validation,attempt
 local zone=218
 local main={id=1,bagId=0,localId=1,item={skill=2}}
 local available=true
+local enemyBusy,busyOnDispatch=false,false
+local reloadOnDispatch=false
+context.enemyActionInProgress=function() return enemyBusy end
 context.usableWeaponSkills=function(names) return available and names or {} end
 context.canUseWeaponSkill=function() return true end
 context.useWeaponSkill=function(name,validate,requireLanded,targetId)
     assert(requireLanded,'proc attempts must require a confirmed intended-target hit')
     assert(targetId==200,'proc request must explicitly target its battle target, independent of cursor')
-    attempt=name; validation=validate; return true
+    attempt=name; validation=validate
+    if reloadOnDispatch then return false,{dispatched=false,outcome='reloaded'} end
+    if busyOnDispatch then enemyBusy=true end
+    return validate()
 end
 local env=setmetatable({writeDebug=function() end,context=context,
     variableValues=require('./lib/variable-values'),
@@ -29,8 +35,24 @@ local expressions=assert(source:match('(context.execute = function%(code, %.%.%.
 local expressionChunk=assert(loadstring(expressions))
 setfenv(expressionChunk,setmetatable({context=context,executionFactory=dofile('lib/execution-factory.lua')},{__index=_G}))
 expressionChunk()
+enemyBusy=true
 context.abyssea.runRedProc(plan)
-assert(attempt=='Cyclone' and validation())
+assert(not attempt,'an enemy action must hold red proc attempts')
+enemyBusy=false;busyOnDispatch=true
+context.abyssea.runRedProc(plan)
+assert(attempt=='Cyclone' and not validation(),'an enemy action must cancel a queued red proc attempt')
+attempt=nil;enemyBusy=false;busyOnDispatch=false;reloadOnDispatch=true
+context.abyssea.runRedProc(plan)
+assert(attempt=='Cyclone')
+attempt=nil;reloadOnDispatch=false
+context.abyssea.runRedProc(plan)
+assert(attempt=='Cyclone' and validation(),'a held or unsent weapon skill cancelled by reload must remain next')
+plan.weapon_set_name='weapons.LOW'
+context.selected_set='weapons.LOW'
+plan.is_active='(...).weapon_set_name == selected_set'
+assert(validation(),'activation expressions receive the request configuration')
+context.selected_set='weapons.HIGH'
+assert(not validation(),'the queued request holds its original set even before equipment changes')
 context.search_enabled=true
 plan.is_active='search_enabled'
 assert(validation())

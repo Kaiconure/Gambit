@@ -152,8 +152,8 @@ print('PASS: engagement command expressions compile with the scheduler return pr
 local full=alignment.parse('side')
 local plan={full=full,preferred=alignment.slice(full,1,2),count=2,key='roster-1'}
 env.partyAlignment={plan=function(_,spec)if not spec.exact and not spec.free then return plan end end,
- accept=function(p,bearing)
-  if not alignment.contains(p.preferred,bearing)then p.preferred=p.full;p.fallback=true end
+ accept=function(p,bearing,settledOutsidePreferred)
+  if settledOutsidePreferred or not alignment.contains(p.preferred,bearing)then p.preferred=p.full;p.fallback=true end
  end}
 env.require=function(name)if name=='./lib/party-alignment'then return env.partyAlignment end;return require(name)end
 local options={distribute=true}
@@ -205,3 +205,28 @@ end
 assert(context.align(mob,'side',10,3,false,0.33,options))
 assert(#attempts==1 and attempts[1].y>0)
 print('PASS: a slice on the opposite side preserves valid positioning and same-side distance corrections')
+
+-- Stacked clients at the shared slice boundary should choose separate positions,
+-- including after an initial distance-priority arrival before IPC synchronized.
+me.id=10
+local peer={id=11,x=0,y=0,valid_target=true}
+context.pinfo={Peer={mob=peer}}
+for _,angle in ipairs({'aft','aside'}) do
+ local destinations={}
+ full=alignment.parse(angle)
+ for index=1,2 do
+  plan={full=full,preferred=alignment.slice(full,index,2),count=2,key=angle,members={'Peer'}}
+  me.x,me.y=-10,0
+  peer.x,peer.y=me.x,me.y
+  attempts={};clock=0;context.action={}
+  local distancePriority={distribute=true,distance_priority=true,arrived=true}
+  assert(not context.aligned(mob,angle,10,0.5,distancePriority))
+  assert(context.align(mob,angle,10,3,false,0.5,distancePriority))
+  assert(#attempts==1 and contains(angle,alignment.bearing(mob,me)))
+  destinations[index]=me.y
+  assert(context.aligned(mob,angle,10,0.5,distancePriority))
+ end
+ assert(destinations[1]*destinations[2]<0)
+ assert(math.abs(destinations[1])<2 and math.abs(destinations[2])<2)
+end
+print('PASS: stacked party members spread within aft and aside while unstacked distance-priority alignment can hold')

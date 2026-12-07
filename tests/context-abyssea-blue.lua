@@ -13,12 +13,16 @@ local context={bt=target,player={main_job_id=1,main_job_level=99},log=function()
     useWeaponSkill=function(name,validate,strict,id)
         assert(name=='Bow' and strict and id==200);attempts=attempts+1;validator=validate;return true
     end}
+local enemyBusy=false
 local env=setmetatable({writeDebug=function() end,context=context,variableValues=require('./lib/variable-values'),
     inventory={find_equipment_in_slot=function(slot) return gear[slot] end},findWeaponSkill=function(name) return resources[name] end,
     windower={ffxi={get_info=function() return {zone=zone} end,get_mob_by_target=function() return nil end,get_mob_by_id=function() return target end}}},{__index=_G})
 local chunk=assert(loadstring(body));setfenv(chunk,env);chunk()
-local config={all_ws={'Dagger','Bow'}}
+local config={all_ws={'Dagger','Bow'},is_active=function() return not enemyBusy end}
 Weakness.update(218,target,'archery',false,nil,'blue')
+enemyBusy=true
+context.abyssea.runBlueProc(config);assert(attempts==0,'an enemy action must hold blue proc attempts')
+enemyBusy=false
 context.abyssea.runBlueProc(config);assert(attempts==1 and validator())
 gear.ammo.localId=4;assert(not validator(),'queued ranged WS must guard ammunition identity')
 gear.ammo.localId=3

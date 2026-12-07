@@ -1,0 +1,41 @@
+{
+  "vars": {
+    "tank_alignment": {
+      "angle": null
+    }
+  },
+  "contributions": [
+    {
+      "slot": "battle-setup, idle-setup, pull-setup",
+      "for": ["fighters"],
+      "actions": [
+        {
+          "scope": "expression",
+          "scope_expression": "isPrimaryTank()",
+          "when": ["isPrimaryTank()"],
+          "commands": [
+            "log(_tgold('Obtained tank status!'))",
+            "setVar('frontline_engagement.angle', getVar('tank_alignment.angle'))"
+          ],
+          "else": ["true"],
+          "frequency": 0,
+          "miss_frequency": 0,
+          "delay": 0
+        },
+        {
+          "scope": "expression",
+          "scope_expression": "isPrimaryTank()",
+          "when": ["not isPrimaryTank()"],
+          "commands": [
+            "log(_tgreen('Lost tank status!'))",
+            "getVar('frontline_engagement.angle') ~= getOriginalVar('frontline_engagement.angle') and setVar('frontline_engagement.angle', getOriginalVar('frontline_engagement.angle'))"
+          ],
+          "else": ["true"],
+          "frequency": 0,
+          "miss_frequency": 0,
+          "delay": 0
+        }
+      ]
+    }
+  ]
+}

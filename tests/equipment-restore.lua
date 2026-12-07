@@ -1,7 +1,8 @@
 local inventory=require('./lib/inventory')
 local copy=require('./lib/variable-values').copy
 local calls={}
-local items={equipment={left_ring=1,left_ring_bag=8},wardrobe={[1]={id=101},[2]={id=202}}}
+local items={equipment={left_ring=1,left_ring_bag=8},
+    wardrobe={[1]={id=101,count=1},[2]={id=202,count=1}}}
 resources={items={[101]={id=101},[202]={id=202}}}
 findItem=function(query)
     if type(query)=='table' then query=query.name end
@@ -32,6 +33,12 @@ local function context()
 end
 local pre=context()
 local set={ring1={name='Roll Ring'},meta={stop=true,note='retained'}}
+items.wardrobe[1].count=0
+assert(not pre.equipPush(set) and #calls==0)
+assert(#vars._.eq_stack==1 and next(vars._.eq_stack[1].removed)==nil)
+pre.equipPop()
+assert(#vars._.eq_stack==0)
+items.wardrobe[1].count=1
 assert(pre.equipPush(set)==1)
 assert(set.meta.stop and set.meta.note=='retained' and set.meta.slot==nil)
 assert(calls[1][1]==2 and calls[1][2]==13 and calls[1][3]==8)

@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.8.0'
+__version = '1.0.8.3'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -381,8 +381,7 @@ local function enhancedAggroActive()
 end
 
 local function configurePartyAggro()
-    local zone = globals.logged_in and enhancedAggroActive()
-        and globals.currentZone
+    local zone = globals.logged_in and globals.currentZone
     partyAggro.configure(zone and zone.id > 0 and zone.id or nil)
     return zone and zone.id > 0
 end
@@ -464,6 +463,7 @@ windower.register_event('zone change', function(zone_id)
 
     -- Clear tracking info
     actionStateManager:clearOthersSpells()
+    actionStateManager:clearEnemyActionsInProgress()
     actionStateManager:clearTrackedTrustBuffs()
 
     local player = windower.ffxi and windower.ffxi.get_player()
@@ -560,6 +560,14 @@ windower.register_event('load', function()
             player=windower.ffxi.get_player,
             me=function() return windower.ffxi.get_mob_by_target('me') end,
             mob=windower.ffxi.get_mob_by_id,
+            targetId=function()
+                local target=windower.ffxi.get_mob_by_target('t')
+                if target and target.spawn_type==SPAWN_TYPE_MOB and target.valid_target and target.hpp>0 then
+                    return target.id
+                end
+                target=globals.target and globals.target:mob()
+                return target and target.id
+            end,
             zone=function() local info=windower.ffxi.get_info();return info and info.zone end,
             cancelMovement=function() smartMove:cancelJob(nil,true,reactionMovementOwner) end,
             cancelReactionMovement=function(jobId) smartMove:cancelJob(jobId,true,reactionMovementOwner) end,
@@ -571,7 +579,12 @@ windower.register_event('load', function()
                 local heading,delta=directionality.faceTarget(actor,true)
                 if heading and delta>math.rad(5) then windower.ffxi.turn(heading) end
             end,
-            restore=function(id)
+            restore=function(id,targetOnly)
+                if targetOnly then
+                    local target=windower.ffxi.get_mob_by_target('t')
+                    if target and target.spawn_type==SPAWN_TYPE_MOB then directionality.faceTarget(target) end
+                    return
+                end
                 local target=windower.ffxi.get_mob_by_target('bt')
                 if target and target.id==id then directionality.faceTarget(target) end
             end,
@@ -599,7 +612,9 @@ windower.register_event('load', function()
         end,
         schedule=function(fn,delay) return coroutine.schedule(fn,delay) end,
         report=function(message) writeError('[events] '..message) end,
-        notifyWeakness=function(message) writeMessage('[abyssea] '..message) end,
+        notifyWeakness=function(message,confirmed)
+            writeMessage('[abyssea] '..message,confirmed and Colors.green or Colors.gold)
+        end,
         announce=function(message) writeMessage('[events] '..message) end,
         debug=function(message) writeDebug('[events] '..message) end,
         diagnostic=function(message) printDebug('[events] %s',message) end,
@@ -783,6 +798,7 @@ end)
 
 windower.register_event('logout', function()
     keyBroadcast.reset()
+    actionStateManager:clearEnemyActionsInProgress()
     actionStateManager:clearTrackedTrustBuffs()
     contextSend.reset(windower)
     partyAggro.reset()

@@ -167,7 +167,7 @@ function PanelContext.attach(context,canShareClaim,aggroEntries)
             end
             local distance=entry.distance and (' · '..context.color_number(('%.1fy'):format(entry.distance))) or ''
             local expiry=entry.remaining and (' · '..context.color_number(('%ds'):format(entry.remaining))) or ''
-            if enhanced ~= false then mob = mob .. ' → ' .. actor(entry.target_id,entry.target_name) end
+            if enhanced ~= false or entry.target_id then mob = mob .. ' → ' .. actor(entry.target_id,entry.target_name) end
             lines[#lines+1]=('%s · %s%s%s'):format(mob,details,distance,expiry)
         end
         return lines

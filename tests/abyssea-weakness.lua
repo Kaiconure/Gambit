@@ -6,7 +6,7 @@ local listeners,sent={},{}
 local notifications={}
 local packet
 local service={deps={clock=function() return now end,
-    notifyWeakness=function(message) notifications[#notifications+1]=message end,
+    notifyWeakness=function(message,confirmed) notifications[#notifications+1]={message=message,confirmed=confirmed} end,
     packets={parse=function() return packet end},
     windower={ffxi={get_info=function() return {zone=zone} end,
         get_mob_by_id=function(id) if id==mob.id then return mob end end},
@@ -19,12 +19,14 @@ end
 -- Values and trailing actor bytes retained from the Altepa discovery captures.
 incoming(40115,8)
 assert(Weakness.get(zone,mob).red.element=='darkness' and #sent==1)
+assert(notifications[1].confirmed==false)
 service.weaknessText('The fiend appears vulnerable to darkness elemental weapon skills!')
 assert(#sent==1,'packet and text must deduplicate')
 incoming(40109,218,string.rep('\0',30)..'Aidelle\0\0\0')
 incoming(40112,218)
 assert(Weakness.get(zone,mob).red.triggered and Weakness.get(zone,mob).red.actor=='Aidelle')
 assert(#sent==2)
+assert(notifications[2].confirmed==true)
 -- Receiving a peer observation never rebroadcasts it.
 listeners['ipc message'](sent[2]); assert(#sent==2)
 service.weaknessClear()
@@ -132,11 +134,13 @@ for i,fixture in ipairs(yellowFixtures) do
     assert(not record.red.triggered and not record.red.element,'yellow must never alter red observations')
     if i==1 then
         assert(record.yellow.triggered and record.yellow.actor=='Miyajima' and not record.yellow.element)
-        assert(#notifications==noticesBefore+1 and notifications[#notifications]:find('YELLOW PROC confirmed on Ansherekh by Miyajima.',1,true))
+        assert(#notifications==noticesBefore+1 and notifications[#notifications].confirmed==true
+            and notifications[#notifications].message:find('YELLOW PROC confirmed on Ansherekh by Miyajima.',1,true))
     else
         assert(record.yellow.element=='fire' and not record.yellow.triggered)
         assert(#sent==sentBefore+1,'repeated hint packets/text must deduplicate')
-        assert(#notifications==noticesBefore+1 and notifications[#notifications]:find('YELLOW PROC search: fire (Sharabha).',1,true),
+        assert(#notifications==noticesBefore+1 and notifications[#notifications].confirmed==false
+            and notifications[#notifications].message:find('YELLOW PROC search: fire (Sharabha).',1,true),
             'hint logging must be immediate and deduplicated, independent of search actions')
     end
     local update=sent[#sent];local count=#sent
@@ -144,7 +148,8 @@ for i,fixture in ipairs(yellowFixtures) do
     assert(#sent==count,'received yellow updates must not be rebroadcast')
     local remote=Weakness.get(zone,mob)
     assert(remote.yellow.triggered==record.yellow.triggered and remote.yellow.element==record.yellow.element)
-    assert(notifications[#notifications]:find('[IPC]',1,true))
+    assert(notifications[#notifications].message:find('[IPC]',1,true))
+    assert(notifications[#notifications].confirmed==(i==1))
     local notices=#notifications;listeners['ipc message'](update)
     assert(#notifications==notices,'duplicate IPC must not repeat detection output')
 end

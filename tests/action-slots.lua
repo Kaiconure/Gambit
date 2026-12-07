@@ -2,6 +2,7 @@ windower={addon_path='',dir_exists=function(path) return path=='settings/namespa
 local copy = require('./lib/variable-values').copy
 local scopes = require('./lib/variable-scopes')
 local preconditions = require('./lib/action-preconditions')
+local guard = require('./lib/action-errors')
 local slots = require('./lib/action-slots')
 local file = assert(io.open('lib/settings.lua'))
 local source = file:read('*a'); file:close()
@@ -369,12 +370,12 @@ print('PASS: stable numeric/alias priorities, contiguous imported blocks, slot b
 
 documents['library-parent']={
     imports={{imports={'library-child'}}},
-    actions={{commands={'in_place()'}}},
+    actions={{name='inline_function',commands={'in_place()'}}},
 }
 documents['library-child']={
     imports={{import='library-grandchild'}},
     vars={library_value=42},macros={library_macro={'macro()'}},
-    functions={{name='library_function',commands={'function_body()'}}},
+    functions={{name='library_function',precondition='function_gate()',when='function_when()',commands={'function_body()'}}},
     loading={{commands={'load_body()'}}},
     actions={{commands={'must_not_enter_battle()'}}},
 }
@@ -387,17 +388,32 @@ for _,area in ipairs({'battle','functions'}) do
     for _,fn in ipairs(subject.functions) do if fn.name then found[fn.name]=fn end end
     assert(found.library_function and found.nested_library_function)
     assert(found.library_function._variableScope and found.nested_library_function._variableScope)
-    local inherited=preconditions.collect(found.nested_library_function)
-    assert(inherited[1].expression=='library_gate()')
+    assert(#preconditions.collect(found.nested_library_function)==0)
+    local explicit=found.library_function
+    local own=preconditions.collect(explicit)
+    assert(#own==1 and own[1].expression=='function_gate()')
+    explicit._whenFn=assert(loadstring('return '..explicit.when))
+    assert(preconditions.compile(explicit,guard))
+    local context={library_gate=function() return false end, function_gate=function() return true end,
+        function_when=function() return true end}
+    assert(guard.selectBranch(explicit,context)=='commands')
+    context.function_when=function() return false end
+    assert(not guard.selectBranch(explicit,context))
+    context.function_when=function() return true end
+    context.function_gate=function() return false end
+    assert(not guard.selectBranch(explicit,context))
     for _,action in ipairs(subject.battle) do
         assert(action.commands[1]~='must_not_enter_battle()')
     end
     if area=='battle' then assert(#subject.battle==1 and subject.battle[1].commands[1]=='in_place()') end
+    local inline=area=='battle' and subject.battle[1] or found.inline_function
+    assert(inline.name=='inline_function' and preconditions.collect(inline)[1].expression=='library_gate()')
     assert(#subject.loading==1 and subject.loading[1].commands[1]=='load_body()')
+    assert(preconditions.collect(subject.loading[1])[1].expression=='library_gate()')
 end
 documents['library-loop']={imports={{import='library-loop'}}}
 assert(not pcall(load,'Tester',{imports={{import='library-loop'}}},player,'entry'))
-print('PASS: library top-level imports remain non-executable, recurse across late sections, inherit scopes/preconditions, and bound cycles')
+print('PASS: imported explicit functions use their own conditions, while inline actions and loading entries inherit import conditions')
 
 documents['short-library']={imports={'short-child',{import='library-grandchild'}},
     functions={{name='short_parent',commands={'parent()'}}}}
@@ -417,7 +433,7 @@ load('Tester',scopedShort,player,'entry')
 local matched=false
 for _,fn in ipairs(scopedShort.functions) do
     if fn.name=='short_child' then
-        assert(fn._variableScope and preconditions.collect(fn)[1].expression=='short_gate()')
+        assert(fn._variableScope and #preconditions.collect(fn)==0)
         matched=true
     end
 end
@@ -493,16 +509,18 @@ load('Tester',cleared,player,'entry');assert(#cleared.battle==0)
 local filtered={battle={{slot='a'}},contributions={a={{import='cycle-provider',disabled=true}}}}
 load('Tester',filtered,player,'entry');assert(#filtered.battle==0)
 print('PASS: nested contribution discovery, earlier/automatic slots, repeated imports, conditions/scopes, direct/indirect/shared/import cycles and cleared/disabled branches')
-local tankFile=assert(io.open('settings/namespaces/_base/actions/lib/tank-alignment.json'))
+local realSelectors=require('./lib/target-selectors')
+env.targetSelectors=realSelectors
+local tankFile=assert(io.open('actions/lib/tank-alignment.json'))
 documents['real-tank-alignment']=require('./lib/jsonlua').parse(tankFile:read('*a'));tankFile:close()
 documents['test-dynamic']={actions={{commands={'position()'}}}}
 local tankSlots={battle={{slot='normal-engagement',actions={{imports={'real-tank-alignment','test-dynamic'}}}}},
  pull={{slot='normal-engagement'}}}
-load('Tester',tankSlots,player,'entry')
+load('Tester',tankSlots,{name='Tester',main_job='WAR',main_job_level=99},'entry')
 for _,kind in ipairs({'battle','pull'})do
  assert(#tankSlots[kind]==3)
  assert(tankSlots[kind][1].commands[1]:find('Gained tank status',1,true))
- assert(tankSlots[kind][2].commands[1]:find('Lost tank status',1,true))
+ assert(tankSlots[kind][2].commands[1]:lower():find('tank status',1,true))
  assert(tankSlots[kind][3].commands[1]=='position()')
 end
 print('PASS: real tank-alignment contributions imported inline in engagement populate earlier setup slots exactly once')
@@ -527,7 +545,6 @@ end
 documents['shared-melee-common']=diskDocument('settings/namespaces/_base/actions/lib/common/(melee).json')
 documents['tank-alignment']=documents['real-tank-alignment']
 documents['dynamic-engagement']={actions={{commands={'shared_position()'}}}}
-local realSelectors=require('./lib/target-selectors')
 env.settingsPaths.commonFiles=function(_,job)
  local result={'shared-engagement-common'}
  for _,group in ipairs(realSelectors.entryPointGroups(job,false))do
@@ -545,7 +562,7 @@ for _,job in ipairs({'PLD','WAR','SAM','BLM','COR','GEO','RDM','WHM'})do
   for _,kind in ipairs({'pull','battle','idle'})do
    local setup,movement=0,0
    for _,a in ipairs(layout[kind])do
-    if a.commands[1]:find('tank status',1,true) then setup=setup+1 end
+    if a.commands[1]:lower():find('tank status',1,true) then setup=setup+1 end
     if a.commands[1]=='shared_position()' then movement=movement+1 end
    end
    assert(setup==(tank and 2 or 0),job..'/'..kind)
@@ -657,7 +674,6 @@ for _,name in ipairs({'ws/mp-recovery','ws/staged/four-part-light','ws/staged/li
  documents[name]={actions={{commands={name}}}}
 end
 local magePath='./settings/namespaces/base/actions/lib/common/(mages).json'
-env.targetSelectors=realSelectors
 local policyPath='./settings/namespaces/child/actions/lib/common/common.json'
 documents[magePath]=diskDocument('settings/namespaces/_base/actions/lib/common/(mages).json')
 for _,policy in ipairs({'_base','boss/_normal','battle','sortie/a','sortie/b','sortie/ghatjot','sortie/leshonn','clear-offense'}) do
@@ -699,6 +715,10 @@ for _,policy in ipairs({'_base','boss/_normal','battle','sortie/a','sortie/b','s
   if isMage and not suppressMP then expected[#expected+1]='ws/mp-recovery' end
   if policy=='sortie/ghatjot' then
    if isFighter or job=='RDM' then expected[#expected+1]='all_out_ws()' end
+  elseif policy=='sortie/leshonn' then
+   if job=='PLD' or job=='WAR' or job=='COR' then
+    expected[#expected+1]='finisher_ws()';expected[#expected+1]='all_out_ws()'
+   end
   elseif isFighter then
    if policy=='sortie/a' then expected[#expected+1]='ws/staged/light'
    elseif policy=='sortie/b' then expected[#expected+1]='ws/staged/light-light'

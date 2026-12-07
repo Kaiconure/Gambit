@@ -27,6 +27,10 @@ function Session:submit(operations)
     for _,op in ipairs(operations) do self.planned[op.slot]=copy(op) end
     return #operations
 end
+function Session:buffGearSlots()
+    local locks=self.manager.locks
+    if locks and next(locks.buffGear) then return locks:buffGearSlots(self.manager.queue:view()) end
+end
 function Session:canEquip()
     local available=not self.manager.canEquip or self.manager:canEquip()
     return available and self.equipmentEpoch==(self.manager.equipmentEpoch or 0)

@@ -254,10 +254,6 @@ handlers['waypoint'] = function(args)
 end
 
 handlers['aggrolist'] = function()
-    if not settings or not settings.enhancedAggroDetection then
-        writeMessage('Enhanced aggro detection is off. Enable it with gbt config -enhanced-aggro on.')
-        return
-    end
     local ffxi=windower.ffxi
     local player, party=ffxi.get_player(),ffxi.get_party()
     if not player or not party then
@@ -266,8 +262,7 @@ handlers['aggrolist'] = function()
     end
     partyInfo:refresh(player,party,true)
     local aggro=require('./lib/party-aggro')
-    local active=aggro.enhancedActive(settings,globals.currentZone,player)
-    local entries=aggro.list(ffxi,partyInfo,os.time(),active,settings)
+    local entries=aggro.list(ffxi,partyInfo,os.time())
     if #entries==0 then
         writeMessage('No mobs currently qualify as party aggro.')
         return
@@ -1469,13 +1464,12 @@ handlers['config'] = function(args)
         local enabled = value == 'on'
         if (enabled or value == 'off') and settings.enhancedAggroDetection ~= enabled then
             settings.enhancedAggroDetection = enabled
-            require('./lib/party-aggro').reset()
             hasChanges = true
         end
         local status = settings.enhancedAggroDetection and text_green('on') or text_red('off')
         if settings.enhancedAggroDetection and not require('./lib/party-aggro').enhancedActive(
             settings, globals.currentZone, windower.ffxi.get_player()) then
-            status = status .. ' (paused for this activity)'
+            status = status .. ' (target filter paused for this activity)'
         end
         writeMessage(('Enhanced aggro detection: %s'):format(status))
     end

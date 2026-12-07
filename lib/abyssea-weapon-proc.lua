@@ -11,18 +11,6 @@ function Rotation.validate(config,color)
     assert(config.enabled==nil or type(config.enabled)=='boolean','Invalid '..color..' proc enabled: expected boolean')
     assert(config.allow_outside_abyssea==nil or type(config.allow_outside_abyssea)=='boolean',
         'Invalid '..color..' proc allow_outside_abyssea: expected boolean')
-    local condition=config.is_active
-    assert(condition==nil or type(condition)=='function' or type(condition)=='string' or type(condition)=='table',
-        'Invalid '..color..' proc is_active: expected expression string, array of strings, or function')
-    if type(condition)=='table' then
-        local count=0
-        for key,value in pairs(condition) do
-            assert(type(key)=='number' and key%1==0 and key>=1 and key<=#condition and type(value)=='string',
-                'Invalid '..color..' proc is_active: expected contiguous array of expression strings')
-            count=count+1
-        end
-        assert(count==#condition,'Invalid '..color..' proc is_active: expected contiguous array of expression strings')
-    end
     assert(config.on_stagger==nil or config.on_stagger=='stop' or config.on_stagger=='full_rotation',
         'Invalid '..color..' proc on_stagger: expected stop or full_rotation')
     for _,field in ipairs({'swap_delay','empty_pass_delay','refresh_delay','equip_timeout'}) do
@@ -124,7 +112,8 @@ function Rotation.step(config,target,observation,deps,policy)
                     state.waitReason=nil
                     state.diagnostic=nil
                     deps.log('Using '..policy.color:upper()..' PROC weapon skill:',name)
-                    local landed=deps.use(name)
+                    local landed,withheld=deps.use(name)
+                    if withheld then return end
                     -- Track attempts for rotation order, not elimination. Even a
                     -- miss/unknown result advances the pass and is retried later.
                     state.used[name]=true

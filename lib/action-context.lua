@@ -14,6 +14,7 @@ local magicBurst = require('./lib/magic-burst')
 local magicSkills = require('./meta/magic-skills')
 local cureSpell = require('./lib/cure-spell')
 local targetMetadata = require('./lib/target-metadata')
+local partyAggro = require('./lib/party-aggro')
 -- Keep related dependencies together to stay below Lua 5.1's 60-upvalue limit.
 local equipmentHelpers = {
     restore = require('./lib/equipment/restore'),
@@ -21,7 +22,6 @@ local equipmentHelpers = {
     slotInfo = require('./lib/equipment/slot-info'),
 }
 local checklist = require('./lib/checklist')
-local offensiveMagicExceptions = require('./meta/offensive-magic-exceptions')
 
 -- A mob need not have observed buffs yet. Resource objects have an ID but
 -- no mob index, so they remain valid spell/ability arguments rather than targets.
@@ -1024,6 +1024,64 @@ local function createMemberNamesExpression(context, names)
 end
 -----------------------------------------------------------------------------------------
 -- 
+local function setAggroFinders(context, findMobMatching)
+    local function matchingMembers(targets)
+        local id = type(targets) == 'table' and targets.id or targets
+        local expression
+        if type(id) == 'number' then
+            if id < 1 or id > 0xFFFFFFFF or id % 1 ~= 0 then return {} end
+            expression = ('id == %.0f'):format(id)
+        elseif targets == nil then
+            expression = 'true'
+        else
+            local selectors = type(targets) == 'string' and {targets} or targets
+            if type(selectors) ~= 'table' or #selectors == 0 then return {} end
+            expression = createMemberNamesExpression(context, selectors)
+        end
+        local members = {}
+        for _, member in ipairs(enumerateContextByExpression(context, ALL_MEMBER_FIELD_NAMES, expression)) do
+            if member.id and not member.is_dead then members[member.id] = member end
+        end
+        return members
+    end
+
+    context.findMemberTargetedBy = function(enemy, targets)
+        context.member = nil
+        local id = type(enemy) == 'table' and enemy.id or enemy
+        if type(id) ~= 'number' then return end
+        local target = partyAggro.directTarget(id)
+        if not target then return end
+        local live = windower.ffxi.get_mob_by_id(id)
+        if live and (live.status == 2 or live.status == 3 or (live.valid_target
+            and (live.spawn_type ~= SPAWN_TYPE_MOB or live.charmed or not live.hpp
+                or live.hpp <= 0 or not partyInfo:canShareClaimOnMob(live)))) then return end
+        context.member = matchingMembers(targets)[target]
+        return context.member
+    end
+
+    context.findMobTargeting = function(targets, options)
+        context.mob, context.member = nil, nil
+        if options ~= nil and type(options) ~= 'table' then return end
+        local members = matchingMembers(targets)
+        if not next(members) then return end
+
+        local mobs, victims = {}, {}
+        for id, target in partyAggro.directTargets() do
+            if members[target] then
+                local mob = windower.ffxi.get_mob_by_id(id)
+                if mob and mob.valid_target and mob.status ~= 2 and mob.status ~= 3
+                    and not mob.charmed and type(mob.distance) == 'number' then
+                    mobs[#mobs + 1] = mob
+                    victims[id] = members[target]
+                end
+            end
+        end
+        local mob = findMobMatching(nil, options, nil, nil, mobs)
+        if mob then context.member = victims[mob.id] end
+        return mob, context.member
+    end
+end
+
 local function setPartyEnumerators(context)
     -- Expression selectors reserve only the final table for ordering options;
     -- preceding arguments retain their string.format positions, including nils.
@@ -1076,22 +1134,34 @@ local function setPartyEnumerators(context)
         return tank==context.me or (tank and tank.id~=nil and context.me.id~=nil
             and tank.id==context.me.id) or false
     end
-    -- Pure selector queries: no member-enumerator or selected-target side effects.
-    context.partyNames = function(targets)
-        return targetSelectors.orderedNames(context, targets)
+    -- Selector queries leave the member enumerator and selected target alone.
+    local function resolvePartyMatches(targets)
+        local matches = targetSelectors.orderedMembers(context, targets)
+        context.party_match = matches[1]
+        context.party_matches = matches
+        return matches
     end
-    context.partyMatches = function(targets, member)
-        member=member or context.me
-        if not member or type(member.name)~='string' then return false end
-        for _,name in ipairs(targetSelectors.orderedNames(context, targets)) do
-            if name:lower()==member.name:lower() then return true end
+    context.partyNames = function(targets)
+        local names = {}
+        for index, match in ipairs(resolvePartyMatches(targets)) do
+            names[index] = match.name or match.mob.name
+        end
+        return names
+    end
+    local function matchesPartyMember(matches, member)
+        if not member or type(member.name) ~= 'string' then return false end
+        local name = member.name:lower()
+        for _, match in ipairs(matches) do
+            local matchName = match.name or match.mob.name
+            if matchName:lower() == name then return true end
         end
         return false
     end
+    context.partyMatches = function(targets, member)
+        return matchesPartyMember(resolvePartyMatches(targets), member or context.me)
+    end
     context.selfMatches = function(...)
-        -- A simplification wrapper for checking yourself against a match
-        local targets = varargs({...})
-        return context.partyMatches(targets)
+        return matchesPartyMember(targetSelectors.orderedMembers(context, varargs({...})), context.me)
     end
 
     -----------------------------------------------------------------------------------------
@@ -1676,9 +1746,10 @@ end
 
 -----------------------------------------------------------------------------------------
 -- 
-local function setEnumerators(context)
+local function setEnumerators(context, findMobMatching)
     setPartyEnumerators(context)
     setArrayEnumerators(context)
+    setAggroFinders(context, findMobMatching)
 end
 
 -----------------------------------------------------------------------------------------
@@ -2318,8 +2389,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     movementReservations.attach(context, function() smartMove:cancelJob() end)
     local reactions=require('./lib/reactions')
     local movementAvailable=context.movementAvailable
-    context.movementAvailable=function()
-        return not reactions.blocksMovement() and movementAvailable()
+    context.movementAvailable=function(target)
+        return not reactions.blocksMovement(target and target.id) and movementAvailable()
     end
     context.reactions={faceAway=reactions.faceAway,release=reactions.release,
         active=reactions.active,state=reactions.state,suppresses=reactions.suppresses,handle=reactions.handle}
@@ -2735,7 +2806,12 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     -- calls are covered by the same restore point, including phase-local plans.
     context.equipPush = function(...)
         context.equipment_set = nil
-        local snapshot=inventory.snapshot_equipment()
+        local captured,snapshot=pcall(inventory.snapshot_equipment)
+        if not captured then
+            pcall(writeError,'Equipment push skipped: '..tostring(snapshot))
+            table.insert(context.vars._.eq_stack,{removed={}})
+            return
+        end
         local hasGear=select('#',...)>0
         local count=0
         if hasGear then
@@ -3121,14 +3197,32 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         local info=windower.ffxi.get_info()
         return variableValues.copy(require('./lib/abyssea-weakness').get(info and info.zone,target or context.bt))
     end
+    local function procActivationCheck(config, color)
+        local condition = config.is_active
+        local kind = type(condition)
+        local field = 'Invalid '..color..' proc is_active: '
+        assert(condition == nil or kind == 'function' or kind == 'string' or kind == 'table',
+            field..'expected expression string, array of strings, or function')
+        if kind == 'table' then
+            local count = 0
+            for key, value in pairs(condition) do
+                assert(type(key) == 'number' and key % 1 == 0 and key >= 1 and key <= #condition and type(value) == 'string',
+                    field..'expected contiguous array of expression strings')
+                count = count + 1
+            end
+            assert(count == #condition, field..'expected contiguous array of expression strings')
+        end
+        return function()
+            if config.enabled == false then return false end
+            local current = config.is_active
+            if current == nil then return true end
+            if type(current) == 'function' then return current() end
+            return context.evaluateAll(current, config)
+        end
+    end
     local function runWeaponProc(config,policy,color)
         policy.validate(config)
-        local function active()
-            if config.enabled==false then return false end
-            if config.is_active==nil then return true end
-            if type(config.is_active)=='function' then return config.is_active() end
-            return context.evaluateAll(config.is_active)
-        end
+        local active=procActivationCheck(config,color)
         if not active() then return end
         local info=windower.ffxi.get_info()
         if not config.allow_outside_abyssea and not require('./lib/abyssea-weakness').isZone(info and info.zone) then return end
@@ -3204,10 +3298,13 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 local selected=current(slot)
                 local ammo=slot=='range' and current('ammo')
                 if not selected then return false end
-                return context.useWeaponSkill(name,function()
+                local blockedByCondition
+                local landed,result=context.useWeaponSkill(name,function()
                     local live=windower.ffxi.get_mob_by_id(target.id)
                     local observed=context.abyssea.getWeaknesses(target)
-                    if not live or live.id~=target.id or live.index~=target.index or live.hpp==0 or not active() then return false end
+                    if not live or live.id~=target.id or live.index~=target.index or live.hpp==0 then return false end
+                    blockedByCondition=not active()
+                    if blockedByCondition then return false end
                     local equipped=current(slot)
                     if not equipped or equipped.key~=selected.key then return false end
                     if slot=='range' then
@@ -3222,6 +3319,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     end
                     return false
                 end,true,target.id)
+                return landed,blockedByCondition or (result and not result.dispatched and result.outcome=='reloaded')
             end,
             allowed=function()
                 local live=windower.ffxi.get_mob_by_id(target.id)
@@ -3244,17 +3342,19 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context.abyssea.runYellowProc = function(config)
         local yellow=require('./lib/abyssea-yellow')
         yellow.validate(config)
+        local active=procActivationCheck(config,'yellow')
         local info=windower.ffxi.get_info()
         if not config.allow_outside_abyssea and not require('./lib/abyssea-weakness').isZone(info and info.zone) then return end
         local target=context.bt
         if not target then return end
         if config.ws_allow_list and not config.ws_allow_list[target.name] then return end
         if config.ws_black_list and config.ws_black_list[target.name] then return end
+        if not active() then return end
         local function allowed(name)
             -- Backline casters may have no game battle target. Validate the
             -- monster selected by Gambit rather than requiring melee engagement.
             local live=windower.ffxi.get_mob_by_id(target.id)
-            if config.enabled==false or not live or live.id~=target.id or live.index~=target.index or live.hpp==0 then return false end
+            if not live or live.id~=target.id or live.index~=target.index or live.hpp==0 then return false end
             local observed=context.abyssea.getWeaknesses(target)
             local weakness=observed and observed.yellow or {}
             if weakness.triggered and config.on_stagger~='full_rotation' then return false end
@@ -3292,11 +3392,14 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 end
                 return false
             end,
-            allowed=allowed,
+            allowed=function(name) return active() and allowed(name) end,
             use=function(name)
-                return context.useSpell(target,name,false,function()
-                    return allowed(name) and context.canUseSpell(name)
+                local blockedByCondition
+                local success,result=context.useSpell(target,name,false,function()
+                    blockedByCondition=not active()
+                    return not blockedByCondition and allowed(name) and context.canUseSpell(name)
                 end)
+                return success,result,blockedByCondition or (result and not result.dispatched and result.outcome=='reloaded')
             end,
         })
     end
@@ -3689,12 +3792,12 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     --------------------------------------------------------------------------------------
     -- Engage with the current cursor target or an explicit enemy, if idle.
     context.engage = function (target)
-        if reactions.blocksMovement() then return false end
+        local targetId = type(target) == 'table' and target.id or target
+        if reactions.blocksMovement(targetId) then return false end
         local player = windower.ffxi.get_player()
         if player and player.status == STATUS_IDLE then
             if target ~= nil then
-                local id = type(target) == 'table' and target.id or target
-                if type(id) ~= 'number' or not targetAndEngage(id) then return false end
+                if type(targetId) ~= 'number' or not targetAndEngage(targetId) then return false end
                 context.wait(1)
                 return true
             end
@@ -4216,15 +4319,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 if type(spell) ~= 'nil' then
                     spell = findSpell(spell)
                     if spell then
-                        -- We will identify offensive spells as those that can target an enemy but not a player.
-                        -- There's a bit of a gray area here, mainly around curative spells cast on undead, but
-                        -- this logic should be correct in 99% of cases or more.
                         local suppress = (context.vars.__suppress_offensive_magic or reactions.suppresses('offensive_magic')) and
-                            not offensiveMagicExceptions[spell.id] and
-                            spell.targets.Enemy and 
-                            not spell.targets.Self and
-                            not spell.targets.Party and
-                            not spell.targets.Ally
+                            reactions.isOffensiveSpell(spell)
 
                         if not suppress then
                             local canUse, recast = canUseSpell(player, spell, recasts)
@@ -4550,9 +4646,9 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
     --------------------------------------------------------------------------------------
     --
-    local function alignmentPositionMatches(target, spec, distance, position, tolerance, options)
+    local function alignmentPositionMatches(target, spec, distance, position, tolerance, options, spreading)
         if not target or not position then return false end
-        local arrived = options and options.distance_priority and options.arrived
+        local arrived = not spreading and options and options.distance_priority and options.arrived
         local bearing = alignment.bearing(target, position)
         -- Use the nearest allowed position so arrival tolerance also applies at
         -- arc boundaries. A strict angular check can repeatedly reject a move
@@ -4565,12 +4661,28 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         return matches
     end
 
+    local alignmentSpacing = 1.25
+    local function stackedWithAlignmentPeer(me, plan)
+        if not me or not context.pinfo then return false end
+        for _, name in ipairs(plan.members or {}) do
+            local member = context.pinfo[name]
+            local mob = member and member.mob
+            if mob and mob.id ~= me.id and mob.valid_target and not member.is_dead
+                and type(mob.x) == 'number' and type(mob.y) == 'number' then
+                local dx, dy = mob.x - me.x, mob.y - me.y
+                if dx * dx + dy * dy < alignmentSpacing * alignmentSpacing then return true end
+            end
+        end
+        return false
+    end
+
     local function preferredAlignment(target, angle, distance, options)
         local spec=alignment.parse(angle)
         local plan=options and options.distribute~=nil and require('./lib/party-alignment').plan(target,spec,distance,options) or nil
         local preferred=plan and plan.preferred or spec
         local me=plan and not plan.fallback and windower.ffxi.get_mob_by_target('me')
         local currentArc=me and alignment.arcAt(spec,alignment.bearing(target,me))
+        local assignedHere = true
         if currentArc then
             local localSlices={arcs={}}
             for _,arc in ipairs(preferred.arcs) do
@@ -4578,34 +4690,49 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     localSlices.arcs[#localSlices.arcs+1]=arc
                 end
             end
-            preferred=#localSlices.arcs>0 and localSlices or currentArc
+            assignedHere = #localSlices.arcs > 0
+            preferred = assignedHere and localSlices or currentArc
         end
-        return preferred,plan,spec
+        local spreading = assignedHere and me and stackedWithAlignmentPeer(me, plan)
+        if spreading then
+            -- At a shared boundary, the nearest point in either slice may be
+            -- the same point. Aim into the assigned slice while stacked.
+            local dx, dy = me.x - target.x, me.y - target.y
+            local radius = math.max(alignmentSpacing, math.sqrt(dx * dx + dy * dy))
+            local inset = math.deg(math.asin(alignmentSpacing / radius))
+            local interior = {arcs={}}
+            for _,arc in ipairs(preferred.arcs) do
+                interior.arcs[#interior.arcs+1] = {arc[1], math.max(0, arc[2] - inset)}
+            end
+            preferred = interior
+        end
+        return preferred,plan,spec,spreading
     end
 
     context.aligned = function(target, angle, distance, tolerance, options)
-        local spec=preferredAlignment(target,angle,distance,options)
+        local spec, _, _, spreading = preferredAlignment(target,angle,distance,options)
         return alignmentPositionMatches(target, spec, distance,
-            windower.ffxi.get_mob_by_target('me'), tolerance, options)
+            windower.ffxi.get_mob_by_target('me'), tolerance, options, spreading)
     end
 
     context.aligning = function(target, angle, distance, tolerance, options)
         local job = smartMove:getJobInfo()
-        local spec=preferredAlignment(target,angle,distance,options)
+        local spec, _, _, spreading = preferredAlignment(target,angle,distance,options)
         return job and job.position and alignmentPositionMatches(target, spec, distance,
-            {x=job.position[1], y=job.position[2]}, tolerance, options) or false
+            {x=job.position[1], y=job.position[2]}, tolerance, options, spreading) or false
     end
 
     context.align = function(target, angle, distance, duration, noFace, tolerance, options)
         if not context.movementAvailable() then return nil, 'reserved' end
         if require('./lib/movement-afflictions').current(windower.ffxi) then return false,'immobilized' end
-        local preferredSpec,plan,spec = preferredAlignment(target,angle,distance,options)
-        if alignmentPositionMatches(target,preferredSpec,distance,windower.ffxi.get_mob_by_target('me'),tolerance,options) then return true end
+        local preferredSpec,plan,spec,spreading = preferredAlignment(target,angle,distance,options)
+        if alignmentPositionMatches(target,preferredSpec,distance,windower.ffxi.get_mob_by_target('me'),tolerance,options,spreading) then return true end
         if not target or not target.id then return false end
         local me = windower.ffxi.get_mob_by_target('me')
         if not me then return false end
         local cache = context.action and context.action._alignment
         local key = tostring(angle) .. ':' .. tostring(distance) .. ':' .. tostring(options and options.radius_multiplier) .. ':' .. (plan and plan.key or '')
+        if spreading then key = key .. ':spread' end
         if not cache or cache.target ~= target.id or not plan and cache.scope ~= context.battleScope or cache.key ~= key then
             cache = {target=target.id, scope=context.battleScope, key=key}
             if context.action then context.action._alignment = cache end
@@ -4642,8 +4769,13 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 duration=moveDuration,
                 tolerance=tonumber(tolerance) or (not spec.exact and smartMove.tolerance or nil)})
             local updated = windower.ffxi.get_mob_by_id(target.id)
-            if success and updated and alignmentPositionMatches(updated,spec,distance,windower.ffxi.get_mob_by_target('me'),tolerance,options) then
-                if plan then require('./lib/party-alignment').accept(plan,alignment.bearing(updated,windower.ffxi.get_mob_by_target('me'))) end
+            local arrivedPosition = success and windower.ffxi.get_mob_by_target('me')
+            if updated and alignmentPositionMatches(updated,spec,distance,arrivedPosition,tolerance,options) then
+                if plan then
+                    local acceptedFallback = spreading and not alignmentPositionMatches(
+                        updated,preferredSpec,distance,arrivedPosition,tolerance,options,true)
+                    require('./lib/party-alignment').accept(plan,alignment.bearing(updated,arrivedPosition),acceptedFallback)
+                end
                 cache.preferred = candidate
                 cache.pending = nil
                 if not noFace and context.movementAvailable() then directionality.faceTarget(updated) end
@@ -5241,6 +5373,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         config=config or (options and options._current)
             or (options and options.data and options.data[options.active])
         if type(config)~='table' then return nil,'route unavailable' end
+        local route=require('./lib/waypoint-route')
+        route.attachVariables(context)
         local routeKey
         if options and type(options.active)=='string' then
             local activeConfig=options.data and options.data[options.active]
@@ -5250,14 +5384,17 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         end
         local function runHook(point, phase)
             local guard=require('./lib/action-errors')
-            local hook={name='Waypoint '..phase, importedFrom=routeKey, commands={}}
-            if guard.compileCommandList(hook,point[phase],phase,hook.commands) then
-                local ffxi=windower.ffxi
-                hook.waypointScope=require('./lib/target-selectors').waypointScope(
-                    context,routeKey and options,ffxi.get_party and ffxi.get_party(),
-                    ffxi.get_player and ffxi.get_player(),globals and globals.ipc_job_info)
-                guard.commands(hook,context,phase)
-            end
+            local hook={name=('Waypoint %s (%s, %s)'):format(phase,point.x,point.y),
+                importedFrom=routeKey,commands={}}
+            if not guard.compileCommandList(hook,point[phase],phase,hook.commands) then return false end
+            local ffxi=windower.ffxi
+            hook.waypointScope=require('./lib/target-selectors').waypointScope(
+                context,routeKey and options,ffxi.get_party and ffxi.get_party(),
+                ffxi.get_player and ffxi.get_player(),globals and globals.ipc_job_info)
+            hook.waypointScope.movementJob=smartMove.current
+            hook.waypointScope.variableContext=context
+            hook.waypointScope.routeVars=route.pointVariables(config,point,options and options.vars)
+            return guard.commands(hook,context,phase)
         end
         local function pointEnabled(point)
             local guard=require('./lib/action-errors')
@@ -5266,6 +5403,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 when=guard.normalizeWhen(point.when),
             }
             local evaluate=context._evaluateWaypointWhen
+            point.whenAction.waypointScope={variableContext=context,
+                routeVars=route.pointVariables(config,point,options and options.vars)}
             local ok, enabled=guard.evaluate(point.whenAction,context,function()
                 return evaluate(point.whenAction.when)
             end,'when',point.whenAction.when)
@@ -5561,7 +5700,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             looker or windower.ffxi.get_mob_by_target('me'), target, start, sweep)
     end
 
-    local function findMobMatching(identifier, distance, withAggro, predicate)
+    local function findMobMatching(identifier, distance, withAggro, predicate, candidates)
         context.mob = nil
         local bearingStart, bearingSweep, looker
         local minDistance, maxDistance
@@ -5587,7 +5726,9 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             (identifier == nil or type(identifier) == 'number' or type(identifier) == 'string' or type(identifier) == 'table')
         then
             local mobs
-            if type(identifier) == 'number' then
+            if candidates then
+                mobs = candidates
+            elseif type(identifier) == 'number' then
                 if not (identifier >= 1 and identifier <= 0xFFFFFFFF and identifier % 1 == 0) then return end
                 mobs = {windower.ffxi.get_mob_by_id(identifier)}
             else
@@ -5608,7 +5749,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                         then
                             if
                                 (withAggro == nil or (mob.status == STATUS_ENGAGED) == (not not withAggro)) and
-                                (nearest == nil or nearest.distance > mob.distance) and
+                                (nearest == nil or nearest.distance > mob.distance
+                                    or (candidates and nearest.distance == mob.distance and mob.id < nearest.id)) and
                                 (not bearingStart or directionality.bearingInRange(looker, mob, bearingStart, bearingSweep))
                             then
                                 local accepted = true
@@ -5703,12 +5845,14 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     -- Returns the number of mobs within [distance] of you
     context.mobsInRange = function (distance, withAggro)
         local count = 0
+        local nearest = nil
 
+        context.nearest_mob = nil
         if type(distance) == 'number' and distance > 0 then
             local mobs = windower.ffxi.get_mob_array()
             local distanceSquared = distance * distance
             
-            local nearest = nil
+            
 
             for key, mob in pairs(mobs) do
                 if 
@@ -5736,6 +5880,15 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             end
         end
 
+        if nearest then
+            local result = { symbol = 'nearest_mob', mob = nearest }
+
+            initContextTargetSymbol(context, result)
+
+            result.distanceTo = result.distance
+            context.nearest_mob = result
+        end
+
         return count
     end
 
@@ -5743,18 +5896,18 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     -- Returns the number of mobs within [distance] of the specified point
     context.mobsInRangeOf = function(point, distance, withAggro)
         local count = 0
+        local nearest = nil
 
         -- If no point is specified, we'll assume we're measuring from ourself (default mobsInRange behavior)
         if point == nil then
             return context.mobsInRange(distance, withAggro)
         end
 
+        context.nearest_mob = nil
         if point and type(point.x) == 'number' and type(point.y) == 'number' then
             if type(distance) == 'number' and distance > 0 then
                 local mobs = windower.ffxi.get_mob_array()
                 local distanceSquared = distance * distance
-                
-                local nearest = nil
 
                 for key, mob in pairs(mobs) do
                     if 
@@ -5789,6 +5942,15 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     end
                 end
             end
+        end
+
+        if nearest then
+            local result = { symbol = 'nearest_mob', mob = nearest }
+            
+            initContextTargetSymbol(context, result)
+
+            result.distanceTo = math.sqrt(nearest.distanceTo)
+            context.nearest_mob = result
         end
 
         return count
@@ -6499,6 +6661,10 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         return true
     end
 
+    context.enemyActionInProgress = function(target)
+        return actionStateManager:isEnemyActionInProgress(target or context.bt)
+    end
+
     --------------------------------------------------------------------------------------
     -- Trigger if our enemy is in the process of casting a spell
     context.enemyCastingSpell = function (...)
@@ -6744,6 +6910,14 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         end
     end
     context.waitSC = context.waitSkillchain
+
+    -- Keep the action scheduler available while a recent party WS is too fresh.
+    context.weaponSkillSpacingReady = function(seconds)
+        seconds = tonumber(seconds) or 0
+        if seconds <= 0 then return true end
+        local weaponSkill = actionStateManager:getPartyWeaponSkillInfo(context.bt)
+        return not weaponSkill or os.clock() - weaponSkill.time >= seconds
+    end
 
     --------------------------------------------------------------------------------------
     -- Similar to waitSkillchain above, except it waits for a shorter time period to
@@ -7523,7 +7697,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 return evaluateAllIn(setmetatable({recipient=recipient},{__index=context}),conditions)
             end
         end
-        return contextSend.send(windower,domain,command,targets,context.findPrimaryTank,predicate)
+        return contextSend.send(windower,domain,command,targets,context.findPrimaryTank,predicate,context)
     end
     context.send = function(command, targets, conditions) return sendTo('all',command,targets,conditions) end
     context.sendParty = function(command, targets, conditions) return sendTo('party',command,targets,conditions) end
@@ -7591,7 +7765,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context._tdefault   = function(text) return colorize(Colors.cornsilk, text, Colors.cornsilk) end
 
     -- Final setup
-    setEnumerators(context)
+    setEnumerators(context, findMobMatching)
 
     return context
 end

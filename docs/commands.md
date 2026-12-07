@@ -373,21 +373,22 @@ type, distance, 16-point compass direction, entity ID, and hexadecimal index.
 | `-spt on/off` | — | Toggle skipping packet targeting. |
 | `-pretarget on/off` | — | Toggle pre-targeting. |
 | `-partytarget on/off` | `-pt` | Stores a setting currently marked unused by the implementation. |
-| `-enhanced-aggro [on/off]` | `-ea` | Require recent party aggro evidence for automatic selection of unclaimed engaged mobs. Defaults to off. Omit the value to query the current setting. |
+| `-enhanced-aggro [on/off]` | `-ea` | Require recent party aggro evidence for automatic selection of unclaimed engaged mobs. Defaults to on. Omit the value to query the current setting. |
 | `-tabs` | — | Deprecated; reports that the setting is no longer used. |
 
 Configuration changes normally save automatically. The raw-distance exception is noted above.
 
-Enable enhanced aggro detection per character with
-`//gbt config -enhanced-aggro on`. Enabled clients share recent
-directed enemy actions in batches within the same zone and party or alliance.
-Party claims qualify immediately. Enhanced detection automatically pauses in
-instanced zones, Walk of Echoes, or while you have Level Restriction, Battlefield,
-Reive Mark, or Elvorseal. The saved preference applies again when you leave the
-activity. Outside those activities, an unclaimed engaged enemy needs fresh party
-aggro evidence before automatic selection. The target strategy still determines
-which eligible enemy to choose, and acquisition still uses local targeting range.
-Enable the setting on each character that should participate.
+Enhanced aggro detection defaults to on when a character has no saved value.
+To enable it for a character whose saved setting is off, use
+`//gbt config -enhanced-aggro on`. Gambit collects and shares recent directed
+enemy actions in batches within the same zone and party or alliance, regardless
+of this setting. Party claims qualify immediately. The acquisition filter
+automatically pauses in instanced zones, Walk of Echoes, or while you have
+Level Restriction, Battlefield, Reive Mark, or Elvorseal. The saved preference
+applies again when you leave the activity. When the filter is active, an
+unclaimed engaged enemy needs fresh party aggro evidence before automatic
+selection. The target strategy still chooses among eligible enemies within
+local targeting range.
 
 `verbosity` displays the current log level; `verbosity -level <level>` changes and saves it. Levels: `normal` (0), `verbose` (1), `comment` (2), `debug` (3), `trace` (4). The `debug` and `trace` levels also imply `config -debugging on`; lowering verbosity restores the independently configured debugging state.
 
@@ -410,7 +411,7 @@ Enable the setting on each character that should participate.
 | `rollinfo` | `ri` | Show tracked Corsair rolls; the latest roll is marked with `*`. |
 | `buffs` | — | List your active buffs and their IDs. |
 | `mobbuffs [-limit bt/trust/mob]` | `mb`; option `-l` | Show tracked effects and their sources, optionally filtered to battle target, trusts, or enemies. This is observed effect history, not a complete server buff query. |
-| `aggrolist` | — | Show engaged mobs that qualify through party claim, shared claim, or tracked hostile action. An already-confirmed mob stays tracked while a party client can see it alive, engaged, and claimable. Evidence expires 15 seconds after the last qualifying action or live confirmation. During an automatic pause, lists in-range mobs with shareable claims. |
+| `aggrolist` | — | Show aggro observations and engaged mobs with party or shared claims, even when the acquisition filter is off or paused. An already-confirmed mob stays tracked while a party client can see it alive, engaged, and claimable. Aggro evidence expires 15 seconds after the last qualifying action or live confirmation. |
 | `equipment -slot <slot> [-verbose]` | Options `-s`, `-v` | Show the equipped item and augments in a slot; verbose adds bag and item IDs. |
 | `cancelbuff -name <buff>` | `cb` | Queue cancellation of a buff. Option aliases: `-names`, `-buff`, `-buffs`, `-n`, `-b`. Always supply one of these options. |
 | `colortest [number]` | — | Display the chat color palette, optionally printing a selected color first. |

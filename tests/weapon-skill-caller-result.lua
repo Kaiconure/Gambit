@@ -28,3 +28,47 @@ dispatch=false
 completed,result=environment.sendObservedAction(7,{id=22},200,context,{result_timeout=1},false)
 assert(not completed and result.failed and result.outcome=='failed' and not result.landed)
 print('PASS: caller completion boolean, structured per-target result, strict proc policy and dispatch failure')
+
+local guard=require('./lib/action-errors')
+local job={}
+local stopped,dispatched=false,false
+local now=0
+environment.os.clock=function() return now end
+environment.coroutine.sleep=coroutine.yield
+environment.actionCategories=require('./meta/outgoing-action-categories')
+environment.actionStateManager={isActing=function() return false end}
+environment.smartMove.current=job
+environment.smartMove.cancelJob=function() error('waypoint must not wait for its own movement worker') end
+environment.windower.ffxi.run=function(value) assert(value==false); stopped=true end
+environment.targetedAction.send=function(_,_,target,record)
+    assert(stopped and target==200)
+    dispatched=true
+    record.target_id=target
+    record.sent_at=now
+    record.completed_at=now
+    record.outcome='completed'
+    return true
+end
+local hook={waypointScope={movementJob=job}}
+local function castFromWaypoint()
+    return guard.evaluate(hook,environment,function()
+        return sendObservedAction(actionCategories.SPELL,{id=112},200,{}, {result_timeout=2,padding=1},true)
+    end,'onleave','Flash')
+end
+local worker=coroutine.create(castFromWaypoint)
+local ok,delay=coroutine.resume(worker)
+assert(ok and delay==2/3 and stopped and not dispatched)
+now=now+delay
+ok,delay=coroutine.resume(worker)
+assert(ok and math.abs(delay-1)<0.0001 and stopped and dispatched and environment.smartMove.current==job)
+now=now+delay
+local resumed,guardOk,spellOk=coroutine.resume(worker)
+assert(resumed and guardOk and spellOk and coroutine.status(worker)=='dead')
+assert(environment.smartMove.current==job)
+dispatched=false
+worker=coroutine.create(castFromWaypoint)
+assert(coroutine.resume(worker))
+environment.smartMove.cancel=true
+resumed,guardOk,spellOk=coroutine.resume(worker)
+assert(resumed and guardOk and not spellOk and not dispatched and coroutine.status(worker)=='dead')
+print('PASS: a waypoint spell stops autorun, settles before dispatch, and respects route cancellation')

@@ -74,6 +74,20 @@ ack(5,5); ack(13,1); gear.queue:tick()
 assert(#gear.queue.batches==0 and #captured.vars._.eq_stack==0)
 gear:destroy()
 
+-- A rejected equipment submission releases the action with its current gear.
+gear=manager()
+local savedEquip=windower.ffxi.set_equip
+windower.ffxi.set_equip=function() error('gear swap unavailable') end
+local errorsBefore=#errors
+run=runtime({{commands={'equipPush(vars.specific)'}}})
+local dispatchedWithoutGear=false
+run:submit(event(),function() dispatchedWithoutGear=true end)
+assert(dispatchedWithoutGear and #errors==errorsBefore+1)
+assert(errors[#errors]:find('gear swap unavailable',1,true))
+assert(gear.queue:view(true)[13].localId==1 and #gear.queue.batches==0)
+windower.ffxi.set_equip=savedEquip
+gear:destroy()
+
 -- Cancellation discards uncommitted gear AND the pushes associated with it.
 gear=manager(); sent={}
 run=runtime({{commands={'equipPush(vars.general)',"cancelEvent('test')"}}},nil,
@@ -262,14 +276,17 @@ run:complete('spell',10,nil,'completed')
 assert(#sent==2 and sent[2].index==6) -- Consumed baseline: don't unwind a later explicit push.
 gear:destroy()
 
--- Snapshot failure blocks before pre and never dispatches.
+-- Snapshot failure still runs pre and dispatches without committing gear.
 gear=manager(); sent={}
-run=runtime({{commands={"mark('must not run')"}}})
+run=runtime({{commands={"mark('pre without snapshot')","equipMany(vars.specific)"}}})
 local count=#order
 run.deps.equipmentSession=function() return {inventory={snapshot_equipment=function() error('capture failed') end},
     discard=function() end} end
-run:submit(event(),function() error('snapshot failure dispatched') end)
-assert(#order==count and #sent==0 and #run.pending==0)
+run:submit(event(),function() order[#order+1]='dispatch without snapshot' end)
+assert(#order==count+2 and order[count+1]=='pre without snapshot'
+    and order[count+2]=='dispatch without snapshot' and #sent==0 and #run.pending==1)
+run:complete('spell',10,nil,'completed')
+assert(#run.pending==0)
 gear:destroy()
 
 -- Sessions are isolated from each other and from normal (immediate) callers.

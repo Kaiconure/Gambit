@@ -49,5 +49,10 @@ load('Tester', actions, player, 'entry')
 assert(actions.loading[1].name=='multi-stage-overrides')
 assert(actions.loading[2].name=='multi-stage-compile')
 assert(actions.vars.ws.multi_stage.participants[1]=='fighter')
-assert(actions.vars.ws.multi_stage_settings.default.stage_participants['1'][1]=='COR')
+local configured=documents['staged'].vars.ws.multi_stage_settings.default.stage_participants['1']
+local loaded=actions.vars.ws.multi_stage_settings.default.stage_participants['1']
+assert(#loaded==#configured)
+for index,selector in ipairs(configured) do
+    assert(loaded[index]==selector)
+end
 print('PASS: real nested import loader preserves multi-stage preset and loading action order')

@@ -64,7 +64,8 @@ function Yellow.step(config,target,observation,deps)
             if not state.used[name] and (not state.deferred[name] or clock()>=state.deferred[name])
                 and deps.ready(name) and deps.prepare(name) then
                 if not deps.allowed(name) then return end
-                local success,result=deps.use(name)
+                local success,result,withheld=deps.use(name)
+                if withheld then return end
                 if success or (result and result.started) then
                     state.waiting=nil
                     state.used[name]=true -- Completed/interrupted casts are retried on later passes.

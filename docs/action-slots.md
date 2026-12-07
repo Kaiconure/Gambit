@@ -245,7 +245,7 @@ of fallback arrays is supported; deeper arrays are invalid. Both `slot` and
       "actions": [
         {
           "import": "reactions/encounter-response",
-          "precondition": "not evaluateAllConditions(vars.primary_tank_precondition)",
+          "precondition": "not isPrimaryTank()",
           "with_vars": { "response": { "distance": 12 } }
         }
       ]

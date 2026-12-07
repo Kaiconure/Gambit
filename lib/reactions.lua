@@ -1,6 +1,7 @@
 -- Shared across isolated event contexts. No waits, scheduled action coroutines,
 -- or mutations of the legacy suppression counters.
 local copy=require('./lib/variable-values').copy
+local offensiveMagicExceptions=require('./meta/offensive-magic-exceptions')
 local M={}
 local deps,holds,sequence,lastTick,lastUnlock,lastFacing,movement
 local debugging=false
@@ -34,6 +35,11 @@ end
 local function key(event,options)
     return tostring(event.actor.id)..':'..(options and options.key or (event.kind..':'..tostring(event.id)))
 end
+local function appliesToTarget(hold, targetId)
+    if not hold.options.target_only then return true end
+    if targetId==nil and deps.targetId then targetId=deps.targetId() end
+    return targetId==hold.actor.id
+end
 function M.tick(force)
     if not deps then return end
     local now=deps.clock()
@@ -52,11 +58,11 @@ function M.tick(force)
             trace('end',hold,'reason='..(hold.zone~=deps.zone() and 'zone changed'
                 or actor and actor.hpp==0 and 'enemy defeated' or 'enemy unavailable or invalid'))
             holds[id]=nil
-            if lastFacing==hold.actor.id then lastFacing=nil end
+            if lastFacing and lastFacing.actor.id==hold.actor.id then lastFacing=nil end
         elseif (hold.expires and now>=hold.expires) or (hold.release_at and now>=hold.release_at) then
             trace('end',hold,'reason='..(hold.expires and now>=hold.expires and 'timeout' or 'release wait elapsed'))
             holds[id]=nil
-        elseif not hold.options.no_turn and (not chosen or hold.sequence>chosen.sequence) then
+        elseif not hold.options.no_turn and appliesToTarget(hold) and (not chosen or hold.sequence>chosen.sequence) then
             chosen=hold
         end
     end
@@ -74,9 +80,9 @@ function M.tick(force)
             deps.unlock();lastUnlock=now
         end
         if not movement then deps.faceAway(deps.mob(chosen.actor.id)) end
-        lastFacing=chosen.actor.id
+        lastFacing=chosen
     elseif lastFacing and not movement then
-        deps.restore(lastFacing)
+        deps.restore(lastFacing.actor.id,lastFacing.options.target_only)
         lastFacing=nil
     end
     if deps.movement then require('./lib/reaction-movement').pulse(deps.movement) end
@@ -145,19 +151,21 @@ end
 function M.active()
     return next(holds)~=nil
 end
-function M.blocksMovement()
-    for _,hold in pairs(holds) do if not hold.options.no_turn or hold.options.distance~=nil then return true end end
+function M.blocksMovement(targetId)
+    for _,hold in pairs(holds) do
+        if (not hold.options.no_turn or hold.options.distance~=nil) and appliesToTarget(hold,targetId) then return true end
+    end
     return false
 end
 function M.distanceRequest()
     local newest
     for _,hold in pairs(holds) do
-        if hold.options.distance~=nil and (not newest or hold.sequence>newest.sequence) then newest=hold end
+        if hold.options.distance~=nil and appliesToTarget(hold) and (not newest or hold.sequence>newest.sequence) then newest=hold end
     end
     if not newest then return end
     local selected=newest
     for _,hold in pairs(holds) do
-        if hold.actor.id==newest.actor.id and hold.options.distance~=nil
+        if hold.actor.id==newest.actor.id and hold.options.distance~=nil and appliesToTarget(hold)
             and hold.options.distance>selected.options.distance then selected=hold end
     end
     return copy(selected)
@@ -195,10 +203,12 @@ function M.finishMovement(jobId,arrived)
         end
     end
 end
-function M.suppresses(kind)
+function M.suppresses(kind,targetId)
     for _,hold in pairs(holds) do
-        if kind=='weapon_skills' and not hold.options.allow_weapon_skills then return true end
-        if kind=='offensive_magic' and not hold.options.allow_offensive_magic then return true end
+        if appliesToTarget(hold,targetId) then
+            if kind=='weapon_skills' and not hold.options.allow_weapon_skills then return true end
+            if kind=='offensive_magic' and not hold.options.allow_offensive_magic then return true end
+        end
     end
     return false
 end
@@ -206,7 +216,7 @@ function M.state() return copy(holds) end
 function M.blocksActionsWhileMoving()
     if not deps or not deps.enabled() then return false end
     for _,hold in pairs(holds) do
-        if hold.options.movement_priority~=false and hold.options.distance~=nil
+        if hold.options.movement_priority~=false and hold.options.distance~=nil and appliesToTarget(hold)
             and (not hold.expires or deps.clock()<hold.expires)
             and (not hold.release_at or deps.clock()<hold.release_at)
             and ((movement and movement.sequence==hold.sequence)
@@ -216,12 +226,15 @@ function M.blocksActionsWhileMoving()
     end
     return false
 end
-function M.blocksAction(kind,resource)
-    if M.blocksActionsWhileMoving() then return true end
-    if kind=='weapon_skill' then return M.suppresses('weapon_skills') end
-    local targets=resource and resource.targets
-    return kind=='spell' and M.suppresses('offensive_magic') and targets and targets.Enemy
+function M.isOffensiveSpell(spell)
+    local targets=spell and spell.targets
+    return targets and targets.Enemy and not offensiveMagicExceptions[spell.id]
         and not targets.Self and not targets.Party and not targets.Ally or false
+end
+function M.blocksAction(kind,resource,targetId)
+    if M.blocksActionsWhileMoving() then return true end
+    if kind=='weapon_skill' then return M.suppresses('weapon_skills',targetId) end
+    return kind=='spell' and M.suppresses('offensive_magic',targetId) and M.isOffensiveSpell(resource)
 end
 -- Raw definitions remain supported for direct callers. Stock event settings
 -- supply a precompiled immutable handle instead.
@@ -231,7 +244,7 @@ function M.handle(event,rules,allowStart)
     for _,entry in ipairs(query(event)) do
         if entry.operation=='release' then
             matched=M.release(event,entry.options) or matched
-        elseif allowStart~=false then
+        elseif allowStart~=false or entry.options.target_only then
             matched=M.faceAway(event,entry.options) or matched
         else
             trace('start skipped',{actor=event.actor,kind=event.kind,id=event.id,name=event.name,options=entry.options},

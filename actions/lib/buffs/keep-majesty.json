@@ -1,0 +1,20 @@
+{
+  "about": {
+    "author": "@Kaiconure"
+  },
+  "vars": {
+    "^keep_majesty": {
+      "disabled": false
+    }
+  },
+  "actions": [
+    {
+      "when": [
+        "not vars.keep_majesty.disabled",
+        "canUseAbility('Majesty') and not hasEffectOf(ability)"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequencies": 5
+    }
+  ]
+}

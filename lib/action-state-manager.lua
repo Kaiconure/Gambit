@@ -59,6 +59,8 @@ local state_manager = {
     },
 
     othersSpells = { },
+    -- Live enemy observations survive action recompilation and clear on zone change or logout.
+    enemyActionsInProgress = { },
 
     timedAbilities = { },
 
@@ -541,9 +543,36 @@ state_manager.setMobAbility = function(self, mob, ability, targets)
     }
 end
 
--- Minimal state publication precedes event rules so helper queries agree with
--- the current observation. There is no inferred identity or event lifecycle here.
+state_manager.isEnemyActionInProgress = function(self, mob)
+    if type(mob) ~= 'table' then return false end
+    local action = self.enemyActionsInProgress[mob.id]
+    return action ~= nil and action.index == mob.index and action.expires > os.clock()
+end
+
+state_manager.clearEnemyActionsInProgress = function(self)
+    self.enemyActionsInProgress = { }
+end
+
+-- Publish state before event rules run. Keep action progress independent of
+-- the ability flags that reaction rules can consume.
 state_manager.observeEnemyAction = function(self, observation)
+    if observation.kind == 'enemy_spell' or observation.kind == 'enemy_ability' then
+        local actor = observation.actor
+        local pending = self.enemyActionsInProgress[actor.id]
+        if observation.phase == 'pre' then
+            local castTime = observation.kind == 'enemy_spell' and observation.resource and observation.resource.cast_time
+            -- Expire the hold if a completion is missed while the target is out of range.
+            self.enemyActionsInProgress[actor.id] = {
+                index = actor.index,
+                kind = observation.kind,
+                id = observation.id,
+                expires = os.clock() + (castTime and castTime * 2 + 10 or 15),
+            }
+        elseif pending and pending.index == actor.index and pending.kind == observation.kind
+            and (observation.outcome == 'interrupted' or not observation.id or not pending.id or observation.id == pending.id) then
+            self.enemyActionsInProgress[actor.id] = nil
+        end
+    end
     if observation.kind=='enemy_spell' or observation.kind=='allied_spell' then
         if observation.phase=='pre' and observation.resource and
             (observation.kind~='allied_spell' or observation.resolved_targets[observation.target and observation.target.id]) then
@@ -559,12 +588,14 @@ state_manager.observeEnemyAction = function(self, observation)
 end
 
 -----------------------------------------------------------------------------------------
--- This ensures we don't have an ever-increasing list of mob abilities. It should
--- be called periodically to purge stale abilities.
+-- Periodically purge stale mob abilities and enemy actions with missing results.
 state_manager.purgeStaleMobAbilities = function(self)
+    local now = os.clock()
+    for id, action in pairs(self.enemyActionsInProgress) do
+        if action.expires <= now then self.enemyActionsInProgress[id] = nil end
+    end
     if self.mobAbilities then
         for id, info in pairs(self.mobAbilities) do
-            local now = os.clock()
             if 
                 (info.cleared_time and (now - info.cleared_time) > MAX_MOB_ABILITY_TIME) or
                 (now - info.time) > 120 or

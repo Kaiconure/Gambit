@@ -19,6 +19,18 @@
       }
     ]
   },
+  "contributions": [
+    {
+      "slot": "loading.actions.after, zones.enter.after, buffs.added.after, buffs.removed.after",
+      "actions": [
+        {
+          "id": "buffs-active-gear",
+          "priority": "lowest",
+          "commands": ["equipActiveBuffGear()"]
+        }
+      ]
+    }
+  ],
   "buffs": {
     "added": [
       {

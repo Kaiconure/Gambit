@@ -231,7 +231,7 @@ local defaultSettings = {
     maxDistanceZ = 5,
     retargetDelay = 0.0,
     strategy = TargetStrategy.default,
-    enhancedAggroDetection = false,
+    enhancedAggroDetection = true,
     verbosity = VERBOSITY_VERBOSE,
     schemaVersion = 2,
     ignoreList = DefaultIgnoreList,
@@ -490,7 +490,7 @@ local function _loadActionImportsInternal(playerName, baseActions, actionType, p
                                             fn.as_function = true
                                             imported = true
                                             fn._slotContribution = action._slotContribution
-                                            actionPreconditions.inherit(action, fn)
+                                            -- Functions declared in this section own their execution conditions.
                                             variableScopes.inherit(action, fn)
                                             fn.importedFrom = action_import
                                             fn._slotSource = fileName

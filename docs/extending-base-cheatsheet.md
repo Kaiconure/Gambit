@@ -330,9 +330,11 @@ global names, so their contributions still apply at other surviving occurrences.
 }
 ```
 
-Import preconditions accumulate through nesting and are checked at runtime
-before the imported action's own conditions. They do not stop variable definitions
-from being imported. Use job common files when you need job-specific defaults.
+Import preconditions accumulate through nesting for imported actions, including
+named actions that can be called manually. Entries declared under `functions`
+use their own `precondition` and `when`. Variable definitions are loaded before
+runtime conditions are checked. Use job common files when you need job-specific
+defaults.
 
 `with_vars` provides an isolated variable override for an imported branch:
 
@@ -372,9 +374,9 @@ Base uses `dynamic_engagement.model`: `frontline` positions relative to the enem
 entrypoint because some jobs directly import frontline positioning.
 
 Common settings include `frontline_engagement.angle`, `distance`, `distance_offset`,
-and `member_engagement.targets` / `distance`. Tank alignment can set secondary
-tanks' angle to `backside` at runtime; changing the default angle alone may not
-override that policy. Base's `primary_tank_precondition` controls tank eligibility.
+and `member_engagement.targets` / `distance`. Tank alignment uses
+`isPrimaryTank()` to apply `tank_alignment.angle` to the current primary tank
+and restores the configured frontline angle when that fighter loses the role.
 
 The `xp` melee common file also defines a battle camp. Its `camp.zone`,
 `camp.location`, `camp.min_distance`, `camp.max_distance`, `camp.leader_only`, and
@@ -423,6 +425,12 @@ The imported staged library defines the sequence and its settings preset. Its
 `ws.multi_stage_settings` can define participants, stage-specific lists, rotation,
 and static exclusions. Multi-stage lists also support protected `!` participants
 that override manual exclusions, but cannot grant missing weapon skills.
+
+Set `vars.ws.all_out_melee.ws_spacing` to `3` to leave three seconds after the
+last tracked party weapon skill on the same target. It defaults to `0`. While
+the weapon skill is deferred, other actions can still run. Once an all-out
+action starts, it can finish even if another party member uses a weapon skill
+during preparation. The setting uses the normal 7.75-second tracking window.
 
 All base entry points place `ws-mp-recovery` immediately before `ws-main`.
 Mage MP recovery contributes to `ws-mp-recovery`; normal melee imports use

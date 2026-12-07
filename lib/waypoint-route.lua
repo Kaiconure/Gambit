@@ -1,4 +1,6 @@
 local M={}
+local copy=require('./lib/variable-values').copy
+local selectors=require('./lib/target-selectors')
 local function finite(value)
     return type(value)=='number' and value==value and math.abs(value)<math.huge
 end
@@ -15,6 +17,7 @@ local function dense(value,label)
 end
 function M.new(config,position,now,progress,pointEnabled)
     assert(type(config)=='table','Waypoint route configuration must be an object')
+    assert(config.vars==nil or type(config.vars)=='table','Waypoint route vars must be an object')
     dense(config.points,'Waypoint route points')
     assert(#config.points>0,'Waypoint route requires at least one point')
     local mode=config.mode or 'bounce'
@@ -27,6 +30,7 @@ function M.new(config,position,now,progress,pointEnabled)
     for index,point in ipairs(config.points) do
         assert(type(point)=='table','Waypoint route point '..index..' must be an object')
         if point.disabled~=true then
+            assert(point.with_vars==nil or type(point.with_vars)=='table','Waypoint with_vars must be an object')
             assert(finite(point.x) and finite(point.y),
                 'Waypoint route point '..index..' requires finite x and y coordinates')
             route.points[#route.points+1]={x=point.x,y=point.y,
@@ -34,7 +38,7 @@ function M.new(config,position,now,progress,pointEnabled)
                 tolerance=point.tolerance~=nil and nonnegative(point.tolerance,'Waypoint tolerance') or nil,
                 pause=point.pause~=nil and nonnegative(point.pause,'Waypoint pause') or nil,
                 passthrough=point.passthrough==true,
-                onenter=point.onenter,onleave=point.onleave,when=point.when,
+                onenter=point.onenter,onleave=point.onleave,when=point.when,with_vars=point.with_vars,
                 duration=nonnegative(point.duration,'Waypoint duration',duration)}
         end
     end
@@ -63,6 +67,80 @@ function M.new(config,position,now,progress,pointEnabled)
     if not route.index then return nil end
     route.started=now or 0
     return route
+end
+function M.pointVariables(config,point,defaults)
+    local result=type(defaults)=='table' and copy(defaults) or {}
+    for key,value in pairs(config.vars or {}) do result[key]=copy(value) end
+    for key,value in pairs(point.with_vars or {}) do result[key]=copy(value) end
+    return result
+end
+
+function M.attachVariables(context)
+    if context._waypointVarsAttached then return end
+    context._waypointVarsAttached=true
+    local meta=getmetatable(context) or {}
+    local parentIndex,baseVars,basePairs=meta.__index,rawget(context,'vars'),context.pairs or pairs
+    local function inherited(key)
+        if type(parentIndex)=='function' then return parentIndex(context,key) end
+        if parentIndex then return parentIndex[key] end
+    end
+    local function activeScope()
+        local scope=selectors.waypointScopeForThread()
+        return scope and scope.variableContext==context and scope or nil
+    end
+    rawset(context,'vars',nil)
+    meta.__index=function(_,key)
+        if key=='waypoint' then
+            local scope=activeScope()
+            if scope then
+                scope.waypointView=scope.waypointView or setmetatable({},{
+                    __index=function(_,name) if name=='vars' then return scope.routeVars end end,
+                    __newindex=function(view,name,value)
+                        if name=='vars' then scope.routeVars=value else rawset(view,name,value) end
+                    end,
+                })
+                return scope.waypointView
+            end
+        end
+        if key~='vars' then return inherited(key) end
+        local base=baseVars or inherited(key)
+        local scope=activeScope()
+        if not scope then return base end
+        if scope.baseVariables~=base then
+            scope.baseVariables=base
+            local namespace=base.waypoints_ex or {}
+            scope.namespaceView=setmetatable({},{
+                __index=function(_,name)
+                    if name=='vars' then return scope.routeVars end
+                    return namespace[name]
+                end,
+                __newindex=function(_,name,value)
+                    if name=='vars' then scope.routeVars=value else namespace[name]=value end
+                end,
+            })
+            scope.variableView=setmetatable({},{
+                __index=function(_,name)
+                    if name=='waypoints_ex' then return scope.namespaceView end
+                    return base[name]
+                end,
+                __newindex=base,
+            })
+        end
+        return scope.variableView
+    end
+    setmetatable(context,meta)
+    context.pairs=function(value)
+        local scope=activeScope()
+        if scope and (value==scope.variableView or value==scope.namespaceView) then
+            local root=value==scope.variableView
+            local source=root and scope.baseVariables or scope.baseVariables.waypoints_ex or {}
+            local snapshot={}
+            for key,entry in basePairs(source) do snapshot[key]=entry end
+            if root then snapshot.waypoints_ex=scope.namespaceView else snapshot.vars=scope.routeVars end
+            return pairs(snapshot)
+        end
+        return basePairs(value)
+    end
 end
 function M:point() return self.points[self.index] end
 function M:isEnabled(index)

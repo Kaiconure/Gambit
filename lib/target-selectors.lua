@@ -3,8 +3,12 @@ local primaryTankOverride
 local mainThread = {}
 local waypointScopes = setmetatable({}, {__mode='k'})
 
+function selectors.waypointScopeForThread()
+    return waypointScopes[coroutine.running() or mainThread]
+end
+
 function selectors.waypointRunners()
-    local scope = waypointScopes[coroutine.running() or mainThread]
+    local scope = selectors.waypointScopeForThread()
     return scope and scope.names
 end
 
@@ -161,6 +165,25 @@ local function matchingParty(context, key, group, excludeSelf)
     return matching
 end
 
+local function indexedMember(matching, index)
+    table.sort(matching, function(a, b)
+        local aLeader = a.is_party_leader == true
+        local bLeader = b.is_party_leader == true
+        if aLeader ~= bLeader then return aLeader end
+        return selectors.alphabetical(a, b)
+    end)
+    return matching[index]
+end
+
+function selectors.indexedPartyTarget(target, context)
+    local exclusion = target:sub(1,1) == '~'
+    local key, excludeSelf, index = parseSelector(exclusion and target:sub(2) or target)
+    if index == nil then return false end
+    local member = indexedMember(matchingParty(context, key, groups[key], excludeSelf), index)
+    local name = member and (member.name or (member.mob and member.mob.name))
+    return true, name and ((exclusion and '~' or '') .. name)
+end
+
 -- Expand jobs/groups from current party context symbols, not raw IPC/trust metadata.
 -- Preserve other selectors for the existing name/semantic-marker matcher.
 local function resolvePositive(context, targets, allowIndex, sendGroups, ignoreWaypointScope)
@@ -198,11 +221,11 @@ local function resolvePositive(context, targets, allowIndex, sendGroups, ignoreW
         elseif key and (jobs[key] or group or key == 'LEADER') then
             if index == nil or allowIndex then
                 local matching = matchingParty(context, key, group, excludeSelf)
-                table.sort(matching, selectors.alphabetical)
                 if index ~= nil then
-                    local member = matching[index]
+                    local member = indexedMember(matching, index)
                     if member then add(member.name or (member.mob and member.mob.name)) end
                 else
+                    table.sort(matching, selectors.alphabetical)
                     for _, member in ipairs(matching) do add(member.name or (member.mob and member.mob.name)) end
                 end
             end
@@ -233,21 +256,20 @@ function selectors.resolve(context, targets)
     return resolve(context, targets, true)
 end
 
--- Sort already-filtered matches by selector precedence, then shared entity identity.
--- Pure name expansion for coordination; does not touch context.member/members.
-function selectors.orderedNames(context, targets, ignoreWaypointScope)
+-- Resolve party members in selector order without touching context.member/members.
+function selectors.orderedMembers(context, targets, ignoreWaypointScope)
     local scope = not ignoreWaypointScope and waypointScopes[coroutine.running() or mainThread]
-    context = scope and scope.roster or context
-    local positive, negative = resolve(context, targets, true, nil, ignoreWaypointScope)
+    local selectionContext = scope and scope.roster or context
+    local positive, negative = resolve(selectionContext, targets, true, nil, ignoreWaypointScope)
     local roster, result, seen = {}, {}, {}
     for index = 0, 5 do
-        local member = context['p' .. index]
+        local member = selectionContext['p' .. index]
         if member then roster[#roster+1] = member end
     end
     table.sort(roster, selectors.alphabetical)
     local function matchesName(member, name)
         local key = name:lower()
-        return key == '*' or (key == 'me' and isSelf(context, member))
+        return key == '*' or (key == 'me' and isSelf(selectionContext, member))
             or key == (member.name or ''):lower()
             or key == (member.symbol or ''):lower() or key == (member.symbol2 or ''):lower()
     end
@@ -259,14 +281,26 @@ function selectors.orderedNames(context, targets, ignoreWaypointScope)
                 for _, exclusion in ipairs(negative) do
                     if matchesName(member, exclusion) then excluded = true; break end
                 end
-                if not excluded then result[#result+1]=name; seen[name:lower()]=true end
+                if not excluded then
+                    local live = scope and context and context.party1_by_id and context.party1_by_id[member.id]
+                    result[#result+1] = live and live.name == name and live or member
+                    seen[name:lower()] = true
+                end
             end
         end
     end
     return result
 end
 
-function selectors.waypointScope(context, options, party, player, jobsByName)
+function selectors.orderedNames(context, targets, ignoreWaypointScope)
+    local result = selectors.orderedMembers(context, targets, ignoreWaypointScope)
+    for index, member in ipairs(result) do
+        result[index] = member.name or member.mob.name
+    end
+    return result
+end
+
+function selectors.partyRoster(context, party, player, jobsByName)
     party = party or context.party or {}
     player = player or context.player or context.me or {}
     local roster = {me=player}
@@ -289,6 +323,11 @@ function selectors.waypointScope(context, options, party, player, jobsByName)
         roster.p0 = {name=player.name,id=player.id,symbol='p0',is_me=true,
             main_job=player.main_job,is_party_leader=not party.party1_leader or party.party1_leader==player.id}
     end
+    return roster
+end
+
+function selectors.waypointScope(context, options, party, player, jobsByName)
+    local roster = selectors.partyRoster(context, party, player, jobsByName)
     local targets = options and options.runner
     if targets == nil then targets = options and options.leader_only and 'leader' or '*' end
     return {roster=roster,names=selectors.orderedNames(roster,targets,true)}
@@ -348,8 +387,7 @@ function selectors.partyHasJob(context, targets)
         if key and (jobs[key] or group or key == 'LEADER') then
             local matching = matchingParty(context, key, group, excludeSelf)
             if index ~= nil then
-                table.sort(matching, selectors.alphabetical)
-                matching = {matching[index]}
+                matching = {indexedMember(matching, index)}
             end
             for _, member in ipairs(matching) do
                 if member.is_participant == true and not excluded(context, member, negatives) then return true end

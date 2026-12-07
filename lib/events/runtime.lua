@@ -27,7 +27,7 @@ end
 function Runtime.new(config,deps)
     local self=setmetatable({config=config,deps=deps,pending={},sequence=0,
         deferredObservations={},
-        runner=Runner.new(config,deps.context,deps.report,deps.equipmentSession,deps.targetSnapshot)},Runtime)
+        runner=Runner.new(config,deps)},Runtime)
     self:compileReactions()
     return self
 end
@@ -210,7 +210,7 @@ function Runtime:submit(event,dispatch,observation)
         if not ok then
             if verify.active() then verify.abort(request,'equipment snapshot unavailable') end
             self.deps.report('Event equipment snapshot: '..tostring(message))
-            return true -- Fail closed before running any rules or dispatching.
+            request.skip_equipment=true
         end
     end
     if not self:run(request,'pre') then

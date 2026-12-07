@@ -229,6 +229,9 @@ assert(aggroEntry.label.text.value=='Party Aggro (1)')
 aggroText=Buffer.uncolored(aggroEntry.valueLabel.text.value)
 assert(aggroText:find('shared claim: Tank',1,true) and aggroText:find('8.0y',1,true))
 assert(not aggroText:find(utfArrow,1,true) and not aggroText:find('?',1,true))
+aggroEntries[1].target_id,aggroEntries[1].target_name=20,'Healer'
+panel.nextUpdate=0; events.prerender()
+assert(Buffer.uncolored(aggroEntry.valueLabel.text.value):find('Beetle '..utfArrow..' Healer',1,true))
 assert(actionContext.setPanelTrackingSupplement('aggro',false) and #panel.entries==2)
 assert(panel:setTrackingSupplement('nyzul',true))
 assert(#panel.entries==5 and panel.entries[1].definition.name=='Temporary'

@@ -28,8 +28,8 @@ local function conditions(value)
     compiled[value]=result
     return result
 end
-function Locks.new(deps) return setmetatable({deps=deps,slots={}},Locks) end
-function Locks:clear() self.slots={} end
+function Locks.new(deps) return setmetatable({deps=deps,slots={},buffGear={}},Locks) end
+function Locks:clear() self.slots={}; self.buffGear={} end
 function Locks:active(slot,slots)
     slots=slots or self.slots
     local lock=slots[slot]
@@ -49,6 +49,7 @@ function Locks:active(slot,slots)
     return lock
 end
 function Locks:filter(ops,slots)
+    local committing=slots==nil
     slots=slots or self.slots
     local accepted={}
     -- Compile all supplied conditions before making any runtime state changes.
@@ -62,6 +63,10 @@ function Locks:filter(ops,slots)
                 slots[op.slot]={item=copy(op.item),conditions=prepared[i],pending=true}
                 self:active(op.slot,slots)
             end
+            -- Keep the source even if an extra lock condition stops protecting this item.
+            if committing and op.buff_gear_key then
+                self.buffGear[op.slot]={key=op.buff_gear_key,item=copy(op.item),pending=true}
+            end
         end
     end
     return accepted
@@ -70,14 +75,29 @@ function Locks:allows(slot,item)
     local lock=self:active(slot)
     return not lock or same(lock.item,item)
 end
-function Locks:observe(slot,item)
-    local lock=self.slots[slot]
+local function observe(slots,slot,item)
+    local lock=slots[slot]
     if not lock then return end
     if same(lock.item,item) then lock.pending=false
-    elseif not lock.pending then self.slots[slot]=nil end
+    elseif not lock.pending then slots[slot]=nil end
+end
+function Locks:observe(slot,item)
+    observe(self.slots,slot,item)
+    observe(self.buffGear,slot,item)
+end
+local function failed(slots,slot,item)
+    local lock=slots[slot]
+    if lock and lock.pending and same(lock.item,item) then slots[slot]=nil end
 end
 function Locks:failed(slot,item)
-    local lock=self.slots[slot]
-    if lock and lock.pending and same(lock.item,item) then self.slots[slot]=nil end
+    failed(self.slots,slot,item)
+    failed(self.buffGear,slot,item)
+end
+function Locks:buffGearSlots(equipment)
+    local slots={}
+    for slot,gear in pairs(self.buffGear) do
+        if same(gear.item,equipment[slot]) then slots[slot]=gear.key end
+    end
+    return slots
 end
 return Locks
