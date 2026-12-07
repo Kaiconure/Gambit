@@ -587,6 +587,7 @@ end
 local sm_movement = sm_movement_exp
 
 function sm_coroutine(self)
+    local guard=require('./lib/action-errors')
     while not self.shutting_down do
         --self.cancel = false
 
@@ -597,16 +598,21 @@ function sm_coroutine(self)
             self.queue = {}
         end
 
-        if job ~= nil and self:canMove(job.owner) and job:is_valid() then
-            self.current = job
-
-            --if job.mode == Modes.position or job.mode == Modes.follow then
-            if Modes[job.mode] then
+        if job ~= nil then
+            local operation={name=job.description,importedFrom=job.routeKey or 'smart movement'}
+            local ok=guard.evaluate(operation,getfenv(1),function()
+                if not self:canMove(job.owner) or not job:is_valid() or not Modes[job.mode] then return end
+                self.current = job
                 self.previousJob = job
-
                 self.verbose('Dequeued: %s':format(job.description))
                 sm_movement(self, job)
                 self.verbose('Completed: %s':format(job.description))
+            end,'movement',job.description)
+            if not ok then
+                job.runningHook=false
+                if self.previousJob==job then self.previousJob=nil end
+                windower.ffxi.follow(-1)
+                windower.ffxi.run(false)
             end
         end
 
@@ -1014,9 +1020,15 @@ function smartMove:waypointRoute(config, owner, routeKey, battleScope, waitForLe
     end
     local function executeHook(job, point, phase)
         job.runningHook=true
-        job.runHook(point,phase)
+        local completed=job.runHook(point,phase)
         job.runningHook=false
         plan.started=os.clock()
+        if completed==false then
+            job.legFinished=true
+            windower.ffxi.run(false)
+            return false
+        end
+        return true
     end
     local function canDepart(job)
         return not self.shutting_down and not self.cancel and self:canMove(owner) and job:is_valid()
@@ -1060,7 +1072,7 @@ function smartMove:waypointRoute(config, owner, routeKey, battleScope, waitForLe
         pendingLeave=nil
         saveProgress()
         if not runLeave then return true,redirected end
-        executeHook(job,point,'onleave')
+        if not executeHook(job,point,'onleave') then return false end
         return canDepart(job),true
     end
     job.advance=function(self,distance,now,defaultTolerance,passed)
@@ -1079,7 +1091,9 @@ function smartMove:waypointRoute(config, owner, routeKey, battleScope, waitForLe
                 end
                 if hasHook(self,point,'onenter') then
                     windower.ffxi.run(false)
-                    executeHook(self,point,'onenter')
+                    if not executeHook(self,point,'onenter') then
+                        return {pause=0,finish=true,stop=true}
+                    end
                 end
             end
             local nextTimed=self.routePlan:point().duration>0

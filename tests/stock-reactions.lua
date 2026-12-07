@@ -30,13 +30,13 @@ check('Crab','Deathly Glare','stock-deathly-glare',4)
 assert(check('Crab','Shah Mat','stock-shah-mat',6).options.allow_offensive_magic)
 assert(check('Glavoid','Fire','stock-glavoid-spells',4,'enemy_spell').options.no_turn)
 assert(check('Fleetstalker','Fire','stock-fleetstalker-spells',1,'enemy_spell').options.no_turn)
-for _,case in ipairs({{'Amphitrite','Palsynyxis','Painful Whip','stock-amphitrite-bracket'},
- {'Cloud of Darkness','Primordial Surge','Waning Vigor','stock-cloud-of-darkness-bracket'}})do
+for _,case in ipairs({{'Amphitrite','Palsynyxis','Painful Whip','stock-amphitrite-bracket',2},
+ {'Cloud of Darkness','Primordial Surge','Waning Vigor','stock-cloud-of-darkness-bracket',4}})do
  assert(#query(event(case[1],case[2]))==0)
- local start=check(case[1],case[2],case[4],2,nil,'post');assert(start.operation=='start' and start.options.bracket)
- local release=check(case[1],case[3],case[4],2,nil,'post');assert(release.operation=='release')
+ local start=check(case[1],case[2],case[4],case[5],nil,'post');assert(start.operation=='start' and start.options.bracket)
+ local release=check(case[1],case[3],case[4],case[5],nil,'post');assert(release.operation=='release')
 end
-assert(check('Cloud of Darkness','Expunge','stock-cloud-of-darkness-bracket',2,nil,'post').operation=='release')
+assert(check('Cloud of Darkness','Expunge','stock-cloud-of-darkness-bracket',4,nil,'post').operation=='release')
 assert(#query(event('Crab','Bubble Shower'))==0)
 assert(#query(event('Bozzetto Skathi','Impaling Disregard'))==0)
 assert(#query(event('Revetaur','Apocalyptic Ray'))==0)

@@ -371,8 +371,31 @@ function sendObservedAction(category, resource, target, context, policy, pauseFo
     local targetMob=type(target)=='string' and windower.ffxi.get_mob_by_target(target)
     local targetId=type(target)=='number' and target or (targetMob and targetMob.id)
     if not targetId then return false,actionWait.result({outcome='failed'}) end
-    local followJob=pauseFollow and smartMove:cancelJob()
-    if not pauseFollow then smartMove:resetJitter() end
+    local followJob
+    if pauseFollow then
+        local scope=require('./lib/target-selectors').waypointScopeForThread()
+        local hookJob=scope and scope.movementJob
+        if hookJob then
+            if smartMove.cancel or smartMove.shutting_down or smartMove.current~=hookJob then
+                return false,actionWait.result({outcome='failed'})
+            end
+            -- This command is running inside the movement job. Stop its run
+            -- while casting and let it resume the route when the hook returns.
+            windower.ffxi.run(false)
+            if category==actionCategories.SPELL then
+                -- Give the client time to settle after stopping autorun.
+                coroutine.sleep(2/3)
+                if smartMove.cancel or smartMove.shutting_down or smartMove.current~=hookJob then
+                    return false,actionWait.result({outcome='cancelled'})
+                end
+                if actionStateManager:isActing() then return false,actionWait.result({outcome='busy'}) end
+            end
+        else
+            followJob=smartMove:cancelJob()
+        end
+    else
+        smartMove:resetJitter()
+    end
     local record={validate=policy and policy.validate,require_landed=policy and policy.require_landed}
     local ok,err=pcall(targetedAction.send,category,resource,targetId,record)
     if not ok or not err then

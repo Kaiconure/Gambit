@@ -210,7 +210,7 @@ function Runtime:submit(event,dispatch,observation)
         if not ok then
             if verify.active() then verify.abort(request,'equipment snapshot unavailable') end
             self.deps.report('Event equipment snapshot: '..tostring(message))
-            return true -- Fail closed before running any rules or dispatching.
+            request.skip_equipment=true
         end
     end
     if not self:run(request,'pre') then

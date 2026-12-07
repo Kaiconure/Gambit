@@ -36,6 +36,18 @@ assert(table.concat(selectors.orderedNames(indexedParty, {'war','~war.1'}), ',')
 assert(#selectors.orderedNames(indexedParty, {'war.1','~Alpha'}) == 0)
 assert(selectors.partyHasJob(indexedParty, 'war.2'))
 assert(#selectors.orderedNames(indexedParty, 'war.0') == 0)
+indexedParty.p0.is_party_leader = true
+indexedParty.p4 = {name='Bravo',main_job='WAR',is_participant=true}
+assert(table.concat(selectors.orderedNames(indexedParty, {'war.1','war.2','war.3'}), ',') == 'Zulu,Alpha,Bravo')
+assert(table.concat(selectors.orderedNames(indexedParty, 'WAR'), ',') == 'Alpha,Bravo,Zulu')
+assert(table.concat(selectors.orderedNames(indexedParty, {'WAR','~war.1'}), ',') == 'Alpha,Bravo')
+assert(selectors.orderedNames(indexedParty, 'healer.1')[1] == 'Bardic')
+assert(selectors.orderedNames(indexedParty, 'fighters.1')[1] == 'Zulu')
+indexedParty.me = indexedParty.p0
+assert(selectors.orderedNames(indexedParty, '^war.1')[1] == 'Alpha')
+assert(not selectors.partyHasJob(indexedParty, {'war.1','~Zulu'}))
+assert(selectors.partyHasJob(indexedParty, {'war.2','~Zulu'}))
+indexedParty.p4 = nil
 indexedParty.p0 = nil
 assert(#selectors.orderedNames(indexedParty, 'war.2') == 0)
 assert(not selectors.partyHasJob(indexedParty, 'war.2'))

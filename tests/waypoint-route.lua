@@ -373,7 +373,7 @@ local hooks={duration=10,points={
 }}
 move.current,move.queue,move.cancel=nil,{},false
 move:resetWaypointRoutes()
-context.vars.waypoints_ex={active='hooks',data={hooks=hooks},runner='war.2',leader_only=false}
+context.vars.waypoints_ex={active='hooks',data={hooks=hooks},runner='war.1',leader_only=false}
 me.x,me.y=0,0
 action=coroutine.create(request)
 assert(coroutine.resume(action))
@@ -477,3 +477,73 @@ assert(move:waypointRoute({points={point(1.5,0)}},nil,'quiet'))
 move.queue[1]:advance(0,now,0.33)
 assert(#arrivals==1)
 print('PASS: verbose arrivals use configured coordinates and log colors, once per arrival')
+
+move:stop()
+move.current,move.cancel=nil,false
+me.x,me.y=0,0
+local errors=require('./lib/action-errors')
+local originalFail=errors.fail
+local failureStage
+errors.fail=function(_,stage) failureStage=stage end
+local broken={points={point(0,0,{passthrough=true,onleave='record('}),point(10,0)}}
+assert(context.waypointRoute(broken))
+local brokenLeg=move.queue[1]
+assert(not brokenLeg:depart() and failureStage=='compile onleave[1]')
+assert(stopped and brokenLeg.legFinished and not brokenLeg.runningHook)
+
+env.coroutine.sleep=coroutine.yield
+brokenLeg.is_valid=function()
+    env.windower.ffxi.run(0)
+    coroutine.yield(0.5)
+    error('movement failed after yielding')
+end
+local worker=coroutine.create(function() env.sm_coroutine(move) end)
+local ok,delay=coroutine.resume(worker)
+assert(ok and delay==0.5 and not stopped)
+ok,delay=coroutine.resume(worker)
+assert(ok and delay==0.25 and stopped and not move.current and failureStage=='movement')
+local nextJobChecked=false
+move.queue[1]={description='Next job',is_valid=function() nextJobChecked=true; return false end}
+assert(coroutine.resume(worker) and nextJobChecked)
+errors.fail=originalFail
+print('PASS: malformed departure hooks stop running, and movement failures keep the worker available')
+
+env.coroutine.sleep=noop
+move:stop()
+move.current,move.cancel=nil,false
+me.x,me.y=0,0
+local factory=require('./lib/execution-factory')
+context.vars.waypoints_ex.vars={pull_mob='outer'}
+context._evaluateWaypointWhen=function(when) return factory.execute(when,context) end
+context.execute=function(code) return factory.execute(code,context) end
+context.checkFilter=function(expected)
+    assert(context.vars.waypoints_ex.vars.pull_mob==expected)
+    assert(context.waypoint.vars==context.vars.waypoints_ex.vars)
+end
+context.pauseTest=coroutine.yield
+context.updateFilter=function()
+    local vars=context.vars.waypoints_ex.vars
+    vars.pull_mob='private'
+    vars.list[1]='changed'
+    context.vars.shared_write=true
+end
+local scopedVars={vars={pull_mob='route',list={'original'}},points={
+    point(0,0,{passthrough=true,with_vars={pull_mob=false},
+        when='waypoint.vars.pull_mob == false',
+        onleave={"execute([[checkFilter(false)]])",'updateFilter()','pauseTest()',"checkFilter('private')"}}),
+    point(10,0,{onenter={"checkFilter('route')","vars.waypoints_ex.vars.list[1] == 'original' or error('leaked list')"}}),
+}}
+assert(context.waypointRoute(scopedVars))
+local scopedLeg=move.queue[1]
+local departure=coroutine.create(function() return scopedLeg:depart() end)
+assert(coroutine.resume(departure) and coroutine.status(departure)=='suspended')
+assert(context.waypoint==nil and context.vars.waypoints_ex.vars.pull_mob=='outer' and context.vars.shared_write)
+local departed,result=coroutine.resume(departure)
+assert(departed and result and coroutine.status(departure)=='dead')
+assert(scopedLeg:advance(0,now,0.33) and not scopedLeg.legFinished)
+move:stop()
+local replacement={points={point(0,0,{onleave="checkFilter('outer')",passthrough=true}),point(10,0)}}
+assert(context.waypointRoute(replacement))
+assert(move.queue[1]:depart())
+assert(context.vars.waypoints_ex.vars.pull_mob=='outer')
+print('PASS: route defaults and waypoint overrides apply in conditions and yielding hooks, with no cross-route leakage')

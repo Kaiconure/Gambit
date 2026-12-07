@@ -162,7 +162,7 @@ local function filterNames(windower, message, player, info, party, predicate)
     return names
 end
 
-function ipc.send(windower, domain, command, targets, findPrimaryTank, predicate)
+function ipc.send(windower, domain, command, targets, findPrimaryTank, predicate, context)
     local selected = assert(recipients(targets),'Expected a recipient name or an array of selectors')
     assert(type(command)=='string' and command:match('%S'),'Expected a Windower command')
     local player = windower.ffxi.get_player()
@@ -170,6 +170,27 @@ function ipc.send(windower, domain, command, targets, findPrimaryTank, predicate
     if not player or not info or not info.zone or info.zone <= 0 then return false end
     local party = windower.ffxi.get_party() or {}
     local groups = {}
+    local resolved, roster, hasPositive = {}, nil, false
+    for _,target in ipairs(selected) do
+        local key = target:lower()
+        local indexed, name
+        if key:match('%.%d+$') then
+            if not roster then
+                local scope = selectors.waypointScopeForThread()
+                roster = scope and scope.roster or selectors.partyRoster(context or {},party,player,
+                    globals and globals.ipc_job_info)
+            end
+            indexed, name = selectors.indexedPartyTarget(target,roster)
+        end
+        if not indexed or name then
+            local recipient = name or target
+            resolved[#resolved+1] = recipient
+            hasPositive = hasPositive or recipient:sub(1,1) ~= '~'
+        end
+    end
+    selected = resolved
+    -- An unmatched positive is an empty set even when exclusions also remain.
+    if not hasPositive then return false end
     for index,target in ipairs(selected) do
         local key = target:lower()
         local group = key:match('^~?%^?([a-z_]+)$')

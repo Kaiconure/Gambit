@@ -24,9 +24,9 @@
           "actor": "Cloud of Darkness",
           "start": { "abilities": "Primordial Surge" },
           "release": { "abilities": ["Waning Vigor", "Expunge"] },
-          "options": { "wait": 2 },
+          "options": { "wait": 4, "target_only": true },
           "note": [
-            "He absorbs damage after using Primordial Surge, so we face away and pause offensive casting until he ends it with Waning Vigor or Expunge."
+            "During absorption, face away and pause offensive actions while targeting Cloud of Darkness. Waning Vigor or Expunge ends the hold."
           ]
         },
         [

@@ -2389,8 +2389,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     movementReservations.attach(context, function() smartMove:cancelJob() end)
     local reactions=require('./lib/reactions')
     local movementAvailable=context.movementAvailable
-    context.movementAvailable=function()
-        return not reactions.blocksMovement() and movementAvailable()
+    context.movementAvailable=function(target)
+        return not reactions.blocksMovement(target and target.id) and movementAvailable()
     end
     context.reactions={faceAway=reactions.faceAway,release=reactions.release,
         active=reactions.active,state=reactions.state,suppresses=reactions.suppresses,handle=reactions.handle}
@@ -2806,7 +2806,12 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     -- calls are covered by the same restore point, including phase-local plans.
     context.equipPush = function(...)
         context.equipment_set = nil
-        local snapshot=inventory.snapshot_equipment()
+        local captured,snapshot=pcall(inventory.snapshot_equipment)
+        if not captured then
+            pcall(writeError,'Equipment push skipped: '..tostring(snapshot))
+            table.insert(context.vars._.eq_stack,{removed={}})
+            return
+        end
         local hasGear=select('#',...)>0
         local count=0
         if hasGear then
@@ -3787,12 +3792,12 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     --------------------------------------------------------------------------------------
     -- Engage with the current cursor target or an explicit enemy, if idle.
     context.engage = function (target)
-        if reactions.blocksMovement() then return false end
+        local targetId = type(target) == 'table' and target.id or target
+        if reactions.blocksMovement(targetId) then return false end
         local player = windower.ffxi.get_player()
         if player and player.status == STATUS_IDLE then
             if target ~= nil then
-                local id = type(target) == 'table' and target.id or target
-                if type(id) ~= 'number' or not targetAndEngage(id) then return false end
+                if type(targetId) ~= 'number' or not targetAndEngage(targetId) then return false end
                 context.wait(1)
                 return true
             end
@@ -5368,6 +5373,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         config=config or (options and options._current)
             or (options and options.data and options.data[options.active])
         if type(config)~='table' then return nil,'route unavailable' end
+        local route=require('./lib/waypoint-route')
+        route.attachVariables(context)
         local routeKey
         if options and type(options.active)=='string' then
             local activeConfig=options.data and options.data[options.active]
@@ -5377,14 +5384,17 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         end
         local function runHook(point, phase)
             local guard=require('./lib/action-errors')
-            local hook={name='Waypoint '..phase, importedFrom=routeKey, commands={}}
-            if guard.compileCommandList(hook,point[phase],phase,hook.commands) then
-                local ffxi=windower.ffxi
-                hook.waypointScope=require('./lib/target-selectors').waypointScope(
-                    context,routeKey and options,ffxi.get_party and ffxi.get_party(),
-                    ffxi.get_player and ffxi.get_player(),globals and globals.ipc_job_info)
-                guard.commands(hook,context,phase)
-            end
+            local hook={name=('Waypoint %s (%s, %s)'):format(phase,point.x,point.y),
+                importedFrom=routeKey,commands={}}
+            if not guard.compileCommandList(hook,point[phase],phase,hook.commands) then return false end
+            local ffxi=windower.ffxi
+            hook.waypointScope=require('./lib/target-selectors').waypointScope(
+                context,routeKey and options,ffxi.get_party and ffxi.get_party(),
+                ffxi.get_player and ffxi.get_player(),globals and globals.ipc_job_info)
+            hook.waypointScope.movementJob=smartMove.current
+            hook.waypointScope.variableContext=context
+            hook.waypointScope.routeVars=route.pointVariables(config,point,options and options.vars)
+            return guard.commands(hook,context,phase)
         end
         local function pointEnabled(point)
             local guard=require('./lib/action-errors')
@@ -5393,6 +5403,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 when=guard.normalizeWhen(point.when),
             }
             local evaluate=context._evaluateWaypointWhen
+            point.whenAction.waypointScope={variableContext=context,
+                routeVars=route.pointVariables(config,point,options and options.vars)}
             local ok, enabled=guard.evaluate(point.whenAction,context,function()
                 return evaluate(point.whenAction.when)
             end,'when',point.whenAction.when)
@@ -7685,7 +7697,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 return evaluateAllIn(setmetatable({recipient=recipient},{__index=context}),conditions)
             end
         end
-        return contextSend.send(windower,domain,command,targets,context.findPrimaryTank,predicate)
+        return contextSend.send(windower,domain,command,targets,context.findPrimaryTank,predicate,context)
     end
     context.send = function(command, targets, conditions) return sendTo('all',command,targets,conditions) end
     context.sendParty = function(command, targets, conditions) return sendTo('party',command,targets,conditions) end

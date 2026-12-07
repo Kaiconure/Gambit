@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.8.2'
+__version = '1.0.8.3'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -560,6 +560,14 @@ windower.register_event('load', function()
             player=windower.ffxi.get_player,
             me=function() return windower.ffxi.get_mob_by_target('me') end,
             mob=windower.ffxi.get_mob_by_id,
+            targetId=function()
+                local target=windower.ffxi.get_mob_by_target('t')
+                if target and target.spawn_type==SPAWN_TYPE_MOB and target.valid_target and target.hpp>0 then
+                    return target.id
+                end
+                target=globals.target and globals.target:mob()
+                return target and target.id
+            end,
             zone=function() local info=windower.ffxi.get_info();return info and info.zone end,
             cancelMovement=function() smartMove:cancelJob(nil,true,reactionMovementOwner) end,
             cancelReactionMovement=function(jobId) smartMove:cancelJob(jobId,true,reactionMovementOwner) end,
@@ -571,7 +579,12 @@ windower.register_event('load', function()
                 local heading,delta=directionality.faceTarget(actor,true)
                 if heading and delta>math.rad(5) then windower.ffxi.turn(heading) end
             end,
-            restore=function(id)
+            restore=function(id,targetOnly)
+                if targetOnly then
+                    local target=windower.ffxi.get_mob_by_target('t')
+                    if target and target.spawn_type==SPAWN_TYPE_MOB then directionality.faceTarget(target) end
+                    return
+                end
                 local target=windower.ffxi.get_mob_by_target('bt')
                 if target and target.id==id then directionality.faceTarget(target) end
             end,

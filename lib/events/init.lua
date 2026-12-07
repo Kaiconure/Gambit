@@ -283,7 +283,7 @@ function Service:inject(packet)
         and require('./lib/reactions').blocksActionsWhileMoving() then return false end
     local mapping=outgoing[packet.Category]
     if mapping and require('./lib/reactions').blocksAction(mapping[1],
-        self.deps.resources[mapping[2]] and self.deps.resources[mapping[2]][packet.Param]) then return false end
+        self.deps.resources[mapping[2]] and self.deps.resources[mapping[2]][packet.Param],packet.Target) then return false end
     if trace.active() and packet.Category==7 then
         trace.record('action_inject',{id=packet.Param,target=packet.Target,
             equipment=self.deps.traceEquipment and self.deps.traceEquipment()})
@@ -324,7 +324,7 @@ function Service:outgoing(id,original,modified,injected,blocked,observation)
     local mapping=outgoing[packet.Category]
     if not mapping then return end
     local resource=deps.resources[mapping[2]] and deps.resources[mapping[2]][packet.Param]
-    if require('./lib/reactions').blocksAction(mapping[1],resource) then return true end
+    if require('./lib/reactions').blocksAction(mapping[1],resource,packet.Target) then return true end
     if packet.Category==9 and resource and resource.prefix=='/pet' then mapping={'pet_ability','pet_abilities'} end
     local section=mapping[2]
     local rules=self.runtime.config.rules[section]
@@ -431,7 +431,6 @@ function Service:send(packet,observation)
                 end
             else
                 if observation then observation.outcome='failed' end
-                self.deps.report('Action withheld after equipment failure')
             end
         end)
         return true

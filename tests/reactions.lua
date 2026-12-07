@@ -4,8 +4,10 @@ local player={vitals={hp=100},target_locked=true}
 local actors={[2]={id=2,index=2,x=1,y=0,hpp=100,valid_target=true},
  [3]={id=3,index=3,x=2,y=0,hpp=100,valid_target=true}}
 local turns,restores,cancels,unlocks={},{},0,0
+local targetId
 M.attach({clock=function()return now end,zone=function()return zone end,
  enabled=function()return enabled end,player=function()return player end,
+ targetId=function()return targetId end,
  mob=function(id)return actors[id]end,cancelMovement=function()cancels=cancels+1 end,
  unlock=function()unlocks=unlocks+1 end,faceAway=function(mob)turns[#turns+1]=mob.id end,
  restore=function(id)restores[#restores+1]=id end})
@@ -71,6 +73,33 @@ selectedTarget=actors[3]
 runtime:observe(e,'pre');assert(not M.active()) -- Own target takes precedence.
 selectedTarget=actors[2];leaderTarget=nil
 print('PASS: stock event configuration, real runner, case-insensitive ability matching and target filtering')
+
+-- The shared battle target can still report the boss while the player fights the add.
+targetId=3
+local surge=event(2,13,nil,'post')
+surge.actor.name='Cloud of Darkness';surge.name='Primordial Surge';surge.completed=true
+local turnCount=#turns
+runtime:observe(surge,'post')
+assert(M.active() and #turns==turnCount and not M.blocksMovement())
+assert(not M.suppresses('weapon_skills') and not M.suppresses('offensive_magic'))
+assert(M.blocksAction('weapon_skill',nil,2) and not M.blocksAction('weapon_skill',nil,3))
+targetId=2
+M.tick(true)
+assert(#turns==turnCount+1 and turns[#turns]==2 and M.blocksMovement())
+assert(M.suppresses('weapon_skills') and M.suppresses('offensive_magic'))
+assert(not M.blocksMovement(3)) -- The encounter can initiate a switch to the add.
+targetId=3
+M.tick(true)
+assert(#turns==turnCount+1 and not M.blocksMovement())
+local expunge=event(2,14,nil,'post')
+expunge.actor.name='Cloud of Darkness';expunge.name='Expunge';expunge.completed=true
+runtime:observe(expunge,'post')
+now=now+3;M.tick(true)
+assert(M.blocksAction('weapon_skill',nil,2) and not M.blocksAction('weapon_skill',nil,3))
+now=now+1.01;M.tick(true)
+assert(not M.active() and not M.suppresses('weapon_skills'))
+targetId=nil
+print('PASS: the Cloud of Darkness absorb hold follows the local target and releases while fighting the add')
 
 local ordinaryRules=config.vars.reactions.face_away
 config.vars.reactions.face_away={{key='shield',actor='Enemy',

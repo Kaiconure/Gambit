@@ -74,16 +74,19 @@ function Queue:ack(slot,item,defer)
     if not defer then self:tick() end
 end
 function Queue:tick()
-    if self.running then return end
-    if self.deps.ready and not self.deps.ready() then return end
+    if self.running or self.clearing then return end
     self.running=true
+    if self.deps.ready and not self.deps.ready() then
+        self.running=false
+        return
+    end
     while self.batches[1] do
         local batch=self.batches[1]
         if batch.callback then
             table.remove(self.batches,1)
             local success=not self.failed
             self.failed=nil
-            local ok,err=pcall(batch.callback,success)
+            local ok,err=pcall(batch.callback,success,not success and 'swap_failed' or nil)
             if not ok then self.deps.report('Equipment barrier: '..tostring(err)) end
         else
             local complete,failed=true,false
@@ -153,6 +156,17 @@ function Queue:tick()
         end
     end
     self.running=false
+end
+function Queue:discardSwaps()
+    if self.clearing then return end
+    local barriers={}
+    for _,batch in ipairs(self.batches) do
+        if batch.callback then barriers[#barriers+1]=batch end
+    end
+    self.batches=barriers
+    self.failed=nil
+    self:bootstrap()
+    self:tick()
 end
 function Queue:clear()
     self.clearing=true

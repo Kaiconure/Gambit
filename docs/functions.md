@@ -292,6 +292,33 @@ without an arrival hook. A cancelled or timed-out inbound leg does not count
 as arrival. Hooks run in the movement worker, so use them for commands such
 as changing strategy and avoid starting a move that waits on that same worker.
 
+Use `waypoint.vars` in waypoint `when`, `onenter`, and `onleave` code.
+Each evaluation starts with a copy of `vars.waypoints_ex.vars`, then applies
+the route's `vars` and the point's `with_vars` in that order. Each layer
+replaces values by key. Inside the evaluation, both paths refer to the same
+copy, including across waits. Outside a waypoint, use the full path to set
+shared defaults, for example `setVar('waypoints_ex.vars.pull_mob', 'Devouring Mosquito')`.
+
+```json
+{
+  "vars": {
+    "pull_mob": "Devouring Mosquito",
+    "pull_simple": "findMob(waypoint.vars.pull_mob or nil, 16, false) and canUseAbility('Provoke') and useAbility(mob)"
+  },
+  "points": [
+    {
+      "x": 148,
+      "y": 537,
+      "with_vars": { "pull_mob": false },
+      "onleave": "execute(waypoint.vars.pull_simple)"
+    }
+  ]
+}
+```
+
+The east-hill route's pull helpers treat an omitted or false `pull_mob` as an
+unrestricted name filter.
+
 ```json
 {
   "x": 148,
@@ -519,13 +546,17 @@ array or false. Client-relative selectors such as `me` and `^` should not be use
 for a shared cross-client WS order.
 
 Party-roster selectors accept a one-based index on jobs, groups, and `leader`.
-`war.2` selects the second WAR alphabetically by character name and matches
-nobody if the party has fewer than two WARs. `healer.1` selects the first healer
-and can also be used as a waypoint `runner`. The `^` prefix removes yourself
-before indexing. Exclusions such as `~war.1` remove the indexed character from
+Indexed selectors rank the party leader first when they match the base
+selector, then rank the other matches alphabetically by character name.
+`war.1` selects a WAR leader or the first WAR alphabetically. `war.2` selects
+the second WAR in that order and matches nobody if there is only one WAR.
+`healer.1` can also be used as a waypoint `runner`. The `^` prefix removes
+yourself before indexing. Exclusions such as `~war.1` remove the indexed character from
 the combined results. Optional result ordering applies after indexed selection.
-To send a command to an indexed party member, pass the resolved names, for example
-`sendParty('gbt show', partyNames('war.2'))`.
+The send functions accept the same indexes and resolve them against the sender's
+party roster before applying recipient filters. For example,
+`sendZone('gbt show', 'war.2')` targets the second WAR in the sender's party
+if that player is in the zone, and `~war.1` excludes the first WAR.
 
 `findPrimaryTank()` returns the participant selected by the same deterministic
 policy used by `isPrimaryTank()`, or `nil` when no eligible tank is present. It

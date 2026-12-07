@@ -159,7 +159,7 @@ function Runner:run(request,phase)
         if stopped then break end
     end
     active=false
-    if phaseFailed or (phase=='pre' and request.event.cancelled) then
+    if phaseFailed or (phase=='pre' and request.event.cancelled) or request.skip_equipment then
         discard()
     elseif session then
         if loading then profiling.start('loading equipment commit') end
@@ -168,7 +168,7 @@ function Runner:run(request,phase)
         if not committed then
             discard()
             self.report('Event equipment commit: '..tostring(message))
-            return false
+            return phase=='pre' and not request.observational
         end
     end
     request.variables.equipment=previous

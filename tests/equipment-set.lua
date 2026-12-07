@@ -35,5 +35,5 @@ assert(not pcall(context.equipMany,input) and context.equipment_set==nil)
 context.equipment_set=input
 assert(not pcall(context.equipPush,input) and context.equipment_set==nil)
 sanitizeFails=false; snapshotFails=true; context.equipment_set=input
-assert(not pcall(context.equipPush,input) and context.equipment_set==nil)
+assert(context.equipPush(input)==nil and context.equipment_set==nil)
 print('PASS: original equipment_set references, metadata, no-op returns, no-arg push, alternate formats and stale-state clearing')

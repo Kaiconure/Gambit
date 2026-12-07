@@ -27,7 +27,10 @@ manager:submit({{slot=15,item=item(1)}})
 local barrier
 manager:barrier(function(ok)barrier=ok end)
 player.buffs={99};listeners['gain buff'](99)
-assert(barrier==false and #manager.queue.batches==0)
+assert(barrier==true and #manager.queue.batches==0)
+barrier=nil
+manager:barrier(function(ok) barrier=ok end)
+assert(barrier==true and #manager.queue.batches==0)
 assert(not manager:canEquip() and manager:submit({{slot=15,item=item(2)}})==0)
 local session=manager:session()
 assert(session:submit({{slot=15,item=item(2)}})==0 and next(session.planned)==nil)

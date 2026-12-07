@@ -14,7 +14,7 @@ function targeted.send(category, resource, targetId, observation)
     if observation and observation.validate and not observation.validate() then return false end
     local param=category==categories.RANGED_ATTACK and 0 or (resource and resource.id)
     if not kinds[category] or type(param) ~= 'number' or type(targetId) ~= 'number' then return false end
-    if require('./lib/reactions').blocksAction(kinds[category],resource) then return false end
+    if require('./lib/reactions').blocksAction(kinds[category],resource,targetId) then return false end
     local mob = windower.ffxi.get_mob_by_id(targetId)
     if not mob or not mob.valid_target or type(mob.index) ~= 'number' then return false end
     local packet = packets.new('outgoing', 0x01A, {

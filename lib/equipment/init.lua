@@ -37,7 +37,10 @@ function Service.new(deps)
     profiling.start('equipment queue creation and bootstrap (inclusive)')
     local initializing=true
     self.queue=Queue.new({clock=deps.clock or os.clock,report=deps.report,diagnostic=deps.diagnostic,
-        ready=function() return self:canEquip() and not self.zoneLoading end,
+        ready=function()
+            self:canEquip()
+            return not self.zoneLoading
+        end,
         ackTimeout=function()
             local now=(deps.clock or os.clock)()
             return self.zoneAckGraceUntil and now<=self.zoneAckGraceUntil and 6 or 2.25
@@ -218,7 +221,7 @@ function Service:setEncumbered(value)
         self.equipmentEpoch=(self.equipmentEpoch or 0)+1
         self.restorePending=nil
         self.locks:clear()
-        self.queue:resync()
+        self.queue:discardSwaps()
     elseif previous then self.restorePending=true end
 end
 function Service:canEquip()
@@ -264,7 +267,11 @@ function Service:submit(ops)
     end
     return count
 end
-function Service:barrier(fn) return self.queue:barrier(fn) end
+function Service:barrier(fn)
+    -- Gear is best-effort. A failed swap releases the action, while a
+    -- lifecycle reset still invalidates pending dispatches.
+    return self.queue:barrier(function(ready,reason) fn(ready or reason=='swap_failed') end)
+end
 function Service:destroy()
     for _,id in ipairs(self.listeners) do self.deps.windower.unregister_event(id) end
     self.queue:clear()
