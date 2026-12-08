@@ -53,7 +53,7 @@ print('PASS: nested inheritance, branch isolation, empty values, order, short-ci
 -- Exercise the compiler's actual unconditional-action defaults.
 local compilerFile = assert(io.open('lib/action-processing.lua'))
 local compilerSource = compilerFile:read('*all');compilerFile:close()
-local defaults = assert(compilerSource:match('(if action%.when == nil or trimString.-)\n%s*if action%.when and action%.commands'))
+local defaults = assert(compilerSource:match('(if action%.when == nil or trimString.-)\n%s*if action%.when and %('))
 local applyDefaults = assert(loadstring('return function(action, trimString) '..defaults..' return action end'))()
 local function trim(value) return value:match('^%s*(.-)%s*$') end
 for _, missingWhen in ipairs({false, '', '  '}) do
@@ -68,6 +68,24 @@ local conditional = {when='ready()'}
 applyDefaults(conditional, trim)
 assert(conditional.when == 'ready()' and conditional.frequency == nil)
 print('PASS: unconditional defaults preserve explicit frequencies, including zero')
+local compileSource=assert(compilerSource:match('(local function compileActions.-\nend)'))
+compileSource=compileSource:gsub("('[^'\r\n]*'):format", '(%1):format')
+local compile=assert(loadstring(compileSource..'\nreturn compileActions'))
+local manager={actions={},functions={}}
+local noop=function()end
+local helpersFile=assert(io.open('lib/helpers.lua'))
+local helpersSource=helpersFile:read('*all');helpersFile:close()
+local isArray=assert(loadstring(assert(helpersSource:match('(function isArray%([^\n]+\n.-\nend)'))..'\nreturn isArray'))()
+setfenv(compile,setmetatable({actionStateManager=manager,profiling={start=noop,stop=noop},
+    isArray=isArray,trimString=trim,
+    actionErrors=guard,actionPreconditions=conditions,variableActionScope=require('./lib/action-variable-scope'),
+    newActionScopes=function()return {}end,writeMessage=noop,pluralize=tostring,text_action=tostring},{__index=_G}))
+compile()('functions',{},{{name='lua-only',commands={},command_lua={'local number = 3','value = number + 2'}}})
+local luaOnly=assert(manager.functions['lua-only'])
+local luaContext={}
+assert(guard.when(luaOnly,luaContext) and guard.commands(luaOnly,luaContext))
+assert(luaContext.value==5)
+print('PASS: regular compiler registers and executes a named action with only command_lua')
 -- Windower permits string-literal method syntax that stock Lua does not.
 for _, path in ipairs({'lib/settings.lua', 'lib/action-processing.lua'}) do
     local file = assert(io.open(path))

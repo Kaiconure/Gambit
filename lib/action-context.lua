@@ -2389,8 +2389,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     movementReservations.attach(context, function() smartMove:cancelJob() end)
     local reactions=require('./lib/reactions')
     local movementAvailable=context.movementAvailable
-    context.movementAvailable=function(target)
-        return not reactions.blocksMovement(target and target.id) and movementAvailable()
+    context.movementAvailable=function(target, allowTargetedTurnHold)
+        return not reactions.blocksMovement(target and target.id, allowTargetedTurnHold) and movementAvailable()
     end
     context.reactions={faceAway=reactions.faceAway,release=reactions.release,
         active=reactions.active,state=reactions.state,suppresses=reactions.suppresses,handle=reactions.handle}
@@ -3791,9 +3791,9 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
     --------------------------------------------------------------------------------------
     -- Engage with the current cursor target or an explicit enemy, if idle.
-    context.engage = function (target)
+    context.engage = function (target, allowTargetedTurnHold)
         local targetId = type(target) == 'table' and target.id or target
-        if reactions.blocksMovement(targetId) then return false end
+        if reactions.blocksMovement(targetId, allowTargetedTurnHold) then return false end
         local player = windower.ffxi.get_player()
         if player and player.status == STATUS_IDLE then
             if target ~= nil then
@@ -5386,7 +5386,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             local guard=require('./lib/action-errors')
             local hook={name=('Waypoint %s (%s, %s)'):format(phase,point.x,point.y),
                 importedFrom=routeKey,commands={}}
-            if not guard.compileCommandList(hook,point[phase],phase,hook.commands) then return false end
+            if not guard.compileBlock(hook,point[phase],phase,hook.commands) then return false end
             local ffxi=windower.ffxi
             hook.waypointScope=require('./lib/target-selectors').waypointScope(
                 context,routeKey and options,ffxi.get_party and ffxi.get_party(),
@@ -7680,6 +7680,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context.number = context_number
     context.string = context_string
     context.format = string.format
+    context.unixTime = os.time
     context.caseInsensitiveKeys = variableValues.caseInsensitiveKeys
     context.resourceAliasKeys = resourceNameAliases.keys
     context.recastTime = context_recastTime

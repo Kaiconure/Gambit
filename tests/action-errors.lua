@@ -78,6 +78,7 @@ print('PASS: condition quarantine, false condition, command short-circuit, healt
 local multiline='first()\nsecond()'
 guard.fail({},'commands[3]',multiline,'test failure')
 assert(entries[#entries]:find(multiline,1,true))
+local writableOpen=io.open
 local closed=false
 io.open=function() return {write=function() error('disk full') end,
  close=function() closed=true;return true end} end
@@ -85,5 +86,28 @@ local diskFailure={}
 guard.fail(diskFailure,'when','bad()','test failure')
 assert(closed and diskFailure._runtimeError and globals.enabled)
 assert(messages[#messages]:find('Could not write action error log:',1,true))
-io.open=originalOpen
+io.open=writableOpen
 print('PASS: daily character log, full expressions, one entry per quarantine, contained write failure')
+do
+    local action,context={commands={}},{}
+    assert(guard.compileBlock(action,{
+        command_lua={"local total = 0","for i = 1, 3 do","    total = total + i","end",
+            "value = total","coroutine.yield('lua wait')","return false"},
+        commands={"record(value)"},
+    },'commands',action.commands))
+    context.coroutine=coroutine
+    context.record=function(value) assert(value==6);context.finished=true end
+    local thread=coroutine.create(function() return guard.commands(action,context,'commands') end)
+    local ok,yielded=coroutine.resume(thread)
+    assert(ok and yielded=='lua wait' and not context.finished)
+    local resumed,completed=coroutine.resume(thread)
+    assert(resumed and completed and context.finished and coroutine.status(thread)=='dead')
+    local broken={commands={}}
+    assert(guard.compileBlock(broken,{command_lua="error('broken Lua block')",commands={"record(value)"}},
+        'commands',broken.commands))
+    context.error=error
+    context.finished=false
+    assert(not guard.commands(broken,context,'commands') and not context.finished)
+    assert(broken._runtimeError.stage=='command_lua')
+end
+io.open=originalOpen

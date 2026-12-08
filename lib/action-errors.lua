@@ -144,17 +144,35 @@ function guard.compileCommandList(action, values, branch, output)
     return true
 end
 
+function guard.compileBlock(action, values, branch, output)
+    if type(values)=='table' and (values.command_lua~=nil or values.commands~=nil) then
+        if values.command_lua~=nil then
+            local stage=branch=='commands' and 'command_lua' or (branch..'.command_lua')
+            local fn,message,source=require('./lib/command-lua').compile(values.command_lua,'='..stage)
+            if not fn then
+                guard.fail(action,'compile '..stage,source or values.command_lua,message)
+                return false
+            end
+            output[#output+1]={command=source,_commandFn=fn,stage=stage}
+        end
+        values=values.commands
+    end
+    return guard.compileCommandList(action,values,branch,output)
+end
+
 function guard.compileElse(action)
     action._elseCommands = {}
-    return guard.compileCommandList(action, action['else'], 'else', action._elseCommands)
+    return guard.compileBlock(action, action['else'], 'else', action._elseCommands)
 end
 
 function guard.commands(action, context, branch)
     if action._runtimeError then return false end
     local commands = branch == 'else' and action._elseCommands or action.commands
-    for i, command in ipairs(commands or {}) do
+    local index=0
+    for _, command in ipairs(commands or {}) do
+        if not command.stage then index=index+1 end
         if not guard.evaluate(action, context, command._commandFn,
-            (branch or 'commands') .. '[' .. i .. ']', command.command) then return false end
+            command.stage or ((branch or 'commands') .. '[' .. index .. ']'), command.command) then return false end
     end
     return true
 end

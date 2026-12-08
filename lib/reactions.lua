@@ -151,9 +151,12 @@ end
 function M.active()
     return next(holds)~=nil
 end
-function M.blocksMovement(targetId)
+function M.blocksMovement(targetId, allowTargetedTurnHold)
     for _,hold in pairs(holds) do
-        if (not hold.options.no_turn or hold.options.distance~=nil) and appliesToTarget(hold,targetId) then return true end
+        if (not hold.options.no_turn or hold.options.distance~=nil) and appliesToTarget(hold,targetId)
+            and not (allowTargetedTurnHold and targetId and hold.options.target_only and hold.options.distance==nil) then
+            return true
+        end
     end
     return false
 end

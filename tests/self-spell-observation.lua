@@ -1,8 +1,8 @@
 local Observation=require('./lib/action-observation')
 local SelfSpell=require('./lib/self-spell-state')
 local Service=require('./lib/events/init')
-local spell={id=10,en='Fire',name='Fire',element=0,cast_time=3}
-local target={id=200,name='Enemy',index=2}
+local spell={id=10,en='Fire',name='Fire',element=0,cast_time=3,targets={Enemy=true}}
+local target={id=200,name='Enemy',index=2,spawn_type=16}
 local globals={}
 local order={}
 local state={setSpellStart=function(_,resource,id)
@@ -71,3 +71,30 @@ service:selfSpellAction(unknown)
 assert(not SelfSpell.expire(state,globals,62.99))
 assert(SelfSpell.expire(state,globals,63))
 print('PASS: self spell state/history precede lifecycle, reporting follows, interruption/rejection, post-only, dedup and no-event state')
+
+local Config=require('./lib/events/config')
+local Runtime=require('./lib/events/runtime')
+local post
+local runtime=Runtime.new(Config.load({'test'},function()
+    return {spells={post={{commands={'capture(event)'}}}}}
+end),{clock=function() return 50 end,
+    context=function() return {capture=function(event) post=event end} end,
+    report=function(message) error(message) end,
+    equipmentSession=function() return {inventory={snapshot_equipment=function() return {} end},
+        discard=function() end,commit=function() end} end,
+    barrier=function(fn) fn(true) end})
+service.runtime=runtime
+runtime:submit({kind='spell',id=10,target=target},function() return true end)
+local absorbed=action(4,10,44,32768+7)
+table.insert(absorbed.targets,1,{id=201,actions={{param=85,message=252}}})
+assert(service:selfSpellAction(absorbed))
+assert(post.completed and post.absorbed and post.absorbed_amount==44 and not post.dealt_damage and post.damage==nil)
+assert(post.results[1].target_id==201 and post.results[1].damage==85 and post.results[1].dealt_damage)
+assert(post.results[2].messages[1]==7 and post.results[2].effects[1].param==44 and #runtime.pending==0)
+
+local Result=require('./lib/spell-result')
+local healing=Result.targets({{id=100,actions={{param=120,message=7}}}},{targets={Party=true}},deps.windower.ffxi)[1]
+assert(healing.healing==120 and not healing.absorbed)
+local zero=Result.targets(action(4,10,0,7).targets,spell,deps.windower.ffxi)[1]
+assert(zero.absorbed_amount==0 and not zero.absorbed)
+print('PASS: spell post selects the requested AoE target, exposes normalized results, and distinguishes absorption from damage and cures')

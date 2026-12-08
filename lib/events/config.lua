@@ -58,14 +58,20 @@ local function compileRule(rule,label,contributed,sourcePath)
     assert(rule.stop==nil or type(rule.stop)=='boolean',label..': invalid stop flag')
     local commentOnly=rule.comment~=nil
     for key in pairs(rule) do
-        assert(key=='id' or key=='when' or key=='commands' or key=='disabled' or key=='stop'
+        assert(key=='id' or key=='when' or key=='commands' or key=='command_lua' or key=='disabled' or key=='stop'
             or key=='comment' or (contributed and key=='priority'),label..': unsupported rule key '..tostring(key))
         if key~='comment' then commentOnly=false end
     end
     if commentOnly then return end
+    local commands=not rule.disabled and expressions(rule.commands,label..'.commands') or {}
+    if not rule.disabled and rule.command_lua~=nil then
+        local fn,message,source=require('./lib/command-lua').compile(rule.command_lua,'='..label..'.command_lua')
+        assert(fn,label..'.command_lua: '..tostring(message))
+        table.insert(commands,1,{fn=fn,code=source,isLua=true})
+    end
     return {id=rule.id,source=label,stop=rule.stop,disabled=rule.disabled,priority=rule.priority,
         conditions=not rule.disabled and expressions(rule.when,label..'.when') or {},
-        commands=not rule.disabled and expressions(rule.commands,label..'.commands') or {}}
+        commands=commands}
 end
 function Config.load(paths,read,warn,matchesRequired,entryName,sourceRank)
     local result={vars={},rules={},files={},vars_files={}}

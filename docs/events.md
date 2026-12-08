@@ -100,6 +100,10 @@ Every phase is an ordered array. A rule can have `when`, `commands`, `stop`,
   short-circuit in order. Omitted or empty conditions match unconditionally.
 - `commands` accepts a string or array of Lua expressions/scripts, executed
   in order. Commands are optional; a matching stop-only rule is valid.
+- `command_lua` accepts a source string or an array of lines joined with
+  newlines. It runs as one Lua function before `commands`, sharing locals
+  across lines. Event rules remain synchronous, so the block cannot wait or
+  yield. A normal return lets `commands` continue.
 - All matching rules run unless processing is stopped. A false/nil command
   return does not skip subsequent commands or rules.
 - Each string in a rule's `commands` array is its own function. Shared context
@@ -487,6 +491,16 @@ uses an explicit target if provided, then the object's target, then `bt`; it
 does not check MP, recast, range, or predicted landing time.
 
 ### Outcomes in post
+
+Spell post events expose `event.results`, an array of results keyed by
+`target_id`. Each result has numeric `messages` and `effects` entries with
+`message` and the raw packet `param`. Recognized HP effects populate
+`damage`, `healing`, or `absorbed_amount`; the corresponding
+`dealt_damage` and `absorbed` flags require a positive amount. A cure is
+reported as healing. A recovery message from an offensive spell against an
+enemy is reported as absorption. The spell event exposes the same HP fields at
+the top level for its requested target, even when that target appears later in
+an area-of-effect packet. Unknown messages leave the HP fields unset.
 
 Weapon-skill post events separate execution from the effect on the requested
 target. `event.completed` means the WS executed; it can be true when

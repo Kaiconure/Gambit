@@ -44,6 +44,14 @@ assert(config.rules.spells.pre[1].source:find(personal,1,true))
 assert(config.rules.spells.pre[5].source:find('contributions',1,true))
 local output=require('./lib/events/processed')(config)
 assert(output._sources.slots['spells.pre.before'] and output.spells.pre[1].commands[1]=="mark('first')")
+documents[personal].contributions['spells.pre.before'][1].command_lua={
+    "local word = 'Lua'", "mark(word)", "return false",
+}
+config=load()
+assert(trace(config)=='Lua,first,personal before,shared before,base,replacement,tail,root,after')
+output=require('./lib/events/processed')(config)
+assert(output.spells.pre[1].command_lua=="local word = 'Lua'\nmark(word)\nreturn false")
+documents[personal].contributions['spells.pre.before'][1].command_lua=nil
 -- Prefixes, empty replacements, and fallback specificity share normal action semantics.
 documents[personal].contributions['!spells.pre.after']={}
 assert(not trace(load()):find('after',1,true))

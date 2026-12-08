@@ -18,6 +18,7 @@ local a=event(2,10)
 assert(M.faceAway(a,{wait=1}))
 assert(turns[1]==2 and cancels==1 and unlocks==1)
 assert(M.active() and M.blocksMovement() and M.suppresses('weapon_skills') and M.suppresses('offensive_magic'))
+assert(M.blocksMovement(2,true)) -- A general turn hold still blocks engagement.
 local snapshot=M.state();for _,h in pairs(snapshot)do h.options.no_turn=true end
 assert(M.blocksMovement()) -- Query snapshots cannot mutate active requests.
 now=0.1;M.faceAway(a,{wait=1});assert(#turns==1) -- Duplicate pre doesn't extend/restart.
@@ -87,10 +88,15 @@ targetId=2
 M.tick(true)
 assert(#turns==turnCount+1 and turns[#turns]==2 and M.blocksMovement())
 assert(M.suppresses('weapon_skills') and M.suppresses('offensive_magic'))
+assert(not M.blocksMovement(2,true) and M.blocksAction('weapon_skill',nil,2))
+M.faceAway(surge,{key='scoped-retreat',target_only=true,distance=5,wait=0})
+assert(M.blocksMovement(2,true))
+M.release(surge,{key='scoped-retreat'})
 assert(not M.blocksMovement(3)) -- The encounter can initiate a switch to the add.
+local turnsBeforeSwitch=#turns
 targetId=3
 M.tick(true)
-assert(#turns==turnCount+1 and not M.blocksMovement())
+assert(#turns==turnsBeforeSwitch and not M.blocksMovement())
 local expunge=event(2,14,nil,'post')
 expunge.actor.name='Cloud of Darkness';expunge.name='Expunge';expunge.completed=true
 runtime:observe(expunge,'post')

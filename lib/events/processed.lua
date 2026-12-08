@@ -20,7 +20,10 @@ return function(config)
                         end
                     end
                     for _,condition in ipairs(rule.conditions) do item.when[#item.when+1]=condition.code end
-                    for _,command in ipairs(rule.commands) do item.commands[#item.commands+1]=command.code end
+                    for _,command in ipairs(rule.commands) do
+                        if command.isLua then item.command_lua=command.code
+                        else item.commands[#item.commands+1]=command.code end
+                    end
                     output[phase][#output[phase]+1]=item
                 end
                 for _,rule in ipairs(rules) do

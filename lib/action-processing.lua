@@ -101,9 +101,10 @@ function reportSelfSpellObservation(observation)
     local spell=observation.resource
     local target=observation.target
     if observation.phase~='mid' then
-        spell=observation.previous_spell
-        target=observation.previous_target
+        spell=spell or observation.previous_spell
+        target=observation.previous_target or target
     end
+    local result=target and require('./lib/spell-result').find(observation.results,target.id)
     if observation.phase=='mid' then
         if spell then
 
@@ -116,7 +117,7 @@ function reportSelfSpellObservation(observation)
             writeVerbose('Casting has started')
         end
 
-    elseif observation.was_casting then
+    elseif observation.was_casting or (result and result.absorbed) then
         if observation.outcome == 'interrupted' then
             writeVerbose('  %s has %s!':format(
                 spell and (text_spell(spell.name, Colors.verbose)) or 'Casting',
@@ -124,14 +125,17 @@ function reportSelfSpellObservation(observation)
             ))
         else
             if target and spell then
-                local first_action = observation.detail
+                local first_action = result and result.effects and result.effects[1] or observation.detail
                 local damage = first_action and first_action.param
                 local message_id = first_action and first_action.message
                 local message = message_id and resources.action_messages[message_id] and resources.action_messages[message_id].en
                 local fields = fieldsearch(message)
 
                 local damage_text = nil
-                if damage then
+                if result and result.absorbed then
+                    damage_text = '(%s HP absorbed)':format(
+                        text_number(compress_number(result.absorbed_amount), Colors.verbose))
+                elseif damage then
                     if fields.status then
                         local status = resources.buffs[damage]
                         if status then
@@ -489,12 +493,14 @@ local function compileActions(actionType, parent, rawActions)
                 if action.frequency == nil then action.frequency = 1 end
             end
 
-            if action.when and action.commands and not action.disabled then
+            if action.when and (action.commands or action.command_lua~=nil) and not action.disabled then
                 if type(action.commands) == 'string' then
                     action.commands = { action.commands }
                 end
 
-                if isArray(action.commands) then
+                local luaOnly = action.command_lua ~= nil and
+                    (action.commands == nil or (type(action.commands) == 'table' and next(action.commands) == nil))
+                if luaOnly or isArray(action.commands) then
                     -- Compute the 'when' function
                     local compileError
                     action._whenFn, compileError = loadstring(string.format('return %s', action.when))
@@ -544,23 +550,6 @@ local function compileActions(actionType, parent, rawActions)
                     -- Clamp the delay to (0, inf)
                     action.delay = math.max(tonumber(action.delay) or 0, 0)
 
-                    ---------------------------------------------------------------------
-                    -- Collapse multi-line commands
-                    local output_commands = {}
-                    local j = 1
-                    while j <= #action.commands do
-                        local command = trimString(action.commands[j])
-                        while command[#command] == '\\' and j <= #action.commands do
-                            j = j + 1
-                            command = string.sub(command, 1, #command - 1) .. ' '
-                            command = command .. (action.commands[j] or '')
-                        end
-
-                        table.insert(output_commands, command)
-                        j = j + 1
-                    end
-                    action.commands = output_commands
-                    
                     local hasErrors = type(action._whenFn) ~= 'function' or not elseValid
                     if not hasErrors then
                         local ok,message=pcall(variableActionScope.compile,action)
@@ -574,25 +563,9 @@ local function compileActions(actionType, parent, rawActions)
                         hasErrors = not actionPreconditions.compile(action, actionErrors)
                     end
                     if not hasErrors then
-                        for j = 0, #action.commands do
-                            if not hasErrors then
-                                if type(action.commands[j]) == 'string' then
-
-                                    -- Promote the command to an object, with its value and execution function
-                                    local command = action.commands[j]
-                                    local commandFn, message = loadstring(string.format('return %s', command))
-                                    action.commands[j] = {
-                                        command = command,
-                                        _commandFn = commandFn
-                                    }
-
-                                    if type(action.commands[j]._commandFn) ~= 'function' then
-                                        actionErrors.fail(action, 'compile commands[' .. j .. ']', action.commands[j].command, message)
-                                        hasErrors = true
-                                    end
-                                end
-                            end
-                        end
+                        local commands={}
+                        hasErrors = not actionErrors.compileBlock(action, action, 'commands', commands)
+                        action.commands = commands
                     end
 
                     if not hasErrors then
