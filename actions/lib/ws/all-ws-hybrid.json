@@ -1,0 +1,28 @@
+{
+  "vars": {
+    "ws": {
+      "!hybrid": [
+        "Tachi: Jinpu",
+        "Tachi: Koki",
+        "Tachi: Kagero",
+        "Tachi: Goten",
+        "Blade: Chi",
+        "Blade: Teki",
+        "Blade: To",
+        "Hot Shot",
+        "Flaming Arrow"
+      ],
+      "!hybrid_by_name": {
+        "Tachi: Jinpu": true,
+        "Tachi: Koki": true,
+        "Tachi: Kagero": true,
+        "Tachi: Goten": true,
+        "Blade: Chi": true,
+        "Blade: Teki": true,
+        "Blade: To": true,
+        "Hot Shot": true,
+        "Flaming Arrow": true
+      }
+    }
+  }
+}
