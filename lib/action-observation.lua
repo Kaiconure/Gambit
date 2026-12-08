@@ -70,6 +70,8 @@ function Observation.selfSpell(action,ffxi,resources,failures)
     local failed=detail and failures and failures[(tonumber(detail.message) or 0)%32768]
     return {kind='spell',phase=start and 'mid' or 'post',id=id,resource=resource,
         target=target,target_id=first and first.id,detail=detail,
+        results=action.category==4 and first
+            and require('./lib/spell-result').targets(action.targets,resource,ffxi) or nil,
         outcome=not start and (interrupted and 'interrupted' or failed and 'failed' or 'completed') or nil}
 end
 function Observation.selfResult(action,ffxi,resources,failures)

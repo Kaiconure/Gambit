@@ -387,7 +387,7 @@ local function _loadActionImportsInternal(playerName, baseActions, actionType, p
 
             if not action.disabled and (action.slot ~= nil or action.slots ~= nil) then
                 actionSlots.names(action)
-                assert(not action.import and not action.imports and not action.when and not action.commands,
+                assert(not action.import and not action.imports and not action.when and not action.commands and action.command_lua==nil,
                     'A slot must be a standalone placeholder')
             elseif not action.disabled then
                 action.disabled = nil
@@ -563,7 +563,8 @@ local function _loadActionImportsInternal(playerName, baseActions, actionType, p
                 else
                     if
                         (action.when == nil or (type(action.when) == 'table' and #action.when == 0)) and
-                        (action.commands == nil or (type(action.commands) == 'table' and #action.commands == 0))
+                        (action.commands == nil or (type(action.commands) == 'table' and #action.commands == 0)) and
+                        action.command_lua==nil
                     then
                         -- Actions without missing both the when and commands properties will be filtered out. Nothing will
                         -- actually be done here, so there's no point wasting cycles on them.

@@ -35,11 +35,14 @@ assert(lines[5]=='  Fire has been interrupted!')
 env.reportSelfSpellObservation({phase='post',was_casting=true,outcome='completed',
     previous_spell={name='Fire'},previous_target={name='Enemy'},detail={param=100,message=1}})
 assert(lines[6]=='  Completed! Fire -> Enemy for 100 Magic Burst!')
+env.reportSelfSpellObservation({phase='post',outcome='completed',
+    resource={name='Fire'},target=target,results={{target_id=target.id,absorbed=true,absorbed_amount=44}}})
+assert(lines[7]=='  Completed! Fire -> Enemy (44 HP absorbed)')
 verbose=false
 env.windower.ffxi.get_mob_by_target=function() error('Muted reports must skip target lookups') end
 env.text_spell=function() error('Muted reports must skip formatting') end
 observation.actor=target
 env.reportEnemyObservation(observation)
 env.reportSelfSpellObservation({phase='mid',resource={name='Fire'}})
-assert(#lines==6)
+assert(#lines==7)
 print('PASS: targeted enemy spell start/result/interruption chat reporting and unrelated actor suppression')

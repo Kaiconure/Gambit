@@ -279,7 +279,9 @@ takes precedence over `when`.
 ```
 
 Individual points accept `onenter` and `onleave` in the same string or array
-format as action `commands`. `onenter` runs when navigation reaches the point,
+format as action `commands`. A hook can also be an object with
+`command_lua`, `commands`, or both. The Lua block runs first and shares the
+waypoint context across its lines and any waits. `onenter` runs when navigation reaches the point,
 including at a passthrough point. At a regular point, navigation stops and
 faces the next point before `onleave`. At a `passthrough` point, navigation
 starts moving toward the next point before `onleave` and keeps moving unless

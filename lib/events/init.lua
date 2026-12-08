@@ -453,7 +453,8 @@ function Service:selfSpellAction(action)
         if observation.phase=='mid' then
             if observation.detail then self.runtime:spellStarted(observation.id,observation.target_id) end
         else
-            local matched=self.runtime:complete('spell',observation.id,nil,observation.outcome)
+            local results=observation.outcome=='completed' and observation.results or nil
+            local matched=self.runtime:complete('spell',observation.id,nil,observation.outcome,results)
             if observation.outcome=='failed' and not matched then
                 self:reject('spell',messageId(observation.detail.message))
             end

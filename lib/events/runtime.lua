@@ -117,6 +117,8 @@ function Runtime:finish(request,outcome)
     if request.finished then return end
     if request.event.kind=='weapon_skill' and not request.event.results then
         require('./lib/weapon-skill-result').apply(request.event,{},request.event.target and request.event.target.id)
+    elseif request.event.kind=='spell' and not request.event.results then
+        require('./lib/spell-result').apply(request.event,{},request.event.target and request.event.target.id)
     end
     request.finished=true
     if request.observation and outcome~='completed' and outcome~='interrupted' then
@@ -261,17 +263,19 @@ function Runtime:spellStarted(id,targetId)
     end
 end
 function Runtime:complete(kind,id,targetId,outcome,results,resource)
+    local resultType=results and require(kind=='spell' and './lib/spell-result' or './lib/weapon-skill-result')
     for _,request in ipairs(self.pending) do
         local event=request.event
         if request.sent_at and event.kind==kind and (id==nil or event.id==id)
             and (targetId==nil or not event.target or event.target.id==targetId)
-            and (not results or not event.target or require('./lib/weapon-skill-result').find(results,event.target.id)) then
-            if results then
-                local wsResult=require('./lib/weapon-skill-result')
-                wsResult.apply(event,results,event.target and event.target.id)
-                if resource then wsResult.properties(event,resource) end
-                local selected=wsResult.find(results,event.target and event.target.id)
-                outcome=selected and selected.outcome or outcome
+            and (not resultType or not event.target or resultType.find(results,event.target.id)) then
+            if resultType then
+                resultType.apply(event,results,event.target and event.target.id)
+                if kind=='weapon_skill' then
+                    if resource then resultType.properties(event,resource) end
+                    local selected=resultType.find(results,event.target and event.target.id)
+                    outcome=selected and selected.outcome or outcome
+                end
             end
             self:finish(request,outcome)
             return true

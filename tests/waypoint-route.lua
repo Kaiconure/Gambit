@@ -530,7 +530,9 @@ end
 local scopedVars={vars={pull_mob='route',list={'original'}},points={
     point(0,0,{passthrough=true,with_vars={pull_mob=false},
         when='waypoint.vars.pull_mob == false',
-        onleave={"execute([[checkFilter(false)]])",'updateFilter()','pauseTest()',"checkFilter('private')"}}),
+        onleave={command_lua={"local before = waypoint.vars.pull_mob", "checkFilter(before)",
+            "updateFilter()", "pauseTest()", "checkFilter('private')"},
+            commands={"execute([[checkFilter('private')]])"}}}),
     point(10,0,{onenter={"checkFilter('route')","vars.waypoints_ex.vars.list[1] == 'original' or error('leaked list')"}}),
 }}
 assert(context.waypointRoute(scopedVars))

@@ -240,7 +240,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
     -- before expansion so nested providers can still populate earlier slots.
     function result.registerHook(action, source, occurrence)
         assert(discoveryHooks, 'Nested hooks must be discovered before expansion')
-        assert(not action.import and not action.imports and not action.when and not action.commands,
+        assert(not action.import and not action.imports and not action.when and not action.commands and action.command_lua==nil,
             'A slot must be a standalone placeholder')
         local origin=action._contributionPath and action._contributionPath[#action._contributionPath]
         for _,entry in ipairs(slots.names(action)) do

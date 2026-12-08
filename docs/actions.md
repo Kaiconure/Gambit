@@ -138,6 +138,13 @@ The [action functions](./functions.md) section goes into detail on all of the va
 
 We've seen `when`, `commands`, and `frequency` in use so far. Here's the full list of properties you can make use of in your actions:
 
+`command_lua` accepts a Lua source string or an array of source lines joined
+with newlines. Gambit runs the block as one function after the action's
+conditions pass, then runs `commands`. Locals span lines within the block.
+A normal `return` exits the block and lets `commands` continue. An error skips
+the remaining commands and uses the normal action error handler. An `else`
+branch can also use an object with `command_lua` and/or `commands`.
+
 - **when** - The condition(s) under which the action will be triggered. This can either be a string (as you've seen), or an array of strings that are internally AND'ed together when determining if the conditions have been met. For example, the following "when" specifications mean the exact same thing (though the latter might be considered more readable as the number of conditions grows).
 
 ```json
