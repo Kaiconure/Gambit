@@ -253,7 +253,16 @@ handlers['waypoint'] = function(args)
     if not ok then writeError(tostring(message)) end
 end
 
-handlers['aggrolist'] = function()
+handlers['aggrolist'] = function(args)
+    if args[1] == 'trace' then
+        if args[2] ~= 'on' and args[2] ~= 'off' then
+            writeMessage('Usage: gbt aggrolist trace on|off')
+            return
+        end
+        require('./lib/party-aggro').setPanelTrace(args[2] == 'on')
+        writeMessage('Aggro panel tracing '..args[2]..'.')
+        return
+    end
     local ffxi=windower.ffxi
     local player, party=ffxi.get_player(),ffxi.get_party()
     if not player or not party then
@@ -262,7 +271,8 @@ handlers['aggrolist'] = function()
     end
     partyInfo:refresh(player,party,true)
     local aggro=require('./lib/party-aggro')
-    local entries=aggro.list(ffxi,partyInfo,os.time())
+    local shared=partyInfo.isSharedClaimScenario(globals.currentZone,player)
+    local entries=aggro.list(ffxi,partyInfo,os.time(),true,nil,true,shared)
     if #entries==0 then
         writeMessage('No mobs currently qualify as party aggro.')
         return
@@ -271,10 +281,10 @@ handlers['aggrolist'] = function()
     for _, entry in ipairs(entries) do
         local id=entry.related_id
         local member=partyInfo:isMember(id)
-        local related=ffxi.get_mob_by_id(id)
+        local related=id and ffxi.get_mob_by_id(id)
         local name=(related and related.name) or (type(member)=='table' and member.name)
             or (id==player.id and player.name)
-        local relatedText=text_number(tostring(id))
+        local relatedText=id and text_number(tostring(id))
         if name then
             if member or id==player.id or isMobPlayer(related) or related.spawn_type==SPAWN_TYPE_TRUST then
                 relatedText=text_player(name)
@@ -286,8 +296,19 @@ handlers['aggrolist'] = function()
         end
         local distance=entry.distance and (' at %s yalms'):format(text_number(('%.1f'):format(entry.distance))) or ''
         local expiry=entry.remaining and (' (%s left)'):format(text_number(tostring(entry.remaining..'s'))) or ''
-        writeMessage(('- %s [%s]%s | %s: %s%s'):format(
-            text_mob(entry.name or 'Unknown mob'),text_number(tostring(entry.id)),distance,entry.source,relatedText,expiry))
+        local status=entry.status == STATUS_ENGAGED and 'engaged'
+            or entry.status == STATUS_IDLE and 'idle' or 'not visible'
+        local observed = ''
+        if entry.observed_age then
+            local kinds = {[1]='melee', [2]='ranged', [4]='spell', [11]='ability'}
+            local origin = entry.observer_name and ('reported by %s'):format(entry.observer_name)
+                or ('local %s'):format(kinds[entry.observed_category] or 'action')
+            local message = entry.observed_message and (' msg %s'):format(entry.observed_message) or ''
+            observed = (' | action %ds ago (%s%s)'):format(entry.observed_age,origin,message)
+        end
+        writeMessage(('- %s [%s]%s | %s | %s%s%s%s'):format(
+            text_mob(entry.name or 'Unknown mob'),text_number(tostring(entry.id)),distance,status,entry.source,
+            relatedText and (': '..relatedText) or '',expiry,observed))
     end
 end
 
@@ -2032,8 +2053,23 @@ handlers['targetinfo'] = function (args)
         ))
 
         if arrayIndexOfStrI(args, '-save') then
-            local filename = string.format('.\\data\\targets\\%s-%d.target.json', target.name, target.index)
-            writeMessage('Saving target info to file: ' .. filename)
+            local noteArg = arrayIndexOfStrI(args, '-note')
+            local note = noteArg and trimString(args[noteArg + 1] or '')
+            if noteArg and note == '' then
+                writeMessage('Usage: gbt ti -save -note "annotation"')
+                return
+            end
+            local suffix = ''
+            if note then
+                local stem = note:gsub('[^%w_-]+', '-'):sub(1, 48)
+                suffix = ('-%s-%s'):format(os.date('%Y%m%d-%H%M%S'), stem)
+            end
+            local filename = string.format('.\\data\\targets\\%s-%d%s.target.json', target.name, target.index, suffix)
+            if note then
+                target = require('./lib/variable-values').copy(target)
+                target.note = note
+            end
+            writeMessage('Saving target info to file: ' .. filename .. (note and (' | '..note) or ''))
             writeJsonToFile(filename, target)
 
             local party = windower.ffxi.get_party()

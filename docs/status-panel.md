@@ -811,9 +811,11 @@ hostile action. A `?` means Gambit has no recent target evidence. The row also
 shows the evidence source, claim owner, distance in yalms, and time left on
 recorded evidence when available.
 
-When the acquisition filter is off or paused, the panel previews locally visible,
-engaged mobs with a party or shared claim within your configured targeting
-distance and height limit. Observed targets still appear on those rows.
+When the acquisition filter is off in a regular zone, the panel previews locally
+visible, engaged mobs with a party or shared claim. In shared-claim activities,
+such as battlefields, visible engaged mobs also appear before they have a claim
+or an observed hit. Both previews respect your configured targeting distance
+and height limit. Observed targets still appear on those rows.
 `//gbt aggrolist` continues to show all tracked aggro.
 Enhanced aggro defaults to on. Use `//gbt config -ea on` if the character's
 saved setting is off. To toggle the section from

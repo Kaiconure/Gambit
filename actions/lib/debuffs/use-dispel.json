@@ -5,14 +5,18 @@
   "vars": {
     "^use_dispel": {
       "buffs": null,
-      "targets": null
+      "targets": null,
+      "by_jobs": {
+        "BRD": ["Magic Finale", "Dispel"],
+        "default": ["Dispel", "Magic Finale"]
+      }
     }
   },
   "actions": [
     {
       "when": [
         "bt and bt.distance <= constants.spell_distance",
-        "canUseSpell('Dispel')",
+        "canUseSpell(vars.use_dispel.by_jobs[me.main_job] or vars.use_dispel.by_jobs.default)",
         "arrayCount(vars.use_dispel.buffs) > 0",
         "hasBuff(bt, vars.use_dispel.buffs)"
       ],
@@ -22,7 +26,7 @@
     },
     {
       "when": [
-        "canUseSpell('Dispel')",
+        "canUseSpell(vars.use_dispel.by_jobs[me.main_job] or vars.use_dispel.by_jobs.default)",
         "arrayCount(vars.use_dispel.buffs) > 0",
         "findMobWhere(vars.use_dispel.targets, 'hasBuff(mob, vars.use_dispel.buffs)', constants.spell_distance, true) or postpone(5)"
       ],

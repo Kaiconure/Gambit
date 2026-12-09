@@ -636,6 +636,9 @@ These functions are related to the use of items.
 ## Spell Functions
 
 - `canUseSpell(name1, name2, ... , nameN)` - Results in the first usable spell from the list of provided spells that is ready to be used, or nil if none are usable. Typically used in the `when` condition to determine if a spell can be used. The match will be saved to the context symbol `spell`, and subsequent calls to `useSpell` without a spell name will use this instead.
+
+See [Spell families](spell-families.md) for `best:` and `ready:` selection
+and `expandSpellFamilies(spells)` examples.
   - Will not trigger if you are asleep or silenced.
   - Will not trigger if you have insufficient MP.
   - Will not trigger if the spell is not applied (BLU magic)

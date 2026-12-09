@@ -1754,6 +1754,16 @@ end
 
 -----------------------------------------------------------------------------------------
 --
+local function applyPlayerVitals(symbol, vitals)
+    symbol.hp = vitals.hp
+    symbol.hpp = vitals.hpp
+    symbol.max_hp = vitals.max_hp
+    symbol.mp = vitals.mp
+    symbol.mpp = vitals.mpp
+    symbol.max_mp = vitals.max_mp
+    symbol.tp = vitals.tp
+end
+
 local function initContextTargetSymbol(context, symbol, debug)
     if not symbol.mob then
         symbol.targets = {}
@@ -1776,16 +1786,7 @@ local function initContextTargetSymbol(context, symbol, debug)
         -- "vitals": { "max_hp": 1393, "hpp": 84, "mp": 1274, "max_mp": 1274, "mpp": 100, "hp": 1175, "tp": 0 },
         
         local player = context.player
-        local vitals = player.vitals
-
-        -- Vitals
-        symbol.hp = vitals.hp
-        symbol.hpp = vitals.hpp
-        symbol.max_hp = vitals.max_hp
-        symbol.mp = vitals.mp
-        symbol.mpp = vitals.mpp
-        symbol.max_mp = vitals.max_mp
-        symbol.tp = vitals.tp
+        applyPlayerVitals(symbol, player.vitals)
         
         -- Main job and main job level
         symbol.main_job = player.main_job
@@ -3952,6 +3953,10 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         return romanNumeralTier(spell)
     end
 
+    context.expandSpellFamilies = function(spells)
+        return require('./lib/spell-choice').expand(spells, romanNumeralTier)
+    end
+
     --------------------------------------------------------------------------------------
     -- Remove all items that aren't at most the specified tier
     context.withMaxTier = function (limit, ...)
@@ -4207,6 +4212,23 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
     --------------------------------------------------------------------------------------
     -- Get the recast timer (in seconds) for the specified spell
+    local spellChoice = require('./lib/spell-choice')
+    local function checkSpell(player, recasts)
+        return function(spell)
+            if type(spell.recast_id) == 'number' then
+                return canUseSpell(player, spell, recasts)
+            end
+        end
+    end
+
+    -- Resolve one choice without changing the action's selected spell.
+    context.resolveSpellChoice = function(name, excluded)
+        local ffxi = windower.ffxi
+        local spell, _, recast = spellChoice.select(name, findSpell,
+            checkSpell(ffxi.get_player(), ffxi.get_spell_recasts()), excluded)
+        if type(recast) == 'number' then return spell end
+    end
+
     context.spellRecast = function(...)
         local spells = varargs({...}, context.spell and context.spell.name)
 
@@ -4214,20 +4236,13 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             local player = windower.ffxi.get_player()
             local recasts = windower.ffxi.get_spell_recasts()
 
-            for key, _spell in ipairs(spells) do
-                local spell = _spell
-                if type(spell) ~= 'nil' then
-                    spell = findSpell(spell)
-
-                    if spell and type(spell.recast_id) == 'number' then
-                        local usable, recast = canUseSpell(player, spell, recasts)
-                        if type(recast) == 'number' then
-                            context.spell = spell
-                            context.spell_recast = recast
-
-                            return recast
-                        end
-                    end
+            local check = checkSpell(player, recasts)
+            for _, name in ipairs(spells) do
+                local spell, _, recast = spellChoice.select(name, findSpell, check)
+                if type(recast) == 'number' then
+                    context.spell = spell
+                    context.spell_recast = recast
+                    return recast
                 end
             end
         end
@@ -4314,25 +4329,20 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             context.spell = nil
             context.spell_recast = nil
 
-            for key, _spell in ipairs(spells) do
-                local spell = _spell
-                if type(spell) ~= 'nil' then
-                    spell = findSpell(spell)
-                    if spell then
-                        local suppress = (context.vars.__suppress_offensive_magic or reactions.suppresses('offensive_magic')) and
-                            reactions.isOffensiveSpell(spell)
-
-                        if not suppress then
-                            local canUse, recast = canUseSpell(player, spell, recasts)
-
-                            context.spell = spell
-                            context.spell_recast = recast
-                            
-                            if canUse then
-                                return key
-                            end
-                        end
-                    end
+            local function lookup(name)
+                local spell = findSpell(name)
+                if spell and not ((context.vars.__suppress_offensive_magic or reactions.suppresses('offensive_magic'))
+                    and reactions.isOffensiveSpell(spell)) then return spell end
+            end
+            local function check(spell)
+                return canUseSpell(player, spell, recasts)
+            end
+            for key, name in ipairs(spells) do
+                local spell, ready, recast = spellChoice.select(name, lookup, check)
+                if spell then
+                    context.spell = spell
+                    context.spell_recast = recast
+                    if ready then return key end
                 end
             end
         end
@@ -4365,7 +4375,12 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
 
         if spell == nil then spell = context.spell end
-        if type(spell) == 'string' then spell = findSpell(spell) end
+        if spellChoice.isFamily(spell) then
+            if not context.canUseSpell(spell) then return end
+            spell = context.spell
+        elseif type(spell) == 'string' then
+            spell = findSpell(spell)
+        end
 
         if spell ~= nil then
 
@@ -5382,6 +5397,15 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 routeKey='waypoints_ex:'..options.active
             end
         end
+        local function refreshWaypointPlayer()
+            local ffxi=windower.ffxi
+            local player=ffxi.get_player and ffxi.get_player()
+            if player and player.vitals and context.me and context.me.id==player.id then
+                context.player=player
+                applyPlayerVitals(context.me,player.vitals)
+            end
+            return player
+        end
         local function runHook(point, phase)
             local guard=require('./lib/action-errors')
             local hook={name=('Waypoint %s (%s, %s)'):format(phase,point.x,point.y),
@@ -5390,7 +5414,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             local ffxi=windower.ffxi
             hook.waypointScope=require('./lib/target-selectors').waypointScope(
                 context,routeKey and options,ffxi.get_party and ffxi.get_party(),
-                ffxi.get_player and ffxi.get_player(),globals and globals.ipc_job_info)
+                refreshWaypointPlayer(),globals and globals.ipc_job_info)
             hook.waypointScope.movementJob=smartMove.current
             hook.waypointScope.variableContext=context
             hook.waypointScope.routeVars=route.pointVariables(config,point,options and options.vars)
@@ -5398,6 +5422,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         end
         local function pointEnabled(point)
             local guard=require('./lib/action-errors')
+            refreshWaypointPlayer()
             point.whenAction=point.whenAction or {
                 name=('Waypoint (%s, %s)'):format(point.x,point.y),importedFrom=routeKey,
                 when=guard.normalizeWhen(point.when),
@@ -6308,8 +6333,14 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         context.postpone(2)
     end
 
+    context.spellEffectId = function(name)
+        local spell = findSpell(name)
+        return spell and spell.status
+    end
+    context.spellBuffId = context.spellEffectId
+
     --------------------------------------------------------------------------------------
-    -- Determine if the target has the effect triggerd by the specified spell or ability.
+    -- Determine if the target has the effect triggered by the specified spell or ability.
     -- If no target is specified, it's assumed to be the player.
     context.hasEffectOf = function(...)
         local args = {...}
@@ -7742,6 +7773,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context.arrayFirstContained = context_array_first_contained
     context.type = type
     context.ipairs = ipairs
+    context.pairs = pairs
     context.isBoolean = function(val) return type(val) == 'boolean' end
     context.isNumber = function(val) return type(val) == 'number' end
     context.isString = function(val) return type(val) == 'string' end    

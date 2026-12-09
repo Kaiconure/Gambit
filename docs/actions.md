@@ -71,6 +71,8 @@ If no matching actions file can be found, default values will be loaded. The def
 
 I don't recommend editing the default actions, but if you do so just be sure to back up your changes in case they get overwritten by a version update.
 
+See [Bard configuration](bard.md) for Bard settings and samples.
+
 ## Anatomy of an Action
 
 As mentioned above, actions are defined in JSON and use Lua to determine `when` they should trigger and how they should behave (`commands`).

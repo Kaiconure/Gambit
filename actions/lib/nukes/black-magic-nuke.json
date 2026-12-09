@@ -10,7 +10,7 @@
         "me.mpp >= vars.black_magic_nuke.min_mpp",
         "bt.hpp <= vars.black_magic_nuke.max_hpp and bt.hpp >= vars.black_magic_nuke.min_hpp",
         "vars.black_magic_nuke.hold_for_weapon_skill == false or not partyUsingWeaponSkill()",
-        "canUseSpell(randomize(withTierRange(vars.black_magic_nuke.min_tier, vars.black_magic_nuke.max_tier, vars.black_magic_nuke.spells)))"
+        "canUseSpell(randomize(withTierRange(vars.black_magic_nuke.min_tier, vars.black_magic_nuke.max_tier, expandSpellFamilies(vars.black_magic_nuke.spells))))"
       ],
       "commands": [
         "log('Black magic nuking with', spell.name)",
@@ -33,49 +33,7 @@
       "min_hpp": 0,
       "delay": 0,
       "targets": null,
-      "spells": [
-        "Thunder VI",
-        "Blizzard VI",
-        "Fire VI",
-        "Aero VI",
-        "Water VI",
-        "Stone VI",
-
-        "Thunder V",
-        "Blizzard V",
-        "Fire V",
-        "Aero V",
-        "Water V",
-        "Stone V",
-
-        "Thunder IV",
-        "Blizzard IV",
-        "Fire IV",
-        "Aero IV",
-        "Water IV",
-        "Stone IV",
-
-        "Thunder III",
-        "Blizzard III",
-        "Fire III",
-        "Aero III",
-        "Water III",
-        "Stone III",
-
-        "Thunder II",
-        "Blizzard II",
-        "Fire II",
-        "Aero II",
-        "Water II",
-        "Stone II",
-
-        "Thunder",
-        "Blizzard",
-        "Fire",
-        "Aero",
-        "Water",
-        "Stone"
-      ]
+      "spells": ["family:Thunder", "family:Blizzard", "family:Fire", "family:Aero", "family:Water", "family:Stone"]
     }
   }
 }

@@ -100,9 +100,10 @@ assert(#turns==turnsBeforeSwitch and not M.blocksMovement())
 local expunge=event(2,14,nil,'post')
 expunge.actor.name='Cloud of Darkness';expunge.name='Expunge';expunge.completed=true
 runtime:observe(expunge,'post')
-now=now+3;M.tick(true)
+local releaseAt=M.state()['2:stock-cloud-of-darkness-bracket'].release_at
+now=releaseAt-0.01;M.tick(true)
 assert(M.blocksAction('weapon_skill',nil,2) and not M.blocksAction('weapon_skill',nil,3))
-now=now+1.01;M.tick(true)
+now=releaseAt+0.01;M.tick(true)
 assert(not M.active() and not M.suppresses('weapon_skills'))
 targetId=nil
 print('PASS: the Cloud of Darkness absorb hold follows the local target and releases while fighting the add')

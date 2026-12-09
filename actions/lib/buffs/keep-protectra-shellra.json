@@ -16,7 +16,7 @@
         "vars.keep_protectra_shellra.align_leader",
         "not me.is_party_leader and party_leader and party_leader.is_participant",
         "not hasBuff(party_leader, 'Protect')",
-        "hasSpell('Protectra V', 'Protectra IV', 'Protectra III', 'Protectra II', 'Protectra')",
+        "hasSpell('best:Protectra')",
         "canUseSpell(spell.name)"
       ],
       "commands": [
@@ -33,7 +33,7 @@
         "vars.keep_protectra_shellra.align_leader",
         "not me.is_party_leader and party_leader and party_leader.is_participant",
         "not hasBuff(party_leader, 'Shell')",
-        "hasSpell('Shellra V', 'Shellra IV', 'Shellra III', 'Shellra II', 'Shellra')",
+        "hasSpell('best:Shellra')",
         "canUseSpell(spell.name)"
       ],
       "commands": [
@@ -48,13 +48,10 @@
       "when": [
         "not hasBuff('Protect') or \\",
         "  (arrayCount(vars.keep_protectra_shellra.check_members) > 0 and partyByName(vars.keep_protectra_shellra.check_members) and member.is_participant and member.center_distance <= vars.keep_protectra_shellra.range and not hasBuff(member, 'Protect'))",
-        "hasSpell('Protectra V', 'Protectra IV', 'Protectra III', 'Protectra II', 'Protectra')",
+        "hasSpell('best:Protectra')",
         "canUseSpell(spell.name)"
       ],
-      "commands": [
-        "log('Preparing to apply', spell.name)",
-        "useSpell(me)"
-      ],
+      "commands": ["log('Preparing to apply', spell.name)", "useSpell(me)"],
       "delay": 0,
       "frequency": 10
     },
@@ -62,13 +59,10 @@
       "when": [
         "not hasBuff('Shell') or \\",
         "  (arrayCount(vars.keep_protectra_shellra.check_members) > 0 and partyByName(vars.keep_protectra_shellra.check_members) and member.is_participant and member.center_distance <= vars.keep_protectra_shellra.range and not hasBuff(member, 'Shell'))",
-        "hasSpell('Shellra V', 'Shellra IV', 'Shellra III', 'Shellra II', 'Shellra')",
+        "hasSpell('best:Shellra')",
         "canUseSpell(spell.name)"
       ],
-      "commands": [
-        "log('Preparing to apply', spell.name)",
-        "useSpell(me)"
-      ],
+      "commands": ["log('Preparing to apply', spell.name)", "useSpell(me)"],
       "delay": 0,
       "frequency": 10
     },
@@ -78,7 +72,7 @@
         "partyByName(vars.keep_protectra_shellra.check_members)",
         "member.is_participant and member.center_distance > vars.keep_protectra_shellra.range",
         "not hasBuff(member, 'Protect')",
-        "canUseSpell('Protect V', 'Protect IV', 'Protect III', 'Protect II', 'Protect')"
+        "canUseSpell('best:Protect')"
       ],
       "commands": ["useSpell(member)"],
       "delay": 0,
@@ -90,7 +84,7 @@
         "partyByName(vars.keep_protectra_shellra.check_members)",
         "member.is_participant and member.center_distance > vars.keep_protectra_shellra.range",
         "not hasBuff(member, 'Shell')",
-        "canUseSpell('Shell V', 'Shell IV', 'Shell III', 'Shell II', 'Shell')"
+        "canUseSpell('best:Shell')"
       ],
       "commands": ["useSpell(member)"],
       "delay": 0,

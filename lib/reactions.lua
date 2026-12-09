@@ -132,6 +132,12 @@ function M.release(event,options)
     if not deps or not event or not event.actor then return false end
     local hold=holds[key(event,options)]
     if not hold then return false end
+    if options and options.immediate==true then
+        trace('release',hold,'reason=explicit immediate trigger='..tostring(event.name or event.id)..' wait=0')
+        hold.release_at=deps.clock()
+        M.tick(true)
+        return true
+    end
     if not hold.release_at then trace('release',hold,'reason=explicit/bracket trigger='..tostring(event.name or event.id)..' wait='..hold.wait) end
     hold.release_at=hold.release_at or (deps.clock()+hold.wait)
     M.tick(true)
