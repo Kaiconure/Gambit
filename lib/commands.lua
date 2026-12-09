@@ -2053,8 +2053,23 @@ handlers['targetinfo'] = function (args)
         ))
 
         if arrayIndexOfStrI(args, '-save') then
-            local filename = string.format('.\\data\\targets\\%s-%d.target.json', target.name, target.index)
-            writeMessage('Saving target info to file: ' .. filename)
+            local noteArg = arrayIndexOfStrI(args, '-note')
+            local note = noteArg and trimString(args[noteArg + 1] or '')
+            if noteArg and note == '' then
+                writeMessage('Usage: gbt ti -save -note "annotation"')
+                return
+            end
+            local suffix = ''
+            if note then
+                local stem = note:gsub('[^%w_-]+', '-'):sub(1, 48)
+                suffix = ('-%s-%s'):format(os.date('%Y%m%d-%H%M%S'), stem)
+            end
+            local filename = string.format('.\\data\\targets\\%s-%d%s.target.json', target.name, target.index, suffix)
+            if note then
+                target = require('./lib/variable-values').copy(target)
+                target.note = note
+            end
+            writeMessage('Saving target info to file: ' .. filename .. (note and (' | '..note) or ''))
             writeJsonToFile(filename, target)
 
             local party = windower.ffxi.get_party()

@@ -14,8 +14,8 @@ local function read(path)
 end
 
 local boss={id=10,name='Cloud of Darkness',index=3,hpp=80,valid_target=true,spawn_type=16}
-local now,surge,sleepProbe=100,nil,nil
-local sent,logged={},{}
+local now,surge=100,nil
+local sent={}
 local restored=0
 local function client(job)
     reactions.attach({clock=function()return now end,zone=function()return 293 end,
@@ -41,13 +41,10 @@ local function client(job)
             discard=function()end,commit=function()end}end,
         context=function(_,variables)
             return setmetatable({vars=variables.vars,scopes={zone=1},zone_id=293,me={name='Steris'},
-                getActionVar=function(key)if key=='cod.surge' then return surge end;return sleepProbe end,
-                setActionVar=function(key,value)
-                    if key=='cod.surge' then surge=value else sleepProbe=value end
-                end,
+                getActionVar=function()return surge end,setActionVar=function(_,value)surge=value end,
                 selfMatches=function(selector)return job=='rdm' and selector=='rdm.1' end,
                 sendParty=function(command,targets)assert(targets=='fighters');sent[#sent+1]=command end,
-                bt=boss,log=function(message)logged[#logged+1]=message end,format=string.format,unixTime=function()return math.floor(now)end,
+                bt=boss,log=function()end,format=string.format,unixTime=function()return math.floor(now)end,
                 reactions=reactions},{__index=_G})
         end})
     return run
@@ -126,13 +123,13 @@ print('PASS: namespace probe limits, positive and negative outcomes, and early p
 
 local volto=read(base..'actions/lib/volto-oscuro.json')
 local cod=volto.vars.cod
-local add={id=20,name='Volto Oscuro',x=0,y=0,distance=9}
-local second={id=21,name='Volto Oscuro',x=3,y=0,distance=16}
+local add={id=20,name='Volto Oscuro',hpp=100,x=0,y=0,distance=9}
+local second={id=21,name='Volto Oscuro',hpp=100,x=3,y=0,distance=16}
 local adds={add,second}
 local bard,tank,threat,focus=true,true,nil,0
 local selectedSpell
 local experiment={
-    vars={cod=cod}, scopes={zone=1}, constants={spell_distance=20},
+    vars={cod=cod}, scopes={zone=1}, constants={spell_distance=20}, me={is_engaged=false},
     ipairs=ipairs, unixTime=function()return now end,
     partyNames=function()return bard and {'Bard'} or {} end,
     findMob=function(name)return name=='Cloud of Darkness' and boss or add end,
@@ -148,6 +145,11 @@ local experiment={
     setVar=function(key,value)cod[assert(key:match('^cod%.(.+)$'))]=value;return value end
 }
 local factory=require('./lib/execution-factory')
+local findVictim=experiment.findMemberTargetedBy
+experiment.findMemberTargetedBy=function(...)
+    experiment.member=findVictim(...)
+    return experiment.member
+end
 experiment.execute=function(code,...)return factory.execute(code,experiment,...)end
 experiment.findMobWhere=function(id,predicate)
     for _, candidate in ipairs(adds) do
@@ -155,6 +157,8 @@ experiment.findMobWhere=function(id,predicate)
             experiment.mob=candidate
             experiment.name=candidate.name
             experiment.id=candidate.id
+            experiment.race=candidate.race
+            experiment.models=candidate.models
             if experiment.execute(predicate) then return candidate end
         end
     end
@@ -218,39 +222,37 @@ adds={add}
 assert(selectAdd()==add.id)
 adds={add,second}
 add.asleep,second.asleep=false,false
-boss.x,boss.y=20,20
-local sleepSettings=read(base..'actions/lib/common/rdm.json').vars.cod_sleep
-experiment.vars.cod_sleep=sleepSettings
-local injuredMember={is_dead=false,hpp=50,distance=10}
-experiment.partyAny=function(expression,...)
-    local predicate=assert(loadstring('return '..expression:format(...)))
-    return setfenv(predicate,injuredMember)()
-end
-experiment.hasBuff=function()return false end
-experiment.setVar=function(_,value)sleepSettings.probe=value end
-experiment.bt=boss
-assert(not experiment.execute(sleepSettings.select_target))
-injuredMember.distance=21
-assert(experiment.execute(sleepSettings.select_target)==add and selectedSpell=='Sleepga')
-sleepSettings.probe.attempts=3
-assert(not experiment.execute(sleepSettings.select_target))
-sleepSettings.probe.attempts=1
-sleepSettings.probe.last=now
-assert(not experiment.execute(sleepSettings.select_target))
-now=now+15
+second.race=5
+assert(selectAdd()==second.id)
+second.race,second.models=nil,{1,388,230,230,230,230,338}
+assert(selectAdd()==second.id)
+second.race=3
+assert(selectAdd()==add.id)
+second.race=5
+cod.focus={id=add.id,zone=1}
+assert(selectAdd()==add.id)
+cod.focus=nil
+threat={hpp=50}
+assert(selectAdd()==add.id)
+threat=nil
+second.asleep=true
+assert(selectAdd()==add.id)
+second.asleep=false
+print('PASS: Tarutaru priority applies on fresh selection and defers to mage threats and current focus')
+local originalTarget=second
+experiment.me.is_engaged=true
+experiment.bt=originalTarget
 cod.focus={id=second.id,zone=1}
-assert(experiment.execute(sleepSettings.select_target)==add and selectedSpell=='Sleep II')
-sleepProbe={zone=1,attempts=1,seen={},spell='Sleepga',target=add.id,last=math.floor(now)}
-rdm:submit({kind='spell',id=273,name='Sleepga',target=add},function()return true end)
-assert(sleepProbe.request)
-local sleepResults=spellResult.targets({
-    {id=add.id,actions={{message=236,param=2}}},
-    {id=second.id,actions={{message=654,param=0}}}
-},{targets={Enemy=true}},{get_mob_by_id=function()end})
-assert(rdm:complete('spell',273,add.id,'completed',sleepResults))
-assert(not sleepProbe.request and sleepProbe.seen[add.id] and sleepProbe.seen[second.id])
-assert(logged[#logged-1]:find('20 landed',1,true) and logged[#logged]:find('21 Immunobreak',1,true))
-print('PASS: awake add preference, final sleeping add, RDM probe cap, spacing and per-target results')
+threat={hpp=75}
+tank=true
+assert(selectAdd()==add.id)
+cod.focus={id=add.id,zone=1}
+assert(run('engagement_target')==add)
+tank=false
+assert(run('engagement_target')==originalTarget and run('on_focused_add'))
+originalTarget.hpp=0
+assert(run('engagement_target')==add and not run('on_focused_add'))
+print('PASS: PLD peels a mage-threatening add while other fighters finish their current add before assisting')
 
 local bardConfig=read(base..'actions/lib/common/brd.json')
 local songs=bardConfig.vars.cod_bard

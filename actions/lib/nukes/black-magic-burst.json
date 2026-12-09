@@ -23,7 +23,7 @@
         "$macro:check_magic_burst",
         "vars.black_magic_burst.low_hpp_max_tier",
         "vars.black_magic_burst.low_hpp and bt.hpp <= vars.black_magic_burst.low_hpp",
-        "canUseSpell(withMaxTier(vars.black_magic_burst.low_hpp_max_tier, vars.black_magic_burst[skillchain.name]))",
+        "canUseSpell(withMaxTier(vars.black_magic_burst.low_hpp_max_tier, expandSpellFamilies(vars.black_magic_burst[skillchain.name])))",
         "skillchain_age <= (vars.black_magic_burst.max_age_by_tier[spellTierFromName(spell)] or 4)"
       ],
       "commands": ["$macro:exec_magic_burst"],
@@ -36,7 +36,7 @@
       "when": [
         "$macro:check_magic_burst",
         "not vars.black_magic_burst.low_hpp or bt.hpp > vars.black_magic_burst.low_hpp",
-        "canUseSpell(withMaxTier(vars.black_magic_burst.max_tier, vars.black_magic_burst[skillchain.name]))",
+        "canUseSpell(withMaxTier(vars.black_magic_burst.max_tier, expandSpellFamilies(vars.black_magic_burst[skillchain.name])))",
         "skillchain_age <= (vars.black_magic_burst.max_age_by_tier[spellTierFromName(spell)] or 4)"
       ],
       "commands": ["$macro:exec_magic_burst"],
@@ -64,143 +64,17 @@
         "Warder of Courage": true
       },
       "skillchains": null,
-      "Darkness": [
-        "Blizzard VI",
-        "Water VI",
-        "Stone VI",
-
-        "Blizzard V",
-        "Water V",
-        "Stone V",
-
-        "Blizzard IV",
-        "Water IV",
-        "Stone IV",
-
-        "Blizzard III",
-        "Water III",
-        "Stone III",
-
-        "Blizzard II",
-        "Water II",
-        "Stone II",
-
-        "Blizzard",
-        "Water",
-        "Stone"
-      ],
-      "Detonation": [
-        "Aero VI",
-        "Aero V",
-        "Aero IV",
-        "Aero III",
-        "Aero II",
-        "Aero"
-      ],
-      "Distortion": [
-        "Blizzard VI",
-        "Water VI",
-
-        "Blizzard V",
-        "Water V",
-
-        "Blizzard IV",
-        "Water IV",
-
-        "Blizzard III",
-        "Water III",
-
-        "Blizzard II",
-        "Water II",
-
-        "Blizzard",
-        "Water"
-      ],
-      "Fragmentation": [
-        "Thunder VI",
-        "Aero VI",
-
-        "Thunder V",
-        "Aero V",
-
-        "Thunder IV",
-        "Aero IV",
-
-        "Thunder III",
-        "Aero III",
-
-        "Thunder II",
-        "Aero II",
-
-        "Thunder",
-        "Aero"
-      ],
-      "Fusion": ["Fire VI", "Fire V", "Fire IV", "Fire III", "Fire II", "Fire"],
-      "Gravitation": [
-        "Stone VI",
-        "Stone V",
-        "Stone IV",
-        "Stone III",
-        "Stone II",
-        "Stone"
-      ],
-      "Impaction": [
-        "Thunder VI",
-        "Thunder V",
-        "Thunder IV",
-        "Thunder III",
-        "Thunder II",
-        "Thunder"
-      ],
-      "Light": [
-        "Thunder VI",
-        "Fire VI",
-        "Aero VI",
-
-        "Thunder V",
-        "Fire V",
-        "Aero V",
-
-        "Thunder IV",
-        "Fire IV",
-        "Aero IV",
-
-        "Thunder III",
-        "Fire III",
-        "Aero III",
-
-        "Thunder II",
-        "Fire II",
-        "Aero II",
-
-        "Thunder",
-        "Fire",
-        "Aero"
-      ],
-      "Liquefaction": [
-        "Fire VI",
-        "Fire V",
-        "Fire IV",
-        "Fire III",
-        "Fire II",
-        "Fire"
-      ],
-      "Reverberation": [
-        "Water VI",
-        "Water V",
-        "Water IV",
-        "Water III",
-        "Water II",
-        "Water"
-      ],
-      "Scission": [
-        "Stone VI",
-        "Stone V",
-        "Stone IV",
-        "Stone III",
-        "Stone II",
-        "Stone"
-      ]
+      "Darkness": ["family:Blizzard", "family:Water", "family:Stone"],
+      "Detonation": ["family:Aero"],
+      "Distortion": ["family:Blizzard", "family:Water"],
+      "Fragmentation": ["family:Thunder", "family:Aero"],
+      "Fusion": ["family:Fire"],
+      "Gravitation": ["family:Stone"],
+      "Impaction": ["family:Thunder"],
+      "Light": ["family:Thunder", "family:Fire", "family:Aero"],
+      "Liquefaction": ["family:Fire"],
+      "Reverberation": ["family:Water"],
+      "Scission": ["family:Stone"]
     }
   }
 }

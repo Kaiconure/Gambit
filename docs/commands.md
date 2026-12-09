@@ -409,7 +409,7 @@ local targeting range.
 | `jobinfo -sync` | `ji -sync` | Ask all local Gambit instances to broadcast their job information, including your own. Also runs automatically on addon load and login. |
 | `jobset <character> <job-spec>` | — | Set and broadcast a character's job information. Examples: `WHM`, `WHM/RDM`, `WHM75`, `WHM75/BLM37`. Omitted levels default to 1. |
 
-| `targetinfo [-target <symbol>] [-save]` | `ti`; option `-t` | Show entity details. Defaults to `t`; examples include `me`, `p1`, and `player`. `-save` writes JSON under `data/`. |
+| `targetinfo [-target <symbol>] [-save [-note "annotation"]]` | `ti`; option `-t` | Show entity details. Defaults to `t`; examples include `me`, `p1`, and `player`. `-save` writes JSON under `data/`. A note appears in the log and JSON and gives the capture a timestamped filename. |
 | `rollinfo` | `ri` | Show tracked Corsair rolls; the latest roll is marked with `*`. |
 | `buffs` | — | List your active buffs and their IDs. |
 | `mobbuffs [-limit bt/trust/mob]` | `mb`; option `-l` | Show tracked effects and their sources, optionally filtered to battle target, trusts, or enemies. This is observed effect history, not a complete server buff query. |

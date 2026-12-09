@@ -11,6 +11,8 @@ characters running the addon locally.
 |---|---|
 | [Commands](docs/commands.md) | Commands, aliases, options, and examples |
 | [Actions](docs/actions.md) | Action files, conditions, and commands |
+| [Bard configuration](docs/bard.md) | Area songs, Pianissimo profiles, and enemy debuffs |
+| [Spell families](docs/spell-families.md) | Ranked spell selection and tier filtering |
 | [Variables](docs/variables.md) | Definitions, references, merging, CSV keys, and runtime state |
 | [Event rules](docs/events.md) | Event types, rules, context, ordering, and troubleshooting |
 | [Stock events](docs/stock-events.md) | Configure shipped gear rules with variables and contributions |

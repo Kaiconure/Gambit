@@ -12,7 +12,7 @@
         "======================================================================="
       ],
       "when": [
-        "canUseSpell('Utsusemi: San', 'Utsusemi: Ni', 'Utsusemi: Ichi')",
+        "canUseSpell('ready:Utsusemi')",
         "not hasEffect('Copy Image (4+)', 'Copy Image (3)', 'Copy Image (2)')",
         "findItemInInventory('Shihei', 'Shikanofuda') or \\",
         "  (findUsableItem('Toolbag (Shihe)') and freeInventorySlots() > 1 and useItem(me) and wait(1)) or \\",

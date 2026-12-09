@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.8.4b'
+__version = '1.0.9.0'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
