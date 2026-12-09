@@ -5,6 +5,7 @@ local party_info = {
     p_names = {},
     a1_names = {},
     a2_names = {},
+    target_symbols_by_id = {},
     player = nil,
     refresh_interval = 5,
     last_refreshed = 0
@@ -21,6 +22,7 @@ party_info.refresh = function(self, player, party, force)
     then
         player = player or windower.ffxi.get_player()
         party = party or windower.ffxi.get_party()
+        if not player or not party then return end
 
         self.player = player
 
@@ -133,13 +135,27 @@ end
 
 --------------------------------------------------------------------------------------
 -- Determine if you can share claim with the id of the specified claimer
+local sharedActivityBuffs = {
+    [143]=true, -- Level Restriction
+    [254]=true, -- Battlefield
+    [511]=true, -- Reive Mark
+    [603]=true, -- Elvorseal
+}
+
+function party_info.isSharedClaimScenario(zone, player)
+    -- Base Walk of Echoes allows shared claims and is not marked as layered.
+    if zone and (zone.is_layered or zone.id==182) then return true end
+    for _,buff in ipairs(player and player.buffs or {}) do
+        if sharedActivityBuffs[buff] then return true end
+    end
+    return false
+end
+
 party_info.canShareClaim = function(self, id)
     return 
         (id or 0) == 0 or
         self:isMember(id) or 
-        hasBuff(player, BUFF_ELVORSEAL) or
-        hasBuff(player, BUFF_BATTLEFIELD) or
-        hasBuff(player, BUFF_REIVE)
+        self.isSharedClaimScenario(globals and globals.currentZone, self.player)
 end
 
 --------------------------------------------------------------------------------------
@@ -167,7 +183,7 @@ end
 -- Get the targeting symbol for the member with the specified id. This will
 -- be something like p3, a12, or a25.
 party_info.memberSymbolById = function(self, id)
-    return id and self.self.target_symbols_by_id[id]
+    return id and self.target_symbols_by_id[id]
 end
 
 return party_info

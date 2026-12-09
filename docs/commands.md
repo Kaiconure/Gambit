@@ -71,6 +71,7 @@ This reference describes the commands registered in [commands.lua](../lib/comman
 | Set or clear the waypoint indicator | `//gbt waypoint [options]` / `//gbt waypoint -clear` |
 | List nearby entities | `//gbt moblist [-f <prefix>] [-d <range>] [-t <type>]` |
 | List tracked party aggro | `//gbt aggrolist` |
+| Log changes in panel aggro membership | `//gbt aggrolist trace on` |
 
 ## Automation and actions
 
@@ -386,8 +387,9 @@ of this setting. Party claims qualify immediately. The acquisition filter
 automatically pauses in instanced zones, Walk of Echoes, or while you have
 Level Restriction, Battlefield, Reive Mark, or Elvorseal. The saved preference
 applies again when you leave the activity. When the filter is active, an
-unclaimed engaged enemy needs fresh party aggro evidence before automatic
-selection. The target strategy still chooses among eligible enemies within
+unclaimed engaged enemy needs party aggro evidence before automatic selection.
+A previously observed party or shared claim continues to count while the enemy
+remains locally visible, alive, engaged, and claimable. The target strategy still chooses among eligible enemies within
 local targeting range.
 
 `verbosity` displays the current log level; `verbosity -level <level>` changes and saves it. Levels: `normal` (0), `verbose` (1), `comment` (2), `debug` (3), `trace` (4). The `debug` and `trace` levels also imply `config -debugging on`; lowering verbosity restores the independently configured debugging state.
@@ -411,7 +413,7 @@ local targeting range.
 | `rollinfo` | `ri` | Show tracked Corsair rolls; the latest roll is marked with `*`. |
 | `buffs` | — | List your active buffs and their IDs. |
 | `mobbuffs [-limit bt/trust/mob]` | `mb`; option `-l` | Show tracked effects and their sources, optionally filtered to battle target, trusts, or enemies. This is observed effect history, not a complete server buff query. |
-| `aggrolist` | — | Show aggro observations and engaged mobs with party or shared claims, even when the acquisition filter is off or paused. An already-confirmed mob stays tracked while a party client can see it alive, engaged, and claimable. Aggro evidence expires 15 seconds after the last qualifying action or live confirmation. |
+| `aggrolist` | — | Show aggro observations and party or shared claims with each mob labeled engaged, idle, or not visible. A visible idle mob appears while it still has a qualifying claim or fresh aggro evidence. Aggro evidence expires 15 seconds after the last qualifying action or live confirmation. |
 | `equipment -slot <slot> [-verbose]` | Options `-s`, `-v` | Show the equipped item and augments in a slot; verbose adds bag and item IDs. |
 | `cancelbuff -name <buff>` | `cb` | Queue cancellation of a buff. Option aliases: `-names`, `-buff`, `-buffs`, `-n`, `-b`. Always supply one of these options. |
 | `colortest [number]` | — | Display the chat color palette, optionally printing a selected color first. |

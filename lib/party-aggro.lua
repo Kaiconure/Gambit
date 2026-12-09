@@ -1,32 +1,31 @@
 local json = require('./lib/jsonlua')
+local isSharedClaimScenario = require('./lib/party-info').isSharedClaimScenario
 local aggro = {}
 local prefix = 'gbt-party-aggro-v1 '
 local lifetime, refreshInterval, batchInterval, batchSize = 15, 4, 0.25, 20
 local sightings, pending, reported, cleared = {}, {}, {}, {}
 local direct, directPending, directReported = {}, {}, {}
+local knownClaims = {}
 local zone, nextBatch
-
-local sharedActivityBuffs = {
-    [143]=true, -- Level Restriction
-    [254]=true, -- Battlefield
-    [511]=true, -- Reive Mark
-    [603]=true, -- Elvorseal
-}
+local tracing, previousPanel, traceClears
+local terminalStatusReason = 'enemy dead or despawning'
 
 function aggro.enhancedActive(settings, currentZone, player)
-    if not settings or not settings.enhancedAggroDetection then return false end
-    -- Base Walk of Echoes allows shared claims and is not marked as layered.
-    if currentZone and (currentZone.is_layered or currentZone.id == 182) then return false end
-    for _, buff in ipairs(player and player.buffs or {}) do
-        if sharedActivityBuffs[buff] then return false end
-    end
-    return true
+    return not not (settings and settings.enhancedAggroDetection and not isSharedClaimScenario(currentZone,player))
 end
 
 function aggro.reset()
     sightings, pending, reported, cleared = {}, {}, {}, {}
     direct, directPending, directReported = {}, {}, {}
+    knownClaims = {}
     zone, nextBatch = nil, 0
+    previousPanel = nil
+    traceClears = {}
+end
+
+function aggro.setPanelTrace(enabled)
+    tracing, previousPanel = enabled, nil
+    traceClears = {}
 end
 
 function aggro.configure(zoneId)
@@ -57,12 +56,17 @@ local function fresh(record, timestamp)
     return record and timestamp - latest(record) < lifetime
 end
 
-local function clearSighting(id, now, timestamp)
+local function noteClear(id, reason, timestamp)
+    if tracing then traceClears[id]={reason=reason,time=timestamp} end
+end
+
+local function clearSighting(id, now, timestamp, reason)
     local record = sightings[id]
     if not record then return end
+    noteClear(id,reason,timestamp)
     sightings[id] = nil
     cleared[id] = timestamp
-    pending[id] = {cleared_target=record.target, timestamp=timestamp, due=now}
+    pending[id] = {cleared_target=record.target, timestamp=timestamp, due=now, clear_reason=reason}
 end
 
 local function observerDelay(members, playerId, targetId)
@@ -137,12 +141,15 @@ function aggro.observe(action, ffxi, now, timestamp)
         observeDirect(id, target, members, player.id, now, timestamp)
     end
     if not members[target] then
-        clearSighting(id, now, timestamp)
+        clearSighting(id, now, timestamp, ('action category %d targeted non-party entity %d'):format(category,target))
         return
     end
 
     cleared[id] = nil
-    sightings[id] = {target=target, timestamp=timestamp, localHit=true}
+    traceClears[id] = nil
+    local detail = targets[1].actions and targets[1].actions[1]
+    sightings[id] = {target=target, timestamp=timestamp, localHit=true,
+        category=category, message=detail and detail.message}
     local last = reported[id]
     if last and last.target == target and now - last.time < refreshInterval then
         pending[id] = nil
@@ -169,11 +176,24 @@ function aggro.receive(windower, message, now, timestamp)
         if type(entry) == 'table' and type(entry.id) == 'number' and type(entry.timestamp) == 'number'
             and entry.timestamp <= timestamp then
             local id = entry.id
-            receiveDirect(id, entry.direct, members, now, timestamp)
             local prior, queued = sightings[id], pending[id]
             local target = entry.confirmed_target or entry.target
+            local localMob = entry.clear_reason == terminalStatusReason and windower.ffxi.get_mob_by_id(id)
+            -- A remote despawn can reflect that client's view of a moving mob.
+            local stillEngaged = localMob and localMob.valid_target and localMob.spawn_type == 16
+                and localMob.status == 1 and (localMob.hpp or 0)>0 and not localMob.charmed
+            if not stillEngaged or (entry.direct and entry.direct.target) then
+                receiveDirect(id, entry.direct, members, now, timestamp)
+            end
             if members[entry.cleared_target] and timestamp - entry.timestamp < lifetime then
-                if not prior or entry.timestamp >= prior.timestamp then
+                if not stillEngaged and (not prior or entry.timestamp >= prior.timestamp) then
+                    if prior then
+                        local reason = ('clear reported by party client %d'):format(batch.reporter)
+                        if tracing and type(entry.clear_reason)=='string' then
+                            reason=reason..': '..entry.clear_reason:sub(1,120)
+                        end
+                        noteClear(id,reason,timestamp)
+                    end
                     sightings[id], pending[id], reported[id] = nil, nil, nil
                     cleared[id] = math.max(cleared[id] or 0, entry.timestamp)
                 end
@@ -190,7 +210,8 @@ function aggro.receive(windower, message, now, timestamp)
                 elseif entry.target == target and timestamp - entry.timestamp < lifetime then
                     if not prior or entry.timestamp > prior.timestamp then
                         local confirmation = prior and prior.target == entry.target and prior.confirmed_at
-                        sightings[id] = {target=entry.target, timestamp=entry.timestamp,
+                        traceClears[id] = nil
+                        sightings[id] = {target=entry.target, timestamp=entry.timestamp, reporter=batch.reporter,
                             confirmed_at=confirmation and confirmation >= entry.timestamp and confirmation or nil}
                     end
                     accepted = sightings[id].target == target
@@ -216,29 +237,48 @@ local function enemyById(ffxi, id)
 end
 
 local function invalidSighting(mob, members, partyInfo, age)
-    if mob.status == 2 or mob.status == 3 then return true end
+    if mob.status == 2 or mob.status == 3 then return terminalStatusReason end
     if not mob.valid_target then return false end
     local claim = mob.claim_id or 0
-    return mob.hpp == 0 or mob.charmed
-        or (claim ~= 0 and not members[claim] and not (partyInfo and partyInfo:canShareClaim(claim)))
-        or (mob.status == 0 and claim == 0 and age >= 2)
+    if mob.hpp == 0 or mob.charmed then return 'enemy dead or charmed' end
+    if claim ~= 0 and not members[claim] and not (partyInfo and partyInfo:canShareClaim(claim)) then
+        return ('outside claim %d'):format(claim)
+    end
+    if mob.status == 0 and claim == 0 and age >= 2 then return 'enemy reported idle and unclaimed' end
+end
+
+local function retainsClaimEvidence(mob, partyInfo)
+    if not mob or not mob.valid_target or mob.spawn_type~=16 or mob.status~=1
+        or (mob.hpp or 0)<=0 or mob.charmed then return false end
+    local claim=mob.claim_id or 0
+    return claim==0 or (partyInfo and partyInfo:canShareClaim(claim))
 end
 
 function aggro.tick(windower, now, timestamp, partyInfo)
     if not zone or now < nextBatch then return end
     nextBatch = now + batchInterval
     if not next(sightings) and not next(pending) and not next(reported) and not next(cleared)
-        and not next(direct) and not next(directReported) then return end
+        and not next(direct) and not next(directReported) and not next(knownClaims) then return end
     local player = windower.ffxi.get_player()
     if not player then return end
     local members = partyMembers(windower.ffxi, player)
+    for id in pairs(knownClaims) do
+        if not retainsClaimEvidence(enemyById(windower.ffxi,id),partyInfo) then knownClaims[id]=nil end
+    end
+    if tracing then
+        for id, clear in pairs(traceClears) do
+            if timestamp - clear.time >= lifetime then traceClears[id]=nil end
+        end
+    end
     for id, record in pairs(sightings) do
         if not fresh(record, timestamp) or not members[record.target] then
+            noteClear(id, not fresh(record,timestamp) and 'sighting expired' or 'target left the party roster',timestamp)
             sightings[id], pending[id] = nil, nil
         else
             local mob = enemyById(windower.ffxi, id)
-            if mob and invalidSighting(mob, members, partyInfo, timestamp - record.timestamp) then
-                clearSighting(id, now, timestamp)
+            local invalid = mob and invalidSighting(mob, members, partyInfo, timestamp - record.timestamp)
+            if invalid then
+                clearSighting(id, now, timestamp,invalid)
             elseif mob and mob.valid_target and mob.hpp and mob.hpp > 0 and mob.status == 1 then
                 record.confirmed_at = timestamp
                 local last = reported[id]
@@ -271,7 +311,7 @@ function aggro.tick(windower, now, timestamp, partyInfo)
             entries[#entries + 1] = {id=id, timestamp=record.timestamp,
                 target=not record.confirmed_at and record.target or nil,
                 confirmed_target=record.confirmed_at and record.target or nil,
-                confirmed_at=record.confirmed_at, cleared_target=record.cleared_target}
+                confirmed_at=record.confirmed_at, cleared_target=record.cleared_target, clear_reason=record.clear_reason}
             entriesById[id] = entries[#entries]
             local last = reported[id]
             reported[id] = {target=record.target, time=now, timestamp=latest(record),
@@ -349,29 +389,37 @@ local function currentSighting(id, partyInfo, timestamp)
 end
 
 -- Claim is checked live so a report cannot override a new outside claim.
-local function evidence(mob, partyInfo, timestamp, clearOutsideClaim)
+local function evidence(mob, partyInfo, timestamp, clearOutsideClaim, retainClaims)
     local claim = mob.claim_id or 0
     if claim > 0 then
-        if partyInfo:isMember(claim) then return 'party claim', claim end
-        if partyInfo:canShareClaim(claim) then return 'shared claim', claim end
-        if clearOutsideClaim then clearSighting(mob.id, os.clock(), timestamp) end
+        local source = partyInfo:isMember(claim) and 'party claim'
+            or (partyInfo:canShareClaim(claim) and 'shared claim')
+        if source then
+            if retainClaims and retainsClaimEvidence(mob,partyInfo) then knownClaims[mob.id]=claim end
+            return source,claim
+        end
+        knownClaims[mob.id]=nil
+        if clearOutsideClaim then clearSighting(mob.id, os.clock(), timestamp, ('outside claim %d'):format(claim)) end
     else
         local record = currentSighting(mob.id, partyInfo, timestamp)
         if record then
             return latest(record) > record.timestamp and 'live confirmation' or 'recent hit',
                 record.target, lifetime - (timestamp - latest(record))
         end
+        if retainClaims and knownClaims[mob.id] and retainsClaimEvidence(mob,partyInfo) then
+            return 'retained claim',knownClaims[mob.id]
+        end
     end
 end
 
 function aggro.eligible(mob, partyInfo, timestamp)
-    return evidence(mob, partyInfo, timestamp, true) ~= nil
+    return evidence(mob, partyInfo, timestamp, true, true) ~= nil
 end
 
 -- Pass false for a live claim-only list, even when enhanced tracking is inactive.
 -- Targeting settings optionally limit the claim-only list to local targeting range.
-function aggro.list(ffxi, partyInfo, timestamp, enhanced, settings)
-    enhanced = enhanced ~= false
+function aggro.list(ffxi, partyInfo, timestamp, enhanced, settings, includeIdle, sharedScenario)
+    enhanced = not sharedScenario and enhanced ~= false
     local result, visible = {}, {}
     if enhanced and not zone then return result, enhanced end
     local limitRange = not enhanced and settings ~= nil
@@ -383,19 +431,32 @@ function aggro.list(ffxi, partyInfo, timestamp, enhanced, settings)
         local member = partyInfo:isMember(id)
         return type(member)=='table' and member.name or nil
     end
+    local function addEntry(entry, sighting)
+        if sighting then
+            entry.observed_age = timestamp - sighting.timestamp
+            entry.observed_category = sighting.category
+            entry.observed_message = sighting.message
+            entry.observer_name = actorName(sighting.reporter) or sighting.reporter
+        end
+        result[#result + 1] = entry
+    end
     local function addVisible(mob)
         visible[mob.id] = true
-        if mob.spawn_type ~= 16 or mob.status ~= 1 or not mob.hpp or mob.hpp <= 0 or mob.charmed then return end
+        if mob.spawn_type ~= 16 or not (mob.status == 1 or (includeIdle and mob.status == 0))
+            or not mob.hpp or mob.hpp <= 0 or mob.charmed then return end
         if limitRange and not aggro.inLocalRange(mob, me, settings) then return end
         local claimId=(mob.claim_id or 0)>0 and mob.claim_id or nil
-        if not enhanced and not claimId then return end
-        local source, relatedId, remaining = evidence(mob, partyInfo, timestamp)
+        if not enhanced and not claimId and not (sharedScenario and mob.status==1) then return end
+        local source, relatedId, remaining = evidence(mob, partyInfo, timestamp, false, enhanced)
+        if sharedScenario and mob.status==1 and not claimId then
+            source, relatedId, remaining = 'shared aggro', nil, nil
+        end
         if source then
             local sighting=currentSighting(mob.id,partyInfo,timestamp)
             local targetId=sighting and sighting.target
-            result[#result + 1] = {id=mob.id, name=mob.name, source=source, related_id=relatedId,
+            addEntry({id=mob.id, name=mob.name, source=source, related_id=relatedId,
                 target_id=targetId, target_name=actorName(targetId), claim_id=claimId, claim_name=actorName(claimId),
-                remaining=remaining, distance=mob.distance and math.sqrt(mob.distance)}
+                remaining=remaining, distance=mob.distance and math.sqrt(mob.distance), status=mob.status}, sighting)
         end
     end
     for _, mob in pairs(ffxi.get_mob_array() or {}) do
@@ -410,9 +471,9 @@ function aggro.list(ffxi, partyInfo, timestamp, enhanced, settings)
                     if mob and mob.valid_target then
                         addVisible(mob)
                     else
-                        result[#result + 1] = {id=id, name=mob and mob.name, source='cached hit',
+                        addEntry({id=id, name=mob and mob.name, source='cached hit',
                             target_id=record.target,target_name=actorName(record.target),
-                            related_id=record.target, remaining=lifetime - (timestamp - latest(record))}
+                            related_id=record.target, remaining=lifetime - (timestamp - latest(record))}, record)
                     end
                 end
             end
@@ -423,7 +484,56 @@ function aggro.list(ffxi, partyInfo, timestamp, enhanced, settings)
         if ad ~= bd then return ad < bd end
         return a.id < b.id
     end)
-    return result, enhanced
+    return result, enhanced, sharedScenario
+end
+
+function aggro.tracePanel(entries, ffxi, partyInfo, timestamp, enhanced, settings, log, sharedScenario)
+    if not tracing then return end
+    local current, added, removed = {}, {}, {}
+    local previous = previousPanel or {}
+    local function label(entry)
+        return ('%s [%d] (%s)'):format(entry.name or 'Unknown mob',entry.id,entry.source)
+    end
+    for _,entry in ipairs(entries) do
+        current[entry.id]=entry
+        if not previous[entry.id] then added[#added+1]=label(entry) end
+    end
+    local before = 0
+    local me
+    for id,entry in pairs(previous) do
+        before=before+1
+        if not current[id] then
+            local mob=ffxi.get_mob_by_id(id)
+            local clear=traceClears[id]
+            local reason
+            if not mob or not mob.valid_target then
+                local record=sightings[id]
+                local lostEvidence=clear and clear.reason
+                    or (record and not fresh(record,timestamp) and 'sighting expired')
+                reason=lostEvidence and (lostEvidence..' (not visible locally)') or 'not visible'
+            elseif mob.status~=1 then reason=('status %s'):format(tostring(mob.status))
+            elseif not mob.hpp or mob.hpp<=0 or mob.charmed or mob.spawn_type~=16 then reason='invalid enemy'
+            else
+                if not enhanced then me=me or ffxi.get_mob_by_target('me') end
+                if not enhanced and not aggro.inLocalRange(mob,me,settings) then reason='outside panel range'
+                else
+                    local claim=mob.claim_id or 0
+                    reason=evidence(mob,partyInfo,timestamp)
+                        or (claim>0 and ('outside claim %d'):format(claim))
+                        or (clear and clear.reason)
+                        or (entry.claim_id and 'party claim lost with no fresh sighting')
+                        or 'no qualifying claim or fresh sighting'
+                end
+            end
+            removed[#removed+1]=label(entry)..' -> '..reason
+        end
+    end
+    previousPanel=current
+    if #added==0 and #removed==0 then return end
+    log(('Aggro panel %d -> %d (%s)'):format(before,#entries,
+        sharedScenario and 'shared aggro' or enhanced and 'EA' or 'claim only'))
+    for _,entry in ipairs(removed) do log('Aggro panel removed: '..entry) end
+    for _,entry in ipairs(added) do log('Aggro panel added: '..entry) end
 end
 
 aggro.reset()

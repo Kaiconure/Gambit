@@ -759,6 +759,9 @@ function processTargeting(player, party)
             return partyAggro.inLocalRange(mob, windower.ffxi.get_mob_by_target('me'), settings)
                 and partyAggro.eligible(mob, partyInfo, os.time())
         end
+        if require('./lib/party-info').isSharedClaimScenario(globals and globals.currentZone,player) then
+            return partyAggro.inLocalRange(mob,meMob,settings) and partyInfo:canShareClaim(mob.claim_id)
+        end
         return (mob.claim_id or 0) > 0 and partyInfo:canShareClaim(mob.claim_id)
     end
 

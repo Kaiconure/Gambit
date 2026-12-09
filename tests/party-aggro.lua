@@ -36,6 +36,21 @@ local function hit(aggro, windower, mob, target, now, timestamp, otherTarget)
     aggro.observe({actor_id=mob.id, category=1, targets=targets}, windower.ffxi, now, timestamp)
 end
 
+local battlefield, battlefieldWindower = client(10,party,293)
+local volto = enemy(141,100,100)
+local idleAdd = enemy(142,121,100)
+idleAdd.status=0
+battlefieldWindower.ffxi.get_mob_by_target=function() return {z=0} end
+local sharedScenario=require('./lib/party-info').isSharedClaimScenario({id=293},{buffs={254}})
+local bounds={maxDistance=20,maxDistanceZ=5}
+assert(sharedScenario and #battlefield.list(battlefieldWindower.ffxi,info,100,false,bounds)==0)
+local shared,enhanced,scenario=battlefield.list(battlefieldWindower.ffxi,info,100,false,bounds,false,sharedScenario)
+assert(#shared==1 and shared[1].id==volto.id and shared[1].source=='shared aggro')
+assert(not enhanced and scenario)
+volto.z=6
+assert(#battlefield.list(battlefieldWindower.ffxi,info,100,false,bounds,false,sharedScenario)==0)
+mobs[volto.id],mobs[idleAdd.id]=nil,nil
+
 local tank, tankWindower, tankSent = client(10, party)
 local observer, observerWindower, observerSent = client(20, party)
 local remote, remoteWindower, remoteSent = client(30, party)
@@ -91,8 +106,24 @@ assert(not observer.eligible(fallbackMob, info, 104))
 info.shared = true
 assert(observer.eligible(fallbackMob, info, 104))
 info.shared = false
+assert(not observer.eligible(fallbackMob, info, 104))
 fallbackMob.claim_id = 0
 assert(not observer.eligible(fallbackMob, info, 104))
+
+local runner, runnerWindower = client(10, party)
+local pulled = enemy(138, 400, 100)
+assert(not runner.eligible(pulled,info,104))
+pulled.claim_id=10
+assert(#runner.list(runnerWindower.ffxi,info,104)==1)
+pulled.claim_id=0
+runner.tick(runnerWindower,30,134,info)
+assert(runner.list(runnerWindower.ffxi,info,134)[1].source=='retained claim')
+assert(#runner.list(runnerWindower.ffxi,info,134,false)==0)
+pulled.status=0
+runner.tick(runnerWindower,31,135,info)
+pulled.status=1
+assert(not runner.eligible(pulled,info,135))
+mobs[pulled.id]=nil
 
 local listing, listingWindower = client(10, party)
 local partyClaim = enemy(125, 9, 100, 40)
@@ -110,8 +141,30 @@ assert(#entries==3 and entries[1].id==partyClaim.id and entries[1].source=='part
 assert(entries[1].claim_id==40 and entries[1].target_id==20)
 assert(entries[2].id==hitMob.id and entries[2].source=='recent hit' and entries[2].remaining==11)
 assert(entries[2].target_id==10 and entries[2].claim_id==nil)
+assert(entries[2].observed_age==4 and entries[2].observed_category==1)
 assert(entries[3].id==cachedMob.id and entries[3].source=='cached hit' and entries[3].distance==nil)
 assert(entries[3].target_id==20)
+assert(entries[1].status==1 and entries[3].status==nil)
+local panelTrace={}
+local function trace(entries)
+    listing.tracePanel(entries,listingWindower.ffxi,info,104,true,{},function(line)
+        panelTrace[#panelTrace+1]=line
+    end)
+end
+listing.setPanelTrace(true)
+trace(entries)
+local initialTraceCount=#panelTrace
+trace(entries)
+assert(#panelTrace==initialTraceCount)
+hitMob.status=0
+assert(#listing.list(listingWindower.ffxi, info, 104)==2)
+trace(listing.list(listingWindower.ffxi, info, 104))
+assert(panelTrace[initialTraceCount+1]=='Aggro panel 3 -> 2 (EA)')
+assert(panelTrace[initialTraceCount+2]:find('[127] (recent hit) -> status 0',1,true))
+listing.setPanelTrace(false)
+local diagnostic=listing.list(listingWindower.ffxi, info, 104, true, nil, true)
+assert(#diagnostic==3 and diagnostic[2].id==hitMob.id and diagnostic[2].status==0)
+hitMob.status=1
 local normal, enhanced=listing.list(listingWindower.ffxi, info, 104, false)
 assert(enhanced==false and #normal==1 and normal[1].id==partyClaim.id)
 assert(normal[1].claim_id==40 and normal[1].related_id==40 and normal[1].distance==3)
@@ -128,11 +181,17 @@ sharedClaim.z=3
 normal=listing.list(listingWindower.ffxi, info, 104, false, range)
 assert(#normal==1 and normal[1].id==partyClaim.id)
 sharedClaim.z=0
+listing.setPanelTrace(true)
+trace(entries)
 entries=listing.list(listingWindower.ffxi, info, 115)
 assert(#entries==3 and entries[2].id==sharedClaim.id and entries[2].source=='shared claim')
 assert(entries[1].target_id==nil and entries[2].claim_id==50 and entries[2].target_id==nil)
 info.shared=false
 listing.tick(listingWindower, 16, 115)
+listing.tracePanel(listing.list(listingWindower.ffxi,info,115),listingWindower.ffxi,info,115,true,{},
+    function(line) panelTrace[#panelTrace+1]=line end)
+assert(table.concat(panelTrace,'\n'):find('[128] (cached hit) -> sighting expired (not visible locally)',1,true))
+listing.setPanelTrace(false)
 assert(#listing.list(listingWindower.ffxi, info, 115)==1 and not listing.eligible(hitMob,info,115))
 listing.reset()
 assert(#listing.list(listingWindower.ffxi, info, nil, false)==1)
@@ -210,6 +269,20 @@ for index, invalidate in ipairs({
     assert(blind.directTarget(held.id)==nil)
 end
 mobs[130],mobs[131]=nil,nil
+
+local scout, scoutWindower, scoutSent = client(10, party)
+local runner, runnerWindower = client(20, party)
+local trailing = enemy(139, 100, 100)
+hit(scout,scoutWindower,trailing,10,1,290)
+scout.tick(scoutWindower,1,290,info)
+assert(runner.receive(runnerWindower,scoutSent[1],1,290))
+trailing.status=3
+scout.tick(scoutWindower,2,291,info)
+assert(not scout.eligible(trailing,info,291))
+trailing.status=1
+assert(runner.receive(runnerWindower,scoutSent[2],2,291))
+assert(runner.eligible(trailing,info,291) and runner.directTarget(trailing.id)==10)
+mobs[trailing.id]=nil
 
 -- Direct targeting survives a later scripted spell in the same IPC batch.
 local attacker, attackerWindower, attackerSent = client(10, party)

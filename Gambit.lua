@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.8.4a'
+__version = '1.0.8.4b'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -657,7 +657,13 @@ windower.register_event('load', function()
         canShareClaim=function(mob) return partyInfo:canShareClaimOnMob(mob) end,
         aggroEntries=function()
             if settings then
-                return partyAggro.list(windower.ffxi,partyInfo,os.time(),enhancedAggroActive(),settings)
+                local timestamp=os.time()
+                local player=windower.ffxi.get_player()
+                local shared=partyInfo.isSharedClaimScenario(globals.currentZone,player)
+                local entries,enhanced=partyAggro.list(windower.ffxi,partyInfo,timestamp,
+                    not not settings.enhancedAggroDetection,settings,false,shared)
+                partyAggro.tracePanel(entries,windower.ffxi,partyInfo,timestamp,enhanced,settings,writeMessage,shared)
+                return entries,enhanced,shared
             end
         end,
         loggedIn=function() return globals.logged_in end,

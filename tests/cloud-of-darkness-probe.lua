@@ -16,11 +16,12 @@ end
 local boss={id=10,name='Cloud of Darkness',index=3,hpp=80,valid_target=true,spawn_type=16}
 local now,surge,sleepProbe=100,nil,nil
 local sent,logged={},{}
+local restored=0
 local function client(job)
     reactions.attach({clock=function()return now end,zone=function()return 293 end,
         enabled=function()return true end,player=function()return {} end,
         targetId=function()return boss.id end,mob=function()return boss end,
-        cancelMovement=function()end,faceAway=function()end,restore=function()end})
+        cancelMovement=function()end,faceAway=function()end,restore=function()restored=restored+1 end})
     local config=Config.load({base..'events/'..job..'.json',base..'events/(all).json','./events/(all).json'},read)
     for _,section in ipairs({'spells','enemy_abilities'}) do
         for _,rules in pairs(config.rules[section]) do
@@ -114,9 +115,9 @@ local function release()
 end
 env.params.started=surge.started_at-45;assert(not release())
 env.params.started=surge.started_at+1;env.params.caster='Other';assert(not release())
+local beforeRestore=restored
 env.params.caster='Steris';assert(release())
-assert(reactions.blocksAction('weapon_skill',nil,boss.id))
-now=now+4.01;reactions.tick(true)
+assert(restored==beforeRestore+1)
 assert(not reactions.blocksAction('weapon_skill',nil,boss.id) and reactions.suppresses('offensive_magic',boss.id))
 ability(fighter,'Expunge')
 now=now+4.01;reactions.tick(true)

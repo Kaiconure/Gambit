@@ -2,6 +2,8 @@
 
 Face-away reactions let Gambit respond to an enemy readying a spell or ability without waiting for its turn in your normal action list. You can also define a bracket: one spell or ability starts the reaction, and another releases it.
 
+An explicit `reactions.release(event, {key='my-bracket', immediate=true})` ends that hold on the current tick, skipping its configured release wait. Overlapping holds still apply.
+
 Gambit must be enabled. The stock event system includes the built-in face-away rules below; character and namespace event variables can add, replace, or disable them.
 
 Keep definitions in the array format shown below. Gambit prepares keyed lookups when event settings load, so adding rules for unrelated enemies or moves does not require checking every definition on each event. Matching rules still run in their configured order. Reload event settings after changing definitions; treat `vars.reactions.face_away` as configuration rather than a list to edit from a running event.

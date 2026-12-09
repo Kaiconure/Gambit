@@ -144,11 +144,12 @@ function PanelContext.attach(context,canShareClaim,aggroEntries)
         return color(name,unpack(Theme.colors[role]))
     end
     context.aggro_lines=function()
-        local entries, enhanced
-        if aggroEntries then entries, enhanced = aggroEntries() end
+        local entries, enhanced, shared
+        if aggroEntries then entries, enhanced, shared = aggroEntries() end
         if not entries then return {context.color_muted('Party aggro unavailable')},0 end
         if #entries==0 then
-            local empty = enhanced == false and 'No engaged mobs with shareable claims in range' or 'No party aggro tracked'
+            local empty = shared and 'No engaged mobs in range'
+                or enhanced == false and 'No engaged mobs with shareable claims in range' or 'No party aggro tracked'
             return {context.color_muted(empty)},0
         end
         local lines={}
