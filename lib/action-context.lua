@@ -2394,7 +2394,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         return not reactions.blocksMovement(target and target.id, allowTargetedTurnHold) and movementAvailable()
     end
     context.reactions={faceAway=reactions.faceAway,release=reactions.release,
-        active=reactions.active,state=reactions.state,suppresses=reactions.suppresses,handle=reactions.handle}
+        active=reactions.active,state=reactions.state,suppresses=reactions.suppresses,handle=reactions.handle,
+        isStatusOnlySpell=reactions.isStatusOnlySpell}
     context.reactions.blocksSpell=function(id)
         return reactions.blocksAction('spell',resources.spells[id])
     end

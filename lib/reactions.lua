@@ -235,6 +235,10 @@ function M.blocksActionsWhileMoving()
     end
     return false
 end
+function M.isStatusOnlySpell(id)
+    local exception=offensiveMagicExceptions[id]
+    return exception and exception.status_only==true or false
+end
 function M.isOffensiveSpell(spell)
     local targets=spell and spell.targets
     return targets and targets.Enemy and not offensiveMagicExceptions[spell.id]

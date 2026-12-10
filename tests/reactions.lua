@@ -37,6 +37,10 @@ assert(M.blocksAction('spell',{targets={Enemy=true}}))
 assert(not M.blocksAction('spell',{id=112,targets={Enemy=true}})) -- Flash
 assert(not M.blocksAction('spell',{id=818,targets={Enemy=true}})) -- Geo-Frailty
 assert(M.blocksAction('spell',{id=144,targets={Enemy=true}})) -- An ordinary nuke
+for _, id in ipairs({56,58,79,80,112,216,217,254,258,260,276,360,462,841,842,843,844,882,883}) do
+    assert(M.isStatusOnlySpell(id) and not M.blocksAction('spell',{id=id,targets={Enemy=true}}))
+end
+assert(not M.isStatusOnlySpell(23) and not M.isStatusOnlySpell(245))
 assert(not M.blocksAction('spell',{targets={Enemy=true,Party=true}}))
 assert(not M.blocksAction('spell',{targets={Self=true}}))
 M.observe(event(2,10,nil,'post'));assert(not M.active())

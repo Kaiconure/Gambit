@@ -40,7 +40,7 @@ assert(choices.expand('Aero II', tierOf)[1] == 'Aero II')
 learn("Mage's Ballad III", 5)
 learn("Mage's Ballad II", 0)
 learn('Valor Minuet IV', 0)
-local f = assert(io.open('actions/lib/roles/bardic.json'))
+local f = assert(io.open('actions/lib/roles/bardic-pianissimo.json'))
 local bardic = require('./lib/jsonlua').parse(f:read('*a')).vars['^bardic']
 f:close()
 local env = {
