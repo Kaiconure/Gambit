@@ -10,7 +10,9 @@ local actionSlots = require('./lib/action-slots')
 local leaderLoadState = require('./lib/leader-load-state')
 local panelConfig = require('./lib/ux/status-config')
 local loadedLeaderState
+local loadedJobIndexState, indexedJobFiles
 local loadingLeader
+local loadingJobIndex, loadingOnlyJob
 local loadedNamespaceDescriptions
 local loadedNamespaceAbstract = false
 
@@ -26,12 +28,53 @@ local function currentLeaderStatus(ignoreZoning)
     return party.party1_leader == player.id
 end
 
+local function currentJobIndex(player, ignoreZoning)
+    if not ignoreZoning and globals and globals.zoneEntryTime and os.clock() - globals.zoneEntryTime < 10 then return end
+    local party = windower.ffxi.get_party()
+    if not player or not party or not party.p0 or not party.p0.mob
+        or not party.party1_leader or party.party1_leader == 0 then return end
+    local roster = targetSelectors.partyRoster({}, party, player, globals and globals.ipc_job_info)
+    return targetSelectors.partyJobIndex(roster)
+end
+
+local function matchingJobFiles(index, only)
+    local indexed = indexedJobFiles[index] and index or 0
+    return only and indexedJobFiles.only and (indexed .. '.only') or tostring(indexed)
+end
+
 function checkLeaderSettings()
     if loadedLeaderState and loadedLeaderState.update(currentLeaderStatus(), os.clock()) then
         local message = 'Party leadership changed; reload Gambit to update leader-specific settings.'
         writeMessage(message)
         print('Gambit: ' .. message)
     end
+    if loadedJobIndexState then
+        local index, only = currentJobIndex(windower.ffxi.get_player())
+        local matchingFile
+        if index and (not indexedJobFiles.only or only ~= nil) then
+            matchingFile = matchingJobFiles(index, only)
+        end
+        if loadedJobIndexState.update(matchingFile, os.clock()) then
+            local message = 'Party job roster changed; reload Gambit to update indexed or sole-job settings.'
+            writeMessage(message)
+            print('Gambit: ' .. message)
+        end
+    end
+end
+
+local function indexedCommonFilesPresent(player)
+    local indices = {}
+    for _, qualifier in ipairs({1,2,3,4,5,6,'only'}) do
+        local suffix = '.' .. qualifier .. '.json'
+        local index = type(qualifier) == 'number' and qualifier or nil
+        for _,path in ipairs(settingsPaths.commonFiles(player.name, player.main_job, nil, index, qualifier=='only')) do
+            if path:sub(-#suffix) == suffix and files.new(path):exists() then
+                indices[qualifier] = true
+                break
+            end
+        end
+    end
+    return indices
 end
 
 local function leaderFilesPresent(player)
@@ -832,7 +875,7 @@ local function loadActionImports(playerName, actions, player, sourceFile)
         -- Keep common files in low-to-high priority order before explicit imports.
         -- The loader walks backward and preserves existing variable/macro values.
         local commonFiles = settingsPaths.commonFiles(playerName, player.main_job,
-            targetSelectors.entryPointGroups(player.main_job, loadingLeader))
+            targetSelectors.entryPointGroups(player.main_job, loadingLeader), loadingJobIndex, loadingOnlyJob)
         for i = #commonFiles, 1, -1 do
             local fileName = commonFiles[i]
             table.insert(actions.imports, 1, {
@@ -1068,6 +1111,7 @@ local function loadSettingsInternal(actionsName, settingsOnly, outputProcessed)
     profiling.start('settings preferences and validation')
     loadingLeader = currentLeaderStatus(true)
     local player = windower.ffxi.get_player()
+    loadingJobIndex, loadingOnlyJob = currentJobIndex(player, true)
     if not player then
         tempSettings = json.parse(json.stringify(defaultSettings))
 
@@ -1252,6 +1296,9 @@ local function loadSettingsInternal(actionsName, settingsOnly, outputProcessed)
     if not settingsOnly then
         profiling.start('leader file discovery')
         loadedLeaderState = leaderLoadState.new(leaderFilesPresent(player), loadingLeader == true)
+        indexedJobFiles = indexedCommonFilesPresent(player)
+        loadedJobIndexState = next(indexedJobFiles) and leaderLoadState.new(true,
+            matchingJobFiles(loadingJobIndex, loadingOnlyJob)) or nil
         profiling.stop('leader file discovery')
     end
     profiling.stop('settings finalization (inclusive)')

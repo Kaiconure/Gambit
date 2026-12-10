@@ -65,6 +65,8 @@ function slots.priority(source, namespaces, playerName, mainJob)
     local name = relative:match('/common/([^/]+)%.json$')
     if name then
         if name == mainJob:lower() then specificity = 1
+        elseif name == mainJob:lower() .. '.only' then specificity = 0
+        elseif name:match('^(.-)%.%d+$') == mainJob:lower() then specificity = 0.5
         elseif name:match('^%(.+%)$') then specificity = 2
         else specificity = 3 end
     elseif relative:match('/common%.json$') then specificity = 3 end

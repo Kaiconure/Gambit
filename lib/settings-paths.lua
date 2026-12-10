@@ -495,7 +495,7 @@ function paths.firstExisting(candidates, exists)
 end
 
 -- Automatic common files are additive, listed from lowest to highest priority.
-function paths.commonFiles(playerName, mainJob, groups)
+function paths.commonFiles(playerName, mainJob, groups, jobIndex, onlyJob)
     local libraries = {
         './actions/lib',
         SETTINGS_ROOT .. '/actions/lib',
@@ -519,6 +519,12 @@ function paths.commonFiles(playerName, mainJob, groups)
             if group:sub(1,1) ~= '~' then relatives[#relatives + 1] = 'common/(' .. group .. ')' end
         end
         relatives[#relatives + 1] = 'common/' .. mainJob
+        if jobIndex then
+            relatives[#relatives + 1] = 'common/' .. mainJob .. '.' .. jobIndex
+        end
+        if onlyJob then
+            relatives[#relatives + 1] = 'common/' .. mainJob .. '.only'
+        end
         relatives[#relatives + 1] = 'common'
         for _, relative in ipairs(relatives) do
             result[#result + 1] = library .. '/' .. relative .. '.json'

@@ -1363,6 +1363,35 @@ handlers['jobinfo'] = function(args)
         writeMessage('Job Info: %s is %s':format(text_player(trust.name), text_cornsilk(jobs)))
     end
 
+    if hasArg(args, '-check') then
+        local party = windower.ffxi.get_party()
+        if not party or not player then
+            writeMessage('Job information check unavailable while the party roster is loading.')
+            return
+        end
+        for _, prefix in ipairs({'p', 'a1', 'a2'}) do
+            for index = 0, 5 do
+                local slot = prefix .. index
+                local member = party[slot]
+                if member or slot == 'p0' then
+                    local mob = member and member.mob
+                    local name = slot == 'p0' and player.name or (member and member.name) or (mob and mob.name)
+                    local isTrust = mob and mob.spawn_type == SPAWN_TYPE_TRUST
+                    local trust = isTrust and getTrustPartyMeta(mob.name or name, mob.models and mob.models[1])
+                    local record = slot == 'p0' and player or (name and globals.ipc_job_info[name])
+                    if trust then
+                        showTrust(trust)
+                    elseif not isTrust and record and record.main_job then
+                        handlers['jobinfo']({'-name', name})
+                    else
+                        writeMessage(('Missing job information (%s): %s'):format(slot, text_player(name or 'Unknown member')))
+                    end
+                end
+            end
+        end
+        return
+    end
+
     if hasArg(args, '-all') then
         local entries = {}
         for name in pairs(globals.ipc_job_info) do

@@ -70,6 +70,22 @@ variable priorities still apply. The existing
 unchanged. Common files do not support `(all)` or important selector filenames;
 use `common.json` and variable assignment priority markers instead.
 
+An indexed job file such as `actions/lib/common/brd.2.json` is loaded for the
+matching Bard after `brd.json` within the same layer. Keep shared defaults in
+`brd.json` and put the second Bard's overrides in `brd.2.json`. Normal
+namespace and character precedence still applies. Indices use the runtime
+selector order, with a matching party leader first and the other matching
+members sorted by name. Other players' jobs come from Gambit's party job
+reports. If a stable roster change affects the indexed file to load, Gambit
+recommends a reload. Indexed job filenames apply only to common imports.
+
+A sole-job file such as `actions/lib/common/brd.only.json` applies when the
+character is the only member of their party with that main job. A solo Bard
+loads `brd.json`, then `brd.1.json`, then `brd.only.json` where they exist in
+the same layer. With two Bards, each loads the shared file and their matching
+indexed file. The sole-job file requires known jobs for the other party
+members, and changes to its eligibility use the same reload notice.
+
 `(leader).json` matches the current party leader at settings-load time. It works
 in both common folders and action entry points; `(!leader).json` is supported
 only as an entry point. It participates in alphabetical selector ordering.

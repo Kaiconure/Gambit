@@ -7,6 +7,18 @@
       "prioritize_melee_engagement": true,
       "distribute": false,
       "angle": null,
+      "angle_period": 0,
+      "reposition_angle": [
+        "local options = vars.frontline_engagement",
+        "if not canAlign(bt) then return end",
+        "local last = options.last_angle_attempt",
+        "if options.angle ~= nil and (options.angle_period or 0) > 0 and last",
+        "    and last.battle == scopes.battle and last.target == bt.id",
+        "    and time < last.at + options.angle_period then",
+        "    return nil, true",
+        "end",
+        "return options.angle"
+      ],
       "distance_priority": false,
       "anchor": null,
       "distance": null,
@@ -149,10 +161,11 @@
         "actionType == 'battle'",
         "state_time >= (vars.frontline_engagement.initial_delay or 2)",
         "bt and (bt.center_distance or bt.distance) <= followDistance(bt, vars.frontline_engagement._distance, vars.frontline_engagement) + 2",
-        "not aligned(bt, canAlign(bt) and vars.frontline_engagement.angle or nil, vars.frontline_engagement._distance, vars.frontline_engagement.tolerance, vars.frontline_engagement)"
+        "execute([[frontline_angle, frontline_angle_waiting = executeLua(vars.frontline_engagement.reposition_angle); return not aligned(bt, frontline_angle, vars.frontline_engagement._distance, vars.frontline_engagement.tolerance, vars.frontline_engagement)]])"
       ],
       "commands": [
-        "alignWithRetry(bt, canAlign(bt) and vars.frontline_engagement.angle or nil, vars.frontline_engagement._distance, vars.frontline_engagement, false) and setVar('frontline_engagement.arrived', true)"
+        "frontline_angle ~= nil and (vars.frontline_engagement.angle_period or 0) > 0 and setVar('frontline_engagement.last_angle_attempt', {battle=scopes.battle, target=bt.id, at=time})",
+        "alignWithRetry(bt, frontline_angle, vars.frontline_engagement._distance, vars.frontline_engagement, false) and not frontline_angle_waiting and setVar('frontline_engagement.arrived', true)"
       ],
       "comment": [
         "Angle supports an exact number, frontside/backside/left/right/side, or a range such as 180+/-30.",

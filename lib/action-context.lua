@@ -7606,8 +7606,12 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     --------------------------------------------------------------------------------------
-    -- Executes a Lua string or an array of independent expressions in order.
-    -- Arrays return the final expression's results; use a string for full scripts.
+    -- Execute a script as one chunk with shared locals.
+    context.executeLua = function(code, ...)
+        return executionFactory.executeLua(code, context, ...)
+    end
+
+    -- Array entries are independent expressions. Return the last expression's results.
     context.execute = function(code, ...)
         if type(code) == 'number' or type(code) == 'boolean' then
             code = tostring(code)
