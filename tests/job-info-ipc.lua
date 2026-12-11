@@ -113,6 +113,17 @@ end
 assert(listed['Job Info: Prishe II is WHM/MNK'])
 assert(listed['Job Info: AAEV is PLD/WHM'] and listed['Job Info: Naji is WAR/WAR'])
 assert(not listed['Job Info: Prishe is MNK/WHM'])
+party.a11={name='Carbonite'}
+output={}
+env.handlers.jobinfo({'-check'})
+assert(#output==7)
+assert(output[1]=='Job Info: Steris is WHM99/RDM49')
+assert(output[2]=='Job Info: Prishe II is WHM/MNK')
+assert(output[3]=='Missing job information (p2): Ayame')
+assert(output[4]=='Missing job information (p3): Kupipi')
+assert(output[5]=='Job Info: AAEV is PLD/WHM')
+assert(output[6]=='Job Info: Carbonite is WAR99')
+assert(output[7]=='Job Info: Naji is WAR/WAR')
 run(assert(read('lib/commands.lua'):match("(handlers%['wsinfo'%] = function.-)\nhandlers%['jobinfo'%]")))
 output={}
 env.handlers.wsinfo({})

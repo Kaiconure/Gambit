@@ -27,7 +27,7 @@
   "imports": ["ws/all-ws-physical", "ws/all-ws-magical", "ws/all-ws-hybrid"],
   "macros": {
     "check_pre_ws_abilities": [
-      "(me.tp >= 1800 and canUseAbility('Sekkanoki')) or (vars.ws.physical[weapon_skill.name] and alignedRear() and canUseAbility('Sneak Attack')) or (vars.ws.pre_ws_abilities and canUseAbility(vars.ws.pre_ws_abilities)) or 1 == 1"
+      "(me.tp >= 1800 and canUseAbility('Sekkanoki')) or (vars.ws.physical_by_name[weapon_skill.name] and alignedRear() and canUseAbility('Sneak Attack')) or (vars.ws.pre_ws_abilities and canUseAbility(vars.ws.pre_ws_abilities)) or 1 == 1"
     ],
     "close_skillchain": [
       "logf('Preparing to close SC with %s at %s...', _tblue(weapon_skill.name), _tgreen(me.tp .. ' tp'))",

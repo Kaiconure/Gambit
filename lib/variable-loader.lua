@@ -116,6 +116,7 @@ function loader.new(warn, sourceRank)
                 end
             end
         end
+        equipmentSlots.setRangedPrecedence(original, node.children)
     end
     local function merge(original, incoming, node, source, inherited, path, inGear)
         -- Sort by effective priority so prefixed siblings do not depend on pairs order.
@@ -180,6 +181,7 @@ function loader.new(warn, sourceRank)
                         child.source = source
                         child.rank = rank
                         child.order = order
+                        child.equipmentSlot = slot or nil
                         child.children = nil
                         child.cleared = (empty or null) or nil
                         if object then

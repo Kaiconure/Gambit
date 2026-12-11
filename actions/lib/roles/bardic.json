@@ -3,22 +3,18 @@
     "^bardic": {
       "songs": ["best:March", "best:Minuet"],
       "max_songs": 2,
-      "resolve_songs": "local entries, limit = ...\nlocal songs, selected = {}, {}\nfor _, entry in ipairs(entries or {}) do\n    if limit and #songs >= limit then break end\n    local choices = type(entry) == 'table' and entry or {entry}\n    for _, name in ipairs(choices) do\n        local spell = type(name) == 'string' and resolveSpellChoice(name, selected)\n        if spell then\n            songs[#songs+1] = spell.name\n            selected[spell.name] = true\n            break\n        end\n    end\nend\nreturn songs",
       "party_songs": "local limit = vars.bardic.max_songs\nif type(limit) ~= 'number' then limit = 2 end\nif limit < 1 then return {} end\nif hasEffect('Clarion Call') then limit = limit + 1 end\nreturn execute(vars.bardic.resolve_songs, vars.bardic.songs, limit - limit % 1)",
+      "party_songs_ready": "local songs = (...) or execute(vars.bardic.party_songs)\nfor _, song in ipairs(songs) do\n    if execute(vars.bardic.needs_song, me, song, songs) then return false end\nend\nreturn true",
       "select_party_song": "local songs, start = ...\nfor offset = 0, #songs - 1 do\n    local song = songs[(start + offset - 1) % #songs + 1]\n    if execute(vars.bardic.needs_song, me, song, songs) and canUseSpell(song) then return true end\nend",
-      "pianissimo": [],
       "pianissimo_fill_missing": false,
       "select_pianissimo_fill": "local songs, start, recipients = ...\nlocal unassigned = {}\nfor _, recipient in ipairs(recipients) do\n    local assigned = false\n    for _, profile in ipairs(vars.bardic.pianissimo or {}) do\n        if profile.targets and partyMatches(profile.targets, recipient) then\n            assigned = true\n            local profile_songs = execute(vars.bardic.resolve_songs, profile.songs)\n            for _, song in ipairs(profile_songs) do\n                if execute(vars.bardic.needs_song, recipient, song, profile_songs) then return false end\n            end\n        end\n    end\n    if not assigned and recipient.is_participant then unassigned[#unassigned+1] = recipient end\nend\nfor offset = 0, #songs - 1 do\n    local song = songs[(start + offset - 1) % #songs + 1]\n    for _, recipient in ipairs(unassigned) do\n        if execute(vars.bardic.needs_song, recipient, song, songs) then\n            if canUseSpell(song) then member = recipient; return true end\n            break\n        end\n    end\nend",
-      "pianissimo_reserved": "hasEffect('Pianissimo') or unixTime() < (vars.bardic.pianissimo_pending_until or 0)",
-      "sing_pianissimo": "local recipient, song = ...\nif not hasEffect('Pianissimo') then\n    setVar('bardic.pianissimo_pending_until', unixTime() + 5)\n    if useAbility(me, 'Pianissimo') then\n        for attempt = 1, 4 do\n            syncBuffs(0.35)\n            if hasEffect('Pianissimo') then break end\n        end\n    end\nend\nif hasEffect('Pianissimo') then\n    setVar('bardic.pianissimo_pending_until', nil)\n    return useSpell(recipient, song)\nend",
       "pianissimo_sample": [
         {
           "targets": ["WHM", "SCH"],
           "songs": ["best:Ballad", "best:Ballad"]
         }
       ],
-      "enemy_songs": ["best:Elegy", "best:Requiem"],
-      "needs_song": "local recipient, name, songs = ...\nlocal effect_id = spellEffectId(name)\nif not effect_id then return false end\nlocal count, seen = 0, {}\nfor _, song in ipairs(songs) do\n    if not seen[song] and spellEffectId(song) == effect_id then\n        seen[song] = true\n        count = count + 1\n    end\nend\nreturn not hasEffect(recipient, 'use-strict', effect_id) or effect_count < count"
+      "enemy_songs": ["best:Elegy", "best:Requiem"]
     }
   },
   "actions": [
@@ -38,22 +34,14 @@
       "miss_frequency": 0.5
     },
     {
-      "when": [
-        "iterate('song_profile', vars.bardic.pianissimo) and results.song_profile.targets and results.song_profile.songs",
-        "execute([[targeted_songs = execute(vars.bardic.resolve_songs, results.song_profile.songs); targeted_key = 'targeted_song_' .. indices.song_profile .. '_' .. #targeted_songs; return #targeted_songs > 0]])",
-        "iterate(targeted_key, targeted_songs) and canUseSpell(targeted_songs[indices[targeted_key]])",
-        "hasEffect('Pianissimo') or (not execute(vars.bardic.pianissimo_reserved) and canUseAbility('Pianissimo'))",
-        "partyAny([[not is_dead and id ~= %d and distance and distance <= %g]], me.id, constants.spell_distance)",
-        "execute([[for _, recipient in ipairs(members) do if partyMatches(results.song_profile.targets, recipient) and execute(vars.bardic.needs_song, recipient, spell.name, targeted_songs) then member = recipient; return true end end]])"
-      ],
-      "commands": ["execute(vars.bardic.sing_pianissimo, member, spell)"],
-      "frequency": 1,
-      "miss_frequency": 0.5
+      "import": "gambit:roles/bardic-pianissimo",
+      "precondition": ["hasEffect('Pianissimo') or execute(vars.bardic.party_songs_ready)"]
     },
     {
       "when": [
         "vars.bardic.pianissimo_fill_missing and (hasEffect('Pianissimo') or (not execute(vars.bardic.pianissimo_reserved) and canUseAbility('Pianissimo')))",
         "execute([[party_songs = execute(vars.bardic.party_songs); return #party_songs > 0]])",
+        "hasEffect('Pianissimo') or execute(vars.bardic.party_songs_ready, party_songs)",
         "iterate('pianissimo_fill_' .. #party_songs, party_songs)",
         "partyAny([[not is_dead and id ~= %d]], me.id)",
         "execute(vars.bardic.select_pianissimo_fill, party_songs, indices['pianissimo_fill_' .. #party_songs], members)"

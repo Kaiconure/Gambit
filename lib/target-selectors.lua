@@ -165,13 +165,15 @@ local function matchingParty(context, key, group, excludeSelf)
     return matching
 end
 
+local function indexedOrder(a, b)
+    local aLeader = a.is_party_leader == true
+    local bLeader = b.is_party_leader == true
+    if aLeader ~= bLeader then return aLeader end
+    return selectors.alphabetical(a, b)
+end
+
 local function indexedMember(matching, index)
-    table.sort(matching, function(a, b)
-        local aLeader = a.is_party_leader == true
-        local bLeader = b.is_party_leader == true
-        if aLeader ~= bLeader then return aLeader end
-        return selectors.alphabetical(a, b)
-    end)
+    table.sort(matching, indexedOrder)
     return matching[index]
 end
 
@@ -182,6 +184,27 @@ function selectors.indexedPartyTarget(target, context)
     local member = indexedMember(matchingParty(context, key, groups[key], excludeSelf), index)
     local name = member and (member.name or (member.mob and member.mob.name))
     return true, name and ((exclusion and '~' or '') .. name)
+end
+
+function selectors.partyJobIndex(roster)
+    local player = roster.me
+    local job = player and type(player.main_job) == 'string' and player.main_job:upper()
+    if not job or not jobs[job] then return end
+    local matching = matchingParty(roster, job)
+    table.sort(matching, indexedOrder)
+    local only = #matching == 1
+    if only then
+        for slot = 0, 5 do
+            local member = roster['p' .. slot]
+            if member and (type(member.main_job) ~= 'string' or not jobs[member.main_job:upper()]) then
+                only = nil
+                break
+            end
+        end
+    end
+    for index, member in ipairs(matching) do
+        if isSelf(roster, member) then return index, only end
+    end
 end
 
 -- Expand jobs/groups from current party context symbols, not raw IPC/trust metadata.

@@ -704,6 +704,15 @@ In plain English, this says:
 
 `align(target, angle, distance, duration, noFace, tolerance)` supports exact angles and flexible positioning. Optional positional tolerance is in yalms; `aligned` and `aligning` accept it as their fourth argument. Frontline engagement uses `vars.frontline_engagement.tolerance`, defaulting to 0.5, for its alignment check and movement completion. Other callers retain their existing defaults. The same angle values work with `vars.frontline_engagement.angle`.
 
+Set `vars.frontline_engagement.angle_period` to the minimum number of seconds
+between attempts to reach the configured angle on the same target. It defaults
+to `0`. Distance corrections and facing can continue during the cooldown.
+
+`executeLua(source, ...)` accepts a Lua source string or an array of Lua
+source lines. It runs them as one chunk with shared locals and returns the
+chunk's results. Gambit caches joined source for each unchanged array and
+reuses the compiled code while it remains in the execution cache.
+
 Frontline engagement caches `max(0.125, (distance or 0.5) + (distance_offset or 0))`
 and its effective radius multiplier using variable scope. Smart Move applies
 `radius_multiplier` from the options object when resolving each target-relative destination; frontline defaults it to `0.25`. A numeric multiplier replaces the automatic player/target size adjustment with `max(0, target.model_size or 0) * max(0, radius_multiplier)`. For example, distance `0.5`, offset `0.25`, and target model size `4` produce a final center distance of `1.75` yalms. Zero means no size adjustment; missing or null retains legacy behavior (alignment adds half the combined player/target sizes, following adds three quarters, unless global `useRawDistances` is enabled). An explicit multiplier also applies when global raw distances are enabled.

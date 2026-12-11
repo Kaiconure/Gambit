@@ -28,6 +28,7 @@
     "lib/spells/enfeebling",
     "lib/spells/enhancing",
     "lib/spells/elemental",
+    "lib/spells/dark",
     "lib/spells/buff-overlays"
   ],
   "spells": {

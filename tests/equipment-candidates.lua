@@ -189,5 +189,44 @@ items.wardrobe[1]={id=1,slot=1,count=1,status=5}
 ack(15,1)
 assert(ctx.equipMany(candidates)==1 and sent[1].index==2)
 print('PASS: job/level requirements, main-job selection, simulation, single candidates and equipped-copy fallback')
+
+-- Exercise loader precedence through the actual set sanitizer and inventory planner.
+resources.items[7]=resource(7,'Halakaala',{[2]=true})
+resources.items[7].skill=27
+resources.items[8]=resource(8,'Staunch Tathlum',{[3]=true})
+resources.items[9]=resource(9,'Test Bow',{[2]=true})
+resources.items[9].range_type='Bow'
+resources.items[10]=resource(10,'Test Arrow',{[3]=true})
+resources.items[10].ammo_type='Arrow'
+local function rangedSet(child,parent,childFirst)
+    reset()
+    for id=7,10 do items.wardrobe[id]={id=id,slot=id,count=1,status=0} end
+    local vars={}
+    local loader=require('./lib/variable-loader').new(nil,function(source)
+        return source=='Sheol' and 1 or 2
+    end)
+    local layers={Sheol=child, Base=parent}
+    for _,source in ipairs(childFirst and {'Sheol','Base'} or {'Base','Sheol'}) do
+        loader.merge(vars,{gear={battle=layers[source]}},source)
+    end
+    return context(),vars.gear.battle
+end
+for _,childFirst in ipairs({true,false}) do
+    local c,gear=rangedSet({range='Halakaala'},{ammo='Staunch Tathlum'},childFirst)
+    assert(c.checkEquipMany(gear)==1 and #sent==0)
+    assert(c.equipMany(gear)==1 and sent[1].slot==2 and sent[1].index==7)
+    assert(c.equipMany(gear)==nil and #sent==1) -- The queued Range item still protects its slot.
+end
+local c,gear=rangedSet({ammo='Staunch Tathlum'},{range='Halakaala'},true)
+assert(c.equipMany(gear)==1 and sent[1].slot==3 and sent[1].index==8)
+c,gear=rangedSet({range='Test Bow'},{ammo={'Staunch Tathlum','Test Arrow'}},false)
+assert(c.equipMany(gear)==2 and sent[1].slot==2)
+ack(2,9)
+assert(sent[2].slot==3 and sent[2].index==10)
+c,gear=rangedSet({range='Halakaala'},{ammo='Staunch Tathlum'},true)
+items.wardrobe[7]=nil
+assert(c.equipMany(gear)==1 and sent[1].slot==3)
+print('PASS: inherited ranged/ammo conflicts respect priority and compatible fallbacks')
+
 manager:destroy(); inventory.equipment_manager=nil
 print('PASS: ordered candidates, fallback/upgrade, duplicate stability, pending state, paired-slot exclusions, augments and exact push/pop')

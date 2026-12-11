@@ -67,6 +67,10 @@ local rdm=client('rdm')
 ability(rdm,'Primordial Surge')
 assert(surge and surge.started_at==100 and reactions.blocksMovement() and not reactions.suppresses('offensive_magic'))
 assert(surge.probe_after==now+6)
+local gravityCast=false
+rdm:submit({kind='spell',id=217,name='Gravity II',target=boss},function()gravityCast=true;return true end)
+assert(gravityCast and surge.attempts==0 and not surge.request)
+assert(rdm:complete('spell',217,boss.id,'completed'))
 now=now+5.99
 assert(not spell(rdm,'Stone') and surge.attempts==0 and not surge.request)
 now=surge.probe_after

@@ -1,6 +1,6 @@
 local M={}
 
-function M.compile(source,label)
+function M.source(source)
     if type(source)=='table' then
         local length,count=#source,0
         for key,line in pairs(source) do
@@ -14,8 +14,14 @@ function M.compile(source,label)
     elseif type(source)~='string' then
         return nil,'Expected a Lua source string or an array of lines'
     end
-    local fn,message=loadstring(source,label)
-    return fn,message,source
+    return source
+end
+
+function M.compile(source,label)
+    local normalized,err=M.source(source)
+    if not normalized then return nil,err end
+    local fn,message=loadstring(normalized,label)
+    return fn,message,normalized
 end
 
 return M

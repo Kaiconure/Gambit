@@ -176,7 +176,11 @@ Equipment sets may carry a reserved `meta` field with arbitrary caller metadata:
 }
 ```
 
-Equipment helpers ignore `meta` without modifying or interpreting its contents.
+Equipment helpers ignore caller metadata when choosing items. Gambit reserves
+`meta._preferred_ranged_slot` to carry slot precedence from merged gear variables.
+When Range and Ammo come from different priorities, the planner resolves the
+higher-priority slot first and skips incompatible candidates for the other slot.
+It can still use a compatible fallback, such as arrows for a bow.
 Event rules may use `set.meta and set.meta.stop and stopEvent()` after equipping
 the set. The shipped event modules use this pattern for per-name overrides and
 roll gear. Metadata is not an instruction to the equipment queue itself.

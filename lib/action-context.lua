@@ -2394,7 +2394,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         return not reactions.blocksMovement(target and target.id, allowTargetedTurnHold) and movementAvailable()
     end
     context.reactions={faceAway=reactions.faceAway,release=reactions.release,
-        active=reactions.active,state=reactions.state,suppresses=reactions.suppresses,handle=reactions.handle}
+        active=reactions.active,state=reactions.state,suppresses=reactions.suppresses,handle=reactions.handle,
+        isStatusOnlySpell=reactions.isStatusOnlySpell}
     context.reactions.blocksSpell=function(id)
         return reactions.blocksAction('spell',resources.spells[id])
     end
@@ -2754,7 +2755,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     entries = { entries }
                 else
                     -- Copy the slot into the entry itself for easier reference later
-                    local equipmentEntries = {}
+                    local equipmentEntries = {meta=entries.meta}
                     for slot, entry in pairs(entries) do
                         if slot ~= 'meta' then
                             entry=equipmentHelpers.references.resolve(entry,context.getVar)
@@ -3928,6 +3929,65 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
     context.useItemOn = context.useItem
 
+    context.useChargedEquipment = function(target, slot, dropList)
+        local selected = context.item
+        if not selected or not arrayIndexOfStrI(dropList, selected.name)
+            or (selected.item.max_charges or 0) <= 1 then
+            return context.useItem(target)
+        end
+
+        local slotId = type(slot) == 'string' and inventory.get_slot_id_by_name(slot)
+        local slotField = inventory.get_slot_field_by_id(slotId)
+        local equipment = slotField and windower.ffxi.get_items('equipment')
+        local bag = equipment and equipment[slotField .. '_bag']
+        local index = equipment and equipment[slotField]
+        if type(bag) ~= 'number' or bag < 0 or type(index) ~= 'number' or index <= 0 then
+            return context.useItem(target)
+        end
+
+        local function readItem()
+            local item = windower.ffxi.get_items(bag, index)
+            if item and item.id == selected.id and item.count == 1
+                and type(item.extdata) == 'string' and #item.extdata == 24 then
+                local data = extdata.decode(item)
+                return item, data and data.charges_remaining
+            end
+        end
+
+        local equipped, before = readItem()
+        if not equipped or (equipped.status ~= 5 and equipped.status ~= 19) or before ~= 1 then
+            return context.useItem(target)
+        end
+        local used = context.useItem(target)
+        if not used then return used end
+
+        -- The item command's wait can finish even if the cast was interrupted.
+        local item, remaining = readItem()
+        if not item or remaining ~= 0 then return used end
+
+        if item.status == 5 or item.status == 19 then
+            local current = windower.ffxi.get_items('equipment')
+            if not current or current[slotField] ~= index or current[slotField .. '_bag'] ~= bag then
+                return used
+            end
+            windower.ffxi.set_equip(0, slotId, 0)
+            for attempt = 1, 4 do
+                context.wait(0.25)
+                item, remaining = readItem()
+                if not item or remaining ~= 0 or item.status == 0 then break end
+            end
+        end
+
+        if item and remaining == 0 and item.status == 0 then
+            packets.inject(packets.new('outgoing', 0x028, {
+                ['Count'] = 1,
+                ['Bag'] = bag,
+                ['Inventory Index'] = index
+            }))
+        end
+        return used
+    end
+
     --------------------------------------------------------------------------------------
     -- Get the spell tier from a roman numeral-based spell name
     context.spellTierFromName = function(spell)
@@ -4861,27 +4921,29 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     --------------------------------------------------------------------------------------
-    -- Returns true if we're behind the mob and facing it
+    -- Rear alignment uses the measured center radius with no hitbox padding.
+    local rearAlignmentOptions = {radius_multiplier=0}
+    local function rearAlignmentDistance(target, position)
+        if not target or not position or type(target.heading) ~= 'number' then return end
+        local range = target.symbol and target.distance
+            or (type(target.distance) == 'number' and math.sqrt(target.distance))
+        if not range or range >= 5 then return end
+        local dx, dy = position.x - target.x, position.y - target.y
+        return math.sqrt(dx * dx + dy * dy)
+    end
+
+    -- Returns true if we're within movement tolerance of the mob's rear.
     context.alignedRear = function (target, distance)
         target = target or context.bt
-        if target == nil then
-            return nil
+        if not target and context.actionType == 'function' then
+            local cursor = windower.ffxi.get_mob_by_target('t')
+            if cursor and cursor.valid_target and cursor.spawn_type == SPAWN_TYPE_MOB then target = cursor end
         end
-        
-        if distance == nil then
-            if target.symbol then
-                distance = target.distance
-            else
-                distance = math.sqrt(target.distance)
-            end
-        end
-
-        if distance < 5 then
-            return context.aligned(
-                target or context.bt,
-                180, 
-                distance)
-        end
+        local position = windower.ffxi.get_mob_by_target('me')
+        local radius = rearAlignmentDistance(target, position)
+        if not radius or radius == 0 then return false end
+        return alignmentPositionMatches(target, alignment.parse(180), distance or radius,
+            position, nil, rearAlignmentOptions)
     end
 
     context.getMatchingBracketedFaceAwayStart = function(faceaways, abilityName, mobName)
@@ -5145,13 +5207,13 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 return false
             end
 
-            if context.bt.distance and context.bt.distance < 5 then
+            local distance = rearAlignmentDistance(context.bt, windower.ffxi.get_mob_by_target('me'))
+            if distance then
                 duration = math.max(tonumber(duration) or 3, 1)
                 failureDelay = math.max(tonumber(failureDelay) or 5, 1)
 
-                local distance = math.min(context.bt.distance, 5)                
-
-                local result = context.align(context.bt, 180, distance, duration) and context.alignedRear()
+                local result = context.align(context.bt, 180, distance, duration, false, nil, rearAlignmentOptions)
+                    and context.alignedRear()
                 if not result then
                     context.postpone(failureDelay)
                     return
@@ -7605,8 +7667,12 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     --------------------------------------------------------------------------------------
-    -- Executes a Lua string or an array of independent expressions in order.
-    -- Arrays return the final expression's results; use a string for full scripts.
+    -- Execute a script as one chunk with shared locals.
+    context.executeLua = function(code, ...)
+        return executionFactory.executeLua(code, context, ...)
+    end
+
+    -- Array entries are independent expressions. Return the last expression's results.
     context.execute = function(code, ...)
         if type(code) == 'number' or type(code) == 'boolean' then
             code = tostring(code)
@@ -7772,6 +7838,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context.arrayFirstMissing = context_array_first_missing
     context.arrayFirstContained = context_array_first_contained
     context.type = type
+    context.tostring = tostring
     context.ipairs = ipairs
     context.pairs = pairs
     context.isBoolean = function(val) return type(val) == 'boolean' end

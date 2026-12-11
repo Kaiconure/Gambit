@@ -28,4 +28,39 @@ assert(positions['./actions/lib/common/(~melee).json'] < positions['./actions/li
 assert(positions['./actions/lib/common/(leader).json'] < positions['./actions/lib/common/(mage).json'])
 assert(positions['./actions/lib/common/(mage).json'] < positions['./actions/lib/common/BLM.json'])
 assert(positions['./actions/lib/common/BLM.json'] < positions['./actions/lib/common.json'])
+local player={name='Zeta',id=2,main_job='BRD'}
+local party={party1_leader=1,p0={name='Zeta',mob={id=2}},p1={name='Alpha',mob={id=1}}}
+local jobs={Alpha={main_job='BRD'}}
+local roster=roles.partyRoster({},party,player,jobs)
+assert(roles.partyJobIndex(roster)==2)
+assert(select(2,roles.indexedPartyTarget('brd.2',roster))=='Zeta')
+party.party1_leader=2
+local index,only=roles.partyJobIndex(roles.partyRoster({},party,player,jobs))
+assert(index==1 and only==false)
+index,only=roles.partyJobIndex(roles.partyRoster({},party,player,{}))
+assert(index==1 and only==nil)
+index,only=roles.partyJobIndex(roles.partyRoster({},party,player,{Alpha={main_job='WHM'}}))
+assert(index==1 and only==true)
+party.p1=nil
+index,only=roles.partyJobIndex(roles.partyRoster({},party,player,jobs))
+assert(index==1 and only==true)
+local solo=paths.commonFiles('Zeta','BRD',{},1,only)
+assert(solo[2]=='./actions/lib/common/BRD.json')
+assert(solo[3]=='./actions/lib/common/BRD.1.json')
+assert(solo[4]=='./actions/lib/common/BRD.only.json')
+local indexed=paths.commonFiles('Zeta','BRD',{},2)
+assert(indexed[2]=='./actions/lib/common/BRD.json')
+assert(indexed[3]=='./actions/lib/common/BRD.2.json')
+profiling={start=function()end,stop=function()end}
+local vars={}
+local filenames={['BRD.2.json']=1,['BRD.json']=1,['ancestor/BRD.2.json']=2}
+local loader=require('./lib/variable-loader').new(nil,function(path)return filenames[path]end)
+loader.merge(vars,{bardic={songs={'second'}}},'BRD.2.json')
+loader.merge(vars,{bardic={songs={'first'},max_songs=3}},'BRD.json')
+loader.merge(vars,{bardic={songs={'ancestor'}}},'ancestor/BRD.2.json')
+assert(vars.bardic.songs[1]=='second' and vars.bardic.max_songs==3)
+local indexedState=tracker.new(true,'1.only')
+assert(not indexedState.update(nil,0))
+assert(not indexedState.update('1',1))
+assert(indexedState.update('1',6))
 print('PASS: leadership notifications, transient data, role/common order and leader entry points')
