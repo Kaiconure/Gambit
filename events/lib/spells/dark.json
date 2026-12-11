@@ -1,0 +1,56 @@
+{
+  "vars": {
+    "gear": {
+      "spells": {
+        "dark": {
+          "pre": null,
+          "mid": null
+        }
+      }
+    }
+  },
+  "spells": {
+    "pre": [
+      {
+        "when": ["event.dark", "vars.gear.spells.dark.pre"],
+        "commands": [
+          "equipMany(vars.gear.spells.dark.pre)",
+          "equipment_set and equipment_set.meta and equipment_set.meta.stop and stopEvent()"
+        ],
+        "id": "spells-dark-pre"
+      },
+      {
+        "when": [
+          "event.dark",
+          "vars.gear.spells.dark[event.name] and vars.gear.spells.dark[event.name].pre"
+        ],
+        "commands": [
+          "equipMany(vars.gear.spells.dark[event.name].pre)",
+          "equipment_set and equipment_set.meta and equipment_set.meta.stop and stopEvent()"
+        ],
+        "id": "spells-dark-named-pre"
+      }
+    ],
+    "mid": [
+      {
+        "when": ["event.dark", "vars.gear.spells.dark.mid"],
+        "commands": [
+          "equipMany(vars.gear.spells.dark.mid)",
+          "equipment_set and equipment_set.meta and equipment_set.meta.stop and stopEvent()"
+        ],
+        "id": "spells-dark-mid"
+      },
+      {
+        "when": [
+          "event.dark",
+          "vars.gear.spells.dark[event.name] and vars.gear.spells.dark[event.name].mid"
+        ],
+        "commands": [
+          "equipMany(vars.gear.spells.dark[event.name].mid)",
+          "equipment_set and equipment_set.meta and equipment_set.meta.stop and stopEvent()"
+        ],
+        "id": "spells-dark-named-mid"
+      }
+    ]
+  }
+}

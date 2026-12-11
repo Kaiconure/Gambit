@@ -2755,7 +2755,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     entries = { entries }
                 else
                     -- Copy the slot into the entry itself for easier reference later
-                    local equipmentEntries = {}
+                    local equipmentEntries = {meta=entries.meta}
                     for slot, entry in pairs(entries) do
                         if slot ~= 'meta' then
                             entry=equipmentHelpers.references.resolve(entry,context.getVar)
@@ -4921,27 +4921,29 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     --------------------------------------------------------------------------------------
-    -- Returns true if we're behind the mob and facing it
+    -- Rear alignment uses the measured center radius with no hitbox padding.
+    local rearAlignmentOptions = {radius_multiplier=0}
+    local function rearAlignmentDistance(target, position)
+        if not target or not position or type(target.heading) ~= 'number' then return end
+        local range = target.symbol and target.distance
+            or (type(target.distance) == 'number' and math.sqrt(target.distance))
+        if not range or range >= 5 then return end
+        local dx, dy = position.x - target.x, position.y - target.y
+        return math.sqrt(dx * dx + dy * dy)
+    end
+
+    -- Returns true if we're within movement tolerance of the mob's rear.
     context.alignedRear = function (target, distance)
         target = target or context.bt
-        if target == nil then
-            return nil
+        if not target and context.actionType == 'function' then
+            local cursor = windower.ffxi.get_mob_by_target('t')
+            if cursor and cursor.valid_target and cursor.spawn_type == SPAWN_TYPE_MOB then target = cursor end
         end
-        
-        if distance == nil then
-            if target.symbol then
-                distance = target.distance
-            else
-                distance = math.sqrt(target.distance)
-            end
-        end
-
-        if distance < 5 then
-            return context.aligned(
-                target or context.bt,
-                180, 
-                distance)
-        end
+        local position = windower.ffxi.get_mob_by_target('me')
+        local radius = rearAlignmentDistance(target, position)
+        if not radius or radius == 0 then return false end
+        return alignmentPositionMatches(target, alignment.parse(180), distance or radius,
+            position, nil, rearAlignmentOptions)
     end
 
     context.getMatchingBracketedFaceAwayStart = function(faceaways, abilityName, mobName)
@@ -5205,13 +5207,13 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 return false
             end
 
-            if context.bt.distance and context.bt.distance < 5 then
+            local distance = rearAlignmentDistance(context.bt, windower.ffxi.get_mob_by_target('me'))
+            if distance then
                 duration = math.max(tonumber(duration) or 3, 1)
                 failureDelay = math.max(tonumber(failureDelay) or 5, 1)
 
-                local distance = math.min(context.bt.distance, 5)                
-
-                local result = context.align(context.bt, 180, distance, duration) and context.alignedRear()
+                local result = context.align(context.bt, 180, distance, duration, false, nil, rearAlignmentOptions)
+                    and context.alignedRear()
                 if not result then
                     context.postpone(failureDelay)
                     return

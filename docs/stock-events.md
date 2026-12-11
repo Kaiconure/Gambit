@@ -203,6 +203,7 @@ The stock spell categories under `vars.gear.spells` are:
 | `enfeebling` | Spells using the Enfeebling Magic skill, such as Dispel and Sleep |
 | `enhancing` | Spells using the Enhancing Magic skill, such as Haste and Protect |
 | `elemental` | Spells using the Elemental Magic skill, such as Fire and Blizzard; not every spell with an element |
+| `dark` | Spells using the Dark Magic skill, such as Drain, Aspir, and Stun |
 | `magic_burst` | Elemental or Divine Magic, plus Blue Magic with Burst Affinity, whose element matches the target's current tracked magic-burst window; overlays their category gear |
 | `geomancy` | Geomancy spells, including Indi- and Geo-spells; supplied by the GEO module |
 | `blue` | Blue Magic spells, including Blue Magic cures; supplied by the BLU module |
@@ -783,7 +784,7 @@ below describes an object key, not literal JSON punctuation.
 | `post_equip.enabled` | Enable stock post restoration and idle/battle gear; default `true` |
 | `post_equip.restore_snapshot` | Restore starting gear before the post idle/battle overlay; default `false` |
 
-Common spell categories are `curing`, `divine`, `enfeebling`, `enhancing`, `elemental`, and
+Common spell categories are `curing`, `divine`, `enfeebling`, `enhancing`, `elemental`, `dark`, and
 `magic_burst`. GEO adds `geomancy`; BLU adds `blue`. General `gear.spells.mid`
 gear applies before these categories and named sets.
 

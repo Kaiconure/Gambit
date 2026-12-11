@@ -295,9 +295,22 @@ local function equipment_requirements()
     end
 end
 
+local rangeAmmoTypes = {Bow='Arrow', Crossbow='Bolt', Gun='Bullet', Cannon='Shell', ['Fishing Rod']='Bait'}
+
+local function compatibleRangedPair(range, ammo)
+    local required = rangeAmmoTypes[range.range_type]
+    if required then return ammo.ammo_type == required end
+    -- Returning throwing weapons occupy Range and use no Ammo.
+    if range.skill == 27 then return false end
+    -- Instruments and other items without reliable pairing metadata retain
+    -- their existing behavior.
+    return true
+end
+
 inventory.equip_many = function(pieces, all_items, simulate, changes, session)
     local manager=session or inventory.equipment_manager
     if manager and manager.canEquip and not manager:canEquip() then return 0 end
+    local preferredRangedSlot = type(pieces.meta) == 'table' and pieces.meta._preferred_ranged_slot
     -- Set-level metadata belongs to callers, not slot resolution.
     if pieces.meta~=nil then
         local equipment={}
@@ -336,7 +349,15 @@ inventory.equip_many = function(pieces, all_items, simulate, changes, session)
         local id=type(slot)=='string' and inventory.get_slot_id_by_name(slot)
         if id then ordered[id]={slot=slot,piece=piece} end
     end
-    for _,info in ipairs(GEAR_SLOT_INFO) do
+    local selectionOrder = GEAR_SLOT_INFO
+    if preferredRangedSlot == 3 then
+        selectionOrder = {}
+        for _, info in ipairs(GEAR_SLOT_INFO) do
+            table.insert(selectionOrder, info.id == 3 and 1 or #selectionOrder + 1, info)
+        end
+    end
+    local preferredRangedItem
+    for _,info in ipairs(selectionOrder) do
         local entry=ordered[info.id]
         if entry then
             local slot,piece=entry.slot,entry.piece
@@ -370,6 +391,13 @@ inventory.equip_many = function(pieces, all_items, simulate, changes, session)
                     -- physical copies of this candidate. Unspecified augments
                     -- do not require an unnecessary change to another copy.
                     local eligible=resource and meetsRequirements(resource,info.id)
+                    if eligible and preferredRangedItem then
+                        if info.id == 2 and preferredRangedSlot == 3 then
+                            eligible = compatibleRangedPair(resource, preferredRangedItem)
+                        elseif info.id == 3 and preferredRangedSlot == 2 then
+                            eligible = compatibleRangedPair(preferredRangedItem, resource)
+                        end
+                    end
                     if eligible and equipped and equipped.id==resource.id
                         and not is_item_excluded(exclusion_list,equipped.bagId,equipped.localId)
                         and inventory.has_all_augments(equipped,augments) then
@@ -390,6 +418,7 @@ inventory.equip_many = function(pieces, all_items, simulate, changes, session)
                 end
             end
             if selected then
+                if info.id == preferredRangedSlot then preferredRangedItem = selected.item end
                 exclusion_list[#exclusion_list+1]=selected
                 if selectedChoice.lock_when~=nil then
                     lockRequests[info.id]={slot=info.id,item={id=selected.id,
