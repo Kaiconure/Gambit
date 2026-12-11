@@ -109,6 +109,10 @@ local GEAR_SLOT_FIELDS_BY_ID = {
     [15] = 'back',
 }
 
+function inventory.get_slot_field_by_id(id)
+    return GEAR_SLOT_FIELDS_BY_ID[id]
+end
+
 ---------------------------------------------------------------------
 -- Equipment slot ID's by name
 local GEAR_SLOT_IDS_BY_NAME = {

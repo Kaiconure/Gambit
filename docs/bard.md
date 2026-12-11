@@ -48,6 +48,13 @@ to false. When enabled, the Bard can use Pianissimo to fill missing area songs
 on unassigned party members after the living recipients of configured profiles
 have their assigned effects.
 
+The standard Bard import waits until the Bard has all configured area-song
+effects before starting Pianissimo. If an area song expires or is removed from
+the Bard, it takes priority over new Pianissimo casts. A Pianissimo buff that is
+already active can be spent on an eligible recipient before area singing resumes.
+After the area songs are restored, the Bard checks the explicit profiles and
+then fills missing area songs on unassigned members if catch-up is enabled.
+
 ## Enemy songs and Magic Finale
 
 This example adds Carnage Elegy and Foe Requiem VII to the Bard's enemy songs.

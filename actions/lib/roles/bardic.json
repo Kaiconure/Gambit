@@ -4,6 +4,7 @@
       "songs": ["best:March", "best:Minuet"],
       "max_songs": 2,
       "party_songs": "local limit = vars.bardic.max_songs\nif type(limit) ~= 'number' then limit = 2 end\nif limit < 1 then return {} end\nif hasEffect('Clarion Call') then limit = limit + 1 end\nreturn execute(vars.bardic.resolve_songs, vars.bardic.songs, limit - limit % 1)",
+      "party_songs_ready": "local songs = (...) or execute(vars.bardic.party_songs)\nfor _, song in ipairs(songs) do\n    if execute(vars.bardic.needs_song, me, song, songs) then return false end\nend\nreturn true",
       "select_party_song": "local songs, start = ...\nfor offset = 0, #songs - 1 do\n    local song = songs[(start + offset - 1) % #songs + 1]\n    if execute(vars.bardic.needs_song, me, song, songs) and canUseSpell(song) then return true end\nend",
       "pianissimo_fill_missing": false,
       "select_pianissimo_fill": "local songs, start, recipients = ...\nlocal unassigned = {}\nfor _, recipient in ipairs(recipients) do\n    local assigned = false\n    for _, profile in ipairs(vars.bardic.pianissimo or {}) do\n        if profile.targets and partyMatches(profile.targets, recipient) then\n            assigned = true\n            local profile_songs = execute(vars.bardic.resolve_songs, profile.songs)\n            for _, song in ipairs(profile_songs) do\n                if execute(vars.bardic.needs_song, recipient, song, profile_songs) then return false end\n            end\n        end\n    end\n    if not assigned and recipient.is_participant then unassigned[#unassigned+1] = recipient end\nend\nfor offset = 0, #songs - 1 do\n    local song = songs[(start + offset - 1) % #songs + 1]\n    for _, recipient in ipairs(unassigned) do\n        if execute(vars.bardic.needs_song, recipient, song, songs) then\n            if canUseSpell(song) then member = recipient; return true end\n            break\n        end\n    end\nend",
@@ -32,11 +33,15 @@
       "frequency": 1,
       "miss_frequency": 0.5
     },
-    { "import": "gambit:roles/bardic-pianissimo" },
+    {
+      "import": "gambit:roles/bardic-pianissimo",
+      "precondition": ["hasEffect('Pianissimo') or execute(vars.bardic.party_songs_ready)"]
+    },
     {
       "when": [
         "vars.bardic.pianissimo_fill_missing and (hasEffect('Pianissimo') or (not execute(vars.bardic.pianissimo_reserved) and canUseAbility('Pianissimo')))",
         "execute([[party_songs = execute(vars.bardic.party_songs); return #party_songs > 0]])",
+        "hasEffect('Pianissimo') or execute(vars.bardic.party_songs_ready, party_songs)",
         "iterate('pianissimo_fill_' .. #party_songs, party_songs)",
         "partyAny([[not is_dead and id ~= %d]], me.id)",
         "execute(vars.bardic.select_pianissimo_fill, party_songs, indices['pianissimo_fill_' .. #party_songs], members)"

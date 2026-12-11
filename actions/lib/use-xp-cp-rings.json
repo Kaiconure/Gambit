@@ -1,7 +1,7 @@
 {
   "about": {
     "author": "@Kaiconure",
-    "description": "Uses the best available XP (level under 99) or CP (level at 99) ring. Will not overwrite existing commitment or dedication."
+    "description": "Uses the best available XP (level under 99) or CP (level at 99) ring. Will not overwrite existing commitment or dedication. Set use_xp_cp_rings.drop_list to the names of finite-charge rings to drop after their final use."
   },
   "actions": [
     {
@@ -14,7 +14,7 @@
       "commands": [
         "equip(vars.use_xp_cp_rings.slot)",
         "wait(7, 'pause-follow')",
-        "useItem(me)"
+        "useChargedEquipment(me, vars.use_xp_cp_rings.slot, vars.use_xp_cp_rings.drop_list)"
       ],
       "frequency": 15,
       "miss_frequency": 15,
@@ -31,7 +31,7 @@
       "commands": [
         "equip(vars.use_xp_cp_rings.slot)",
         "wait(7, 'pause-follow')",
-        "useItem(me)"
+        "useChargedEquipment(me, vars.use_xp_cp_rings.slot, vars.use_xp_cp_rings.drop_list)"
       ],
       "frequency": 15,
       "miss_frequency": 15,
@@ -48,7 +48,7 @@
       "commands": [
         "equip(vars.use_xp_cp_rings.slot)",
         "wait(7, 'pause-follow')",
-        "useItem(me)"
+        "useChargedEquipment(me, vars.use_xp_cp_rings.slot, vars.use_xp_cp_rings.drop_list)"
       ],
       "frequency": 15,
       "miss_frequency": 15,
@@ -62,6 +62,7 @@
       "ignore_xp_level_cap": null,
       "min_xp_level": 10,
       "slot": "ring1",
+      "drop_list": ["Caliber Ring", "Capacity Ring", "Facility Ring"],
       "ignore_emporox": null,
       "cp_rings": [
         "Endorsement Ring",

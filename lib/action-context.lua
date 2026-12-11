@@ -3929,6 +3929,65 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
     context.useItemOn = context.useItem
 
+    context.useChargedEquipment = function(target, slot, dropList)
+        local selected = context.item
+        if not selected or not arrayIndexOfStrI(dropList, selected.name)
+            or (selected.item.max_charges or 0) <= 1 then
+            return context.useItem(target)
+        end
+
+        local slotId = type(slot) == 'string' and inventory.get_slot_id_by_name(slot)
+        local slotField = inventory.get_slot_field_by_id(slotId)
+        local equipment = slotField and windower.ffxi.get_items('equipment')
+        local bag = equipment and equipment[slotField .. '_bag']
+        local index = equipment and equipment[slotField]
+        if type(bag) ~= 'number' or bag < 0 or type(index) ~= 'number' or index <= 0 then
+            return context.useItem(target)
+        end
+
+        local function readItem()
+            local item = windower.ffxi.get_items(bag, index)
+            if item and item.id == selected.id and item.count == 1
+                and type(item.extdata) == 'string' and #item.extdata == 24 then
+                local data = extdata.decode(item)
+                return item, data and data.charges_remaining
+            end
+        end
+
+        local equipped, before = readItem()
+        if not equipped or (equipped.status ~= 5 and equipped.status ~= 19) or before ~= 1 then
+            return context.useItem(target)
+        end
+        local used = context.useItem(target)
+        if not used then return used end
+
+        -- The item command's wait can finish even if the cast was interrupted.
+        local item, remaining = readItem()
+        if not item or remaining ~= 0 then return used end
+
+        if item.status == 5 or item.status == 19 then
+            local current = windower.ffxi.get_items('equipment')
+            if not current or current[slotField] ~= index or current[slotField .. '_bag'] ~= bag then
+                return used
+            end
+            windower.ffxi.set_equip(0, slotId, 0)
+            for attempt = 1, 4 do
+                context.wait(0.25)
+                item, remaining = readItem()
+                if not item or remaining ~= 0 or item.status == 0 then break end
+            end
+        end
+
+        if item and remaining == 0 and item.status == 0 then
+            packets.inject(packets.new('outgoing', 0x028, {
+                ['Count'] = 1,
+                ['Bag'] = bag,
+                ['Inventory Index'] = index
+            }))
+        end
+        return used
+    end
+
     --------------------------------------------------------------------------------------
     -- Get the spell tier from a roman numeral-based spell name
     context.spellTierFromName = function(spell)
@@ -7777,6 +7836,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context.arrayFirstMissing = context_array_first_missing
     context.arrayFirstContained = context_array_first_contained
     context.type = type
+    context.tostring = tostring
     context.ipairs = ipairs
     context.pairs = pairs
     context.isBoolean = function(val) return type(val) == 'boolean' end
