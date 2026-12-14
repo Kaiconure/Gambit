@@ -1,7 +1,5 @@
-local skillchain_ids = T{}
-for id in pairs(require('./meta/weapon-skill-results').skillchains) do
-    skillchain_ids[#skillchain_ids + 1] = id
-end
+local skillchains = require('./meta/weapon-skill-results').skillchains
+local combatReport = require('./lib/combat-report')
 
 local sc_categories = S{
     'weaponskill_finish',
@@ -70,7 +68,7 @@ ActionPacket.open_listener(function (act)
 
                     local id = actionPacket.raw.param
 
-                    local action_message = action and action.message and resources.action_messages[action.message]
+                    local action_message = action and action.message and resources.action_messages[action.message % 32768]
                     local message = action_message and action_message.en or ''
                     local fields = fieldsearch(message)
 
@@ -116,14 +114,7 @@ ActionPacket.open_listener(function (act)
 
                     if ability then
                         local targets = actionPacket.raw and actionPacket.raw.targets
-                        local target_count = actionPacket.raw and actionPacket.raw.target_count or 0
-                        local first_target_action = targets and targets[1] and targets[1].actions and targets[1].actions[1]
-                        local message_id = first_target_action and first_target_action.message
-                        local message = message_id and
-                            resources.action_messages[message_id] and
-                            resources.action_messages[message_id].en
-                        local fields = fieldsearch(message)
-
+                        local target_count = targets and #targets or 0
                         local damage = (action and type(action.param) == 'number' and action.param) or nil
                         local damage_text = ''
                         -- Decode each target's own result; the first target may
@@ -143,24 +134,6 @@ ActionPacket.open_listener(function (act)
                                 end
                             end
                         end
-                        if damage then
-                            if fields.status then
-                                local status = resources.buffs[damage]
-                                if status then
-                                    damage_text = '(' .. text_buff(status.name) .. ')'
-
-                                end
-                            else
-                                damage_text = damage > 0 and
-                                    (
-                                        'for %s':format(text_number(compress_number(damage), Colors.verbose))
-                                    ) or
-                                    (
-                                        message_id == 188 and text_red('(miss)', Colors.verbose) or text_red('(no effect)')
-                                    )
-                            end
-                        end
-
                         if
                             not is_ws or 
                             (ability.skillchain_a or '') ~= '' or
@@ -186,12 +159,26 @@ ActionPacket.open_listener(function (act)
                             my_target and
                             (my_target.id == target.id or actor.in_party or actor.in_alliance)
                         then
+                            -- Avatar actions share IDs with monster moves. Resolve the pact
+                            -- for display only, after the original visibility checks.
+                            local reported = category == 'avatar_tp_finish' and resources.job_abilities[id] or ability
+                            local offensive = reported.targets and reported.targets.Enemy
+                                or (is_ws and not reported.targets and target.spawn_type == SPAWN_TYPE_MOB)
+                            local summary = combatReport.format(targets, offensive, text_combat_number, text_red)
+                            if summary then
+                                damage_text = summary
+                            elseif damage and fields.status then
+                                local status = resources.buffs[damage]
+                                if status then damage_text = '(' .. text_buff(status.name) .. ')' end
+                            elseif damage and damage > 0 then
+                                damage_text = 'for ' .. text_number(compress_number(damage), Colors.verbose)
+                            end
                             writeVerbose('%s: %s %s %s%s %s':format(
                                 text_player(actor.name, Colors.verbose),
-                                text_weapon_skill(ability.name, Colors.verbose),
+                                text_weapon_skill(reported.name, Colors.verbose),
                                 CHAR_RIGHT_ARROW,
                                 target.spawn_type == SPAWN_TYPE_MOB and text_mob(target.name, Colors.verbose) or text_player(target.name, Colors.verbose),
-                                target_count > 1 and text_number('+' .. (target_count - 1)) or '',
+                                not summary and target_count > 1 and text_number('+' .. (target_count - 1)) or '',
                                 damage_text
                             ))
                         end
@@ -208,33 +195,26 @@ ActionPacket.open_listener(function (act)
         if target and target.id then
             local action = target:get_actions()()
             local add_effect = action:get_add_effect()
-            if add_effect and skillchain_ids:contains(add_effect.message_id) then
+            local chain = add_effect and skillchains[(tonumber(add_effect.message_id) or 0) % 32768]
+            if chain then
                 local skillchain = add_effect.animation:ucfirst()
                 local name = skillchain
 
                 if name then
                     setSkillchain(name, target)
 
-                    -- NOTE: action.param is the closing WS damage; action.add_effect_param is the SC damage.
-                    local damage = (action and type(action.add_effect_param) == 'number' and action.add_effect_param) or nil
-                    local multiplier = 0
-                    if damage and type(action.param) == 'number' and action.param > 0 then
-                        multiplier = action.add_effect_param / action.param
-                    end
-
                     -- We'll still only output if it is our current battle target
                     if isMyBattleTarget(target.id) then
-                        local damage_text = (damage == nil and text_red('??', Colors.verbose)) or
-                            (damage > 0 and
-                                'for %s %s':format(
-                                    text_number(compress_number(damage) .. ' HP', Colors.verbose),
-                                    text_green('@%.2fx':format(multiplier), Colors.verbose)
-                                ) or
-                                text_red('(miss)', Colors.verbose))
+                        local damage_text, count = combatReport.skillchain(actionPacket.raw.targets, chain, text_combat_number, text_red)
+                        -- A single closer's multiplier does not describe an AoE average.
+                        if count == 1 and chain.damage and type(action.add_effect_param) == 'number'
+                            and action.add_effect_param > 0 and type(action.param) == 'number' and action.param > 0 then
+                            damage_text = damage_text .. ' ' .. text_green('@%.2fx':format(action.add_effect_param / action.param), Colors.verbose)
+                        end
                     
                         writeVerbose('Skillchain detected: %s %s':format(
                             text_weapon_skill(name, Colors.verbose),
-                            damage_text
+                            damage_text or text_red('??', Colors.verbose)
                         ))
                     end
                 end

@@ -290,11 +290,17 @@ function compress_number(number)
 
     magnitude = math.abs(number)
     local fraction = math.fmod(magnitude, 1)
-    if fraction >= 0.1 and magnitude < 100 then
+    if fraction >= 0.0999 and magnitude < 100 then
         return '%.1f%s':format(number, suffix)
     else
         return '%d%s':format(number, suffix)
     end
+end
+
+--------------------------------------------------------------------------------------
+-- Compress amounts only. Count labels such as x6 are already formatted.
+function text_combat_number(value)
+    return text_number(type(value) == 'number' and compress_number(value) or value, Colors.verbose)
 end
 
 --------------------------------------------------------------------------------------

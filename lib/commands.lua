@@ -1994,7 +1994,7 @@ handlers['function'] = function(args)
                     end
                 end
 
-                if not done then
+                if not done and action._fn_iteration < max_iterations then
                     coroutine.sleep(fn_frequency)
                 end
             end

@@ -670,7 +670,8 @@ print('PASS: nested slots preserve loading/function destinations, fallback alias
 -- Exercise production WS policies through the import loader. Other libraries
 -- are irrelevant here; WS leaf imports are markers so ordering is observable.
 documents['melee-ws']=diskDocument('settings/namespaces/_base/actions/lib/melee-ws.json')
-for _,name in ipairs({'ws/mp-recovery','ws/staged/four-part-light','ws/staged/light','ws/staged/light-light'}) do
+documents['ws/common']={}
+for _,name in ipairs({'ws/mp-recovery','ws/multi-stage','ws/staged/four-part-light','ws/staged/light','ws/staged/light-light'}) do
  documents[name]={actions={{commands={name}}}}
 end
 local magePath='./settings/namespaces/base/actions/lib/common/(mages).json'
@@ -716,8 +717,8 @@ for _,policy in ipairs({'_base','boss/_normal','battle','sortie/a','sortie/b','s
   if policy=='sortie/ghatjot' then
    if isFighter or job=='RDM' then expected[#expected+1]='all_out_ws()' end
   elseif policy=='sortie/leshonn' then
-   if job=='PLD' or job=='WAR' or job=='COR' then
-    expected[#expected+1]='finisher_ws()';expected[#expected+1]='all_out_ws()'
+   if isFighter then
+    expected={'ws/multi-stage','ws/multi-stage','ws/multi-stage','all_out_ws()'}
    end
   elseif isFighter then
    if policy=='sortie/a' then expected[#expected+1]='ws/staged/light'

@@ -2,8 +2,8 @@ local elements=require('./lib/skillchain-elements')
 local magicSkills=require('./meta/magic-skills')
 local burst={}
 
--- Eligibility now, independent of spell usability or predicted landing time.
-function burst.check(value,target,context,deps)
+-- Element eligibility with an optional maximum age for starting a cast.
+function burst.check(value,target,context,deps,maxAge)
     local object=type(value)=='table' and value or nil
     if object and object.kind and object.kind~='spell' then return false end
     local spell=deps.findSpell(object and (object.id or object.name) or value)
@@ -18,6 +18,7 @@ function burst.check(value,target,context,deps)
         chain=deps.getSkillchain(target)
     end
     if not chain then return false end
+    if maxAge and (not chain.time or deps.now()-chain.time > maxAge) then return false end
     local element=deps.elements[spell.element]
     if not element then return false end
     if spell.skill==magicSkills.blue then

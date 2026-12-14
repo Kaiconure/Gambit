@@ -2990,7 +2990,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                                 local member = context.pinfo[participant]
                                 if 
                                     member and 
-                                    (not member.is_me or entry.include_self) and
+                                    (not member.is_me or multiStageParticipants.canSelfClose(entry.include_self, participant)) and
                                     member.valid_target and
                                     member.is_engaged and
                                     member.distance and member.distance < 20
@@ -3022,8 +3022,11 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             preset = context.getVar('ws.multi_stage_settings.' .. multi_stage.settings_name)
             assert(type(preset) == 'table', 'Multi-stage settings preset not found: ' .. tostring(multi_stage.settings_name))
         end
-        multiStageParticipants.prepare(multi_stage, context, compile_multi_stage, preset)
-        return true
+        local scope = scopeState and scopeId()
+        if scope then
+            return true, multiStageParticipants.prepareScoped(multi_stage, context, compile_multi_stage, preset, scopeState, scope)
+        end
+        return true, multiStageParticipants.prepare(multi_stage, context, compile_multi_stage, preset)
     end
 
     context.isNextMultiStageOpener = function(multi_stage)
@@ -3055,7 +3058,9 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
         if type(stage_meta) == 'table' and #stage_meta > 0 then
 
-            context.compileMultiStage(multi_stage)
+            local compiled, plan = context.compileMultiStage(multi_stage)
+            if not compiled then return end
+            multi_stage = plan
             if multi_stage._unavailable_continuation then return end
             stage_meta = multi_stage.stages
 
@@ -3068,6 +3073,10 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             -- through all the other stage checks if a WS is not active. If a WS *is* in effect, we will return success iff
             -- we can use a stage weapon skill and we are the next participant up.
             if not party_using_weapon_skill then
+                local delay = tonumber(multi_stage.restart_delay) or 0
+                if delay > 0 and not actionStateManager:skillchainRestartReady(context.bt, delay) then
+                    return
+                end
                 stage = stage_meta[1]
                 local closer = stage_meta[2]
                 if stage and closer and closer.generated then
@@ -4721,7 +4730,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
     --------------------------------------------------------------------------------------
     --
-    local function alignmentPositionMatches(target, spec, distance, position, tolerance, options, spreading)
+    local function alignmentPositionMatches(target, spec, distance, position, tolerance, options, spreading, angleOnly)
         if not target or not position then return false end
         local arrived = not spreading and options and options.distance_priority and options.arrived
         local bearing = alignment.bearing(target, position)
@@ -4729,9 +4738,15 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         -- arc boundaries. A strict angular check can repeatedly reject a move
         -- that correctly stopped within its positional tolerance.
         local angle = arrived and bearing or alignment.closest(spec, bearing)
+        tolerance = tonumber(tolerance) or smartMove.tolerance
+        if angleOnly then
+            local dx, dy = position.x - target.x, position.y - target.y
+            local halfAngle = math.rad(angle - bearing) / 2
+            local chordFactor = 2 * math.sin(halfAngle)
+            return (dx * dx + dy * dy) * chordFactor * chordFactor <= tolerance * tolerance
+        end
         local desired = smartMove:findMobOffset(target, angle * math.pi / 180, distance, options)
         local dx, dy = position.x - desired[1], position.y - desired[2]
-        tolerance = tonumber(tolerance) or smartMove.tolerance
         local matches = dx * dx + dy * dy <= tolerance * tolerance
         return matches
     end
@@ -4788,6 +4803,12 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         local spec, _, _, spreading = preferredAlignment(target,angle,distance,options)
         return alignmentPositionMatches(target, spec, distance,
             windower.ffxi.get_mob_by_target('me'), tolerance, options, spreading)
+    end
+
+    context.alignedAngle = function(target, angle, distance, tolerance, options)
+        local spec, _, _, spreading = preferredAlignment(target, angle, distance, options)
+        return alignmentPositionMatches(target, spec, distance,
+            windower.ffxi.get_mob_by_target('me'), tolerance, options, spreading, true)
     end
 
     context.aligning = function(target, angle, distance, tolerance, options)
@@ -6577,7 +6598,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         return cureSpell(findSpell(value))
     end
 
-    context.canMagicBurst = function(spell, target)
+    context.canMagicBurst = function(spell, target, maxAge)
         return magicBurst.check(spell, target, context, {
             findSpell = findSpell,
             findMonsterAbility = function(name)
@@ -6585,7 +6606,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             end,
             elements = resources.elements,
             getSkillchain = function(mob) return actionStateManager:getSkillchain(mob) end,
-        })
+            now = os.clock,
+        }, maxAge)
     end
 
     context.spellHasSkill = function(value, skill)

@@ -345,7 +345,7 @@ normal opener/closer checks retain lazy compilation. The shipped
 are user-supplied: named encounter chains and namespace profiles are not included
 under `settings`. See [multi-stage documentation](docs/multi-stage.md).
 
-Target lists support job abbreviations and overlapping groups such as `melee`,
+Target lists accept main jobs (`SAM`), subjobs (`/SAM`), and groups such as `melee`,
 `mages`, and `ranged`. `^mages` means other mages, while `["*", "~mages"]` means
 everyone except mages. These runtime selectors differ from inverse filenames.
 Use the [function reference](docs/functions.md) for targeting helpers and the

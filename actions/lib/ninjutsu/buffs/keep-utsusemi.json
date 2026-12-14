@@ -1,6 +1,15 @@
 {
   "about": {
-    "author": "@Kaiconure"
+    "author": "@Kaiconure",
+    "vars": {
+      "^ninjutsu": {
+        "buffs": {
+          "utsusemi": {
+            "continuous": false
+          }
+        }
+      }
+    }
   },
   "actions": [
     {
@@ -13,7 +22,7 @@
       ],
       "when": [
         "canUseSpell('ready:Utsusemi')",
-        "not hasEffect('Copy Image (4+)', 'Copy Image (3)', 'Copy Image (2)')",
+        "vars.ninjutsu.buffs.utsusemi.continuous or not hasEffect('Copy Image (4+)', 'Copy Image (3)', 'Copy Image (2)')",
         "findItemInInventory('Shihei', 'Shikanofuda') or \\",
         "  (findUsableItem('Toolbag (Shihe)') and freeInventorySlots() > 1 and useItem(me) and wait(1)) or \\",
         "  (findUsableItem('Toolbag (Shika)') and freeInventorySlots() > 1 and useItem(me) and wait(1))"

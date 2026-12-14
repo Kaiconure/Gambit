@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.9.1'
+__version = '1.0.9.2'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -463,6 +463,7 @@ windower.register_event('zone change', function(zone_id)
 
     -- Clear tracking info
     actionStateManager:clearOthersSpells()
+    actionStateManager:clearSkillchainTracking()
     actionStateManager:clearEnemyActionsInProgress()
     actionStateManager:clearTrackedTrustBuffs()
 
@@ -804,6 +805,7 @@ end)
 
 windower.register_event('logout', function()
     keyBroadcast.reset()
+    actionStateManager:clearSkillchainTracking()
     actionStateManager:clearEnemyActionsInProgress()
     actionStateManager:clearTrackedTrustBuffs()
     contextSend.reset(windower)
@@ -1531,11 +1533,13 @@ handleActionEffects = function(rawAction)
                                 -- These are spells that act as skillchain openers
                                 setPartyWeaponSkill(actor, ws_action, target)
 
-                                writeVerbose('%s: %s %s %s':format(
+                                local summary = require('./lib/combat-report').action(rawAction.targets, action, text_combat_number, text_red)
+                                writeVerbose('%s: %s %s %s%s':format(
                                     text_player(actor.name, Colors.verbose),
                                     text_weapon_skill('%s: %s':format(chain_ability.name, ws_action.name), Colors.verbose),
                                     CHAR_RIGHT_ARROW,
-                                    text_mob(target.name)
+                                    text_mob(target.name),
+                                    summary and (' ' .. summary) or ''
                                 ))
                             end
                         end
@@ -1703,12 +1707,13 @@ handleActionEffects = function(rawAction)
                         -- These are abilities that act as skillchain openers.
                         setPartyWeaponSkill(actor, ability, firstTarget)
 
+                        local summary = require('./lib/combat-report').action(rawAction.targets, ability, text_combat_number, text_red)
                         writeVerbose('%s: %s %s %s %s':format(
                             text_player(actor.name, Colors.verbose),
                             text_weapon_skill(ability.name, Colors.verbose),
                             CHAR_RIGHT_ARROW,
                             text_mob(firstTarget.name),
-                            text_red('Chainbound!', Colors.verbose)
+                            summary or text_red('Chainbound!', Colors.verbose)
                         ))
                     end
                 end

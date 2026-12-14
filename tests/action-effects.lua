@@ -22,7 +22,7 @@ local resources={spells={
     monster_abilities={[906]={id=906,name='Slow move',status=13,duration=60}},
     weapon_skills={[42]={id=42,name='Weapon skill',skillchain_a='Fragmentation'}},
     buffs={[13]={id=13,name='Slow'},[14]={id=14,name='Status 14'}},
-    action_messages={[1]={en='damage'},[2]={en='status'},[3]={en='resisted'}}}
+    action_messages={[1]={en='damage'},[230]={en='status'},[3]={en='resisted'}}}
 local chain,openers,order,writes,removed,timed=nil,{}, {}, {}, {},nil
 local affinity=470
 local member={hasBuff=function(id) return id==affinity end}
@@ -70,7 +70,7 @@ env.compress_number=tostring; env.text_green=tostring
 env.text_spell=tostring; env.text_target=tostring
 env.writeError=function(err) error(err) end
 env.setSkillchain=function(name,target) chain=name; order[#order+1]='skillchain' end
-local categories={[3]='weaponskill_finish',[4]='spell_finish',[11]='mob_tp_finish',[14]='job_ability_unblinkable'}
+local categories={[3]='weaponskill_finish',[4]='spell_finish',[11]='mob_tp_finish',[13]='avatar_tp_finish',[14]='job_ability_unblinkable'}
 env.ActionPacket={open_listener=function(fn) listener=fn end,new=function(raw)
     return {raw=raw,get_category_string=function() return categories[raw.category] end,
         get_id=function() return raw.actor_id end,get_targets=function()
@@ -78,7 +78,7 @@ env.ActionPacket={open_listener=function(fn) listener=fn end,new=function(raw)
                 local first=raw.targets[1]
                 local detail=first.actions[1]
                 detail.get_add_effect=function()
-                    if raw.chain then return {message_id=288,animation={ucfirst=function() return raw.chain end}} end
+                    if raw.chain then return {message_id=detail.add_effect_message or 288,animation={ucfirst=function() return raw.chain end}} end
                 end
                 return {id=first.id,get_actions=function() return function() return detail end end}
             end
@@ -102,13 +102,13 @@ end
 -- authoritative and the generic status observer must not write either twice.
 reset()
 listener(action(11,906,400,{
-    {id=200,actions={{param=13,message=2,reaction=0}}},
+    {id=200,actions={{param=13,message=230,reaction=0}}},
     {id=300,actions={{param=13,message=3,reaction=1}}}}))
 assert(#writes==2 and writes[1][1]==200 and writes[1][3]==true and writes[2][1]==300 and writes[2][3]==false)
 -- WS-only generic statuses use each target's result, not the first target's.
 reset()
 listener(action(3,42,100,{
-    {id=200,actions={{param=13,message=2,reaction=0}}},
+    {id=200,actions={{param=13,message=230,reaction=0}}},
     {id=300,actions={{param=0,message=3,reaction=1}}}}))
 assert(#writes==1 and writes[1][1]==200)
 -- Multi-target removal processes every valid target.
@@ -125,6 +125,54 @@ effects(action(5,1,100,{
 assert(#writes==2 and writes[1][2]==13 and writes[2][2]==14)
 effects(action(6,233)); assert(timed==player)
 effects(action(4,999)); effects(action(4,10,999)) -- Missing resources/actors cannot abort the shared listener.
+local lines={}
+env.writeVerbose=function(line) lines[#lines+1]=line end
+local times='x'
+local helper=assert(read('lib/logging.lua'):match('(function text_combat_number%(value%).-\nend)'))
+local loadHelper=assert(loadstring(helper)); setfenv(loadHelper,env); loadHelper()
+resources.weapon_skills[42].targets={Enemy=true}
+local function report(message,param,secondary,chainMessage)
+    local entries={{id=200,actions={{message=message,param=param,add_effect_message=chainMessage,
+        add_effect_param=chainMessage and param}}}}
+    if secondary then entries[2]={id=300,actions=secondary} end
+    listener(action(3,42,100,entries,chainMessage and 'Light'))
+    return lines[#lines]
+end
+assert(report(185,100,{{message=264,param=20},{message=264,param=40}})=='Self: Weapon skill -> First for 80 avg '..times..'2')
+assert(report(188,0,{{message=264,param=120}})=='Self: Weapon skill -> First for 60 avg '..times..'2 (miss '..times..'1)')
+assert(report(230,13,{{message=284,param=13}})=='Self: Weapon skill -> First+1 (Slow)')
+assert(report(32768+188,11):find('(miss)',1,true))
+assert(report(189,0):find('(no effect)',1,true))
+assert(report(185,0):find('for 0',1,true))
+assert(report(238,32):find('(32 HP absorbed)',1,true))
+assert(report(185,0,nil,288)=='Skillchain detected: Light for 0 HP')
+assert(report(185,50,nil,385)=='Skillchain detected: Light (50 HP absorbed)')
+local before=#lines
+assert(report(185,100,{{message=264,param=900,add_effect_message=288,add_effect_param=60},
+    {message=264,param=5,add_effect_message=289,add_effect_param=70}},288)
+    =='Skillchain detected: Light for 80 HP avg '..times..'2')
+assert(#lines==before+2) -- one WS and one skillchain
+local function oneLine(packet,expected)
+    local previous=#lines
+    listener(packet)
+    assert(#lines==previous+1 and lines[#lines]==expected,tostring(lines[#lines]))
+end
+affinity=470
+oneLine(action(4,10,100,{{id=200,actions={{message=2,param=100}}}}),'Self: Immanence: Fire -> First for 100')
+oneLine(action(14,209,100,{{id=200,actions={{message=324,param=0}}}}),'Self: Wild Flourish -> First (miss)')
+oneLine(action(14,320,100,{{id=200,actions={{message=529,param=0}}}}),'Self: Konzen-ittai -> First Chainbound!')
+resources.job_abilities[906]={name='Test pact',targets={Enemy=true}}
+oneLine(action(13,906,100,{{id=200,actions={{message=317,param=60}}},{id=300,actions={{message=263,param=20}}}}),
+    'Self: Test pact -> First for 30 avg '..times..'2 (20 HP absorbed)')
+before=#lines
+listener(action(14,233))
+listener(action(11,906,400,{{id=300,actions={{message=317,param=10}}}}))
+assert(#lines==before)
+env.compress_number=function(value) assert(type(value)=='number'); return tostring(value) end
+env.text_number=function(value,color) assert(color==env.Colors.verbose); return '<num>'..value..'</num>' end
+env.text_red=function(value) return '<red>'..value..'</red>' end
+assert(report(188,0,{{message=264,param=120}})==
+    'Self: Weapon skill -> First for <num>60</num> avg <num>x2</num> <red>(miss </red><num>x1</num><red>)</red>')
 local reports={}
 env.globals.event_system.deps.afterAction=function() error('effect failure') end
 env.writeError=function(message) reports[#reports+1]=message end

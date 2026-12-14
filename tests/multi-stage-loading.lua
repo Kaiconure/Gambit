@@ -41,7 +41,7 @@ end
 env.settingsPaths.commonFiles=function() return {} end
 documents['staged']=readJson('settings/namespaces/_base/actions/lib/ws/staged/four-part-light.json')
 documents['ws/multi-stage']=readJson('actions/lib/ws/multi-stage.json')
-documents['ws/common']={}
+documents['ws/common']=readJson('settings/namespaces/_base/actions/lib/ws/common.json')
 documents['ws/terminal-reset']={}
 documents['macros/skillchaining']={}
 local actions={battle={{import='staged'}}}
@@ -49,6 +49,8 @@ load('Tester', actions, player, 'entry')
 assert(actions.loading[1].name=='multi-stage-overrides')
 assert(actions.loading[2].name=='multi-stage-compile')
 assert(actions.vars.ws.multi_stage.participants[1]=='fighter')
+local configuredDelay=documents['ws/common'].vars.ws.multi_stage.restart_delay
+assert(type(configuredDelay)=='number' and actions.vars.ws.multi_stage.restart_delay==configuredDelay)
 local configured=documents['staged'].vars.ws.multi_stage_settings.default.stage_participants['1']
 local loaded=actions.vars.ws.multi_stage_settings.default.stage_participants['1']
 assert(#loaded==#configured)

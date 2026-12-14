@@ -32,6 +32,7 @@ local state_manager = {
         time = 0
     },
     skillchains = {},
+    skillchainEnds = {},
 
     rangedAttack = { 
         time = 0 
@@ -397,19 +398,29 @@ end
 
 -----------------------------------------------------------------------------------------
 --
+state_manager.clearSkillchainTracking = function(self)
+    self.skillchains = {}
+    self.skillchainEnds = {}
+    self.weaponSkills = {}
+end
+
 state_manager.setSkillchain = function(self, name, mob)
     local mobId = tonumber(type(mob) == 'table' and mob.id)
     if mobId then
         if name then
+            local now = os.clock()
+            -- Record the deadline up front so a late poll or purge doesn't
+            -- start a fresh delay after the window has already expired.
+            self.skillchainEnds[mobId] = now + MAX_SKILLCHAIN_TIME
             self.skillchains[mobId] = {
                 name = name,
                 mob = mob,
-                time = os.clock(),
+                time = now,
                 lifetime = MAX_SKILLCHAIN_TIME
             }
         else
             -- If no name is provided, clear the skillchain on the specified mob
-            self.skillchains[mobId] = nil
+            self:clearSkillchain(mob)
         end
     end
 end
@@ -418,12 +429,15 @@ end
 --
 state_manager.clearSkillchain = function(self, mob)
     local mobId = tonumber(type(mob) == 'table' and mob.id)
-    if mobId then
-        -- writeVerbose('Clearing SC tracking on %s!':format(
-        --     text_mob(mob.name, Colors.verbose)
-        -- ))
+    if mobId and self.skillchains[mobId] then
+        self.skillchainEnds[mobId] = math.min(os.clock(), self.skillchainEnds[mobId])
         self.skillchains[mobId] = nil
     end
+end
+
+state_manager.skillchainRestartReady = function(self, mob, delay)
+    local ends = mob and self.skillchainEnds[tonumber(mob.id)]
+    return not ends or os.clock() >= ends + delay
 end
 
 -----------------------------------------------------------------------------------------
@@ -447,6 +461,16 @@ state_manager.getSkillchain = function(self, mob)
 end
 
 -----------------------------------------------------------------------------------------
+-- An explicit reset can end an unanswered opener early. A resulting
+-- skillchain owns its own deadline, even if the WS is cleared first.
+local function clearTrackedWeaponSkill(self, mobId)
+    local ends = self.skillchainEnds[mobId]
+    if self.weaponSkills[mobId] and ends and not self.skillchains[mobId] then
+        self.skillchainEnds[mobId] = math.min(os.clock(), ends)
+    end
+    self.weaponSkills[mobId] = nil
+end
+
 -- Clear weapon skills for the party
 state_manager.clearPartyWeaponSkills = function(self)
     if self.weaponSkills then
@@ -458,7 +482,7 @@ state_manager.clearPartyWeaponSkills = function(self)
                     --     text_weapon_skill(ws.skill.name, Colors.verbose),
                     --     text_mob(ws.mob.name, Colors.verbose)
                     -- ))
-                    self.weaponSkills[mobId] = nil
+                    clearTrackedWeaponSkill(self, mobId)
                 end
             end
         end
@@ -489,8 +513,11 @@ state_manager.setPartyWeaponSkill = function(self, actor, skill, mob)
                 -- come as a subsequent event message.
                 self:clearSkillchain(mob)
 
+                -- A resulting chain replaces this deadline instead of stacking delays.
+                local now = os.clock()
+                self.skillchainEnds[mobId] = now + MAX_WEAPON_SKILL_TIME
                 self.weaponSkills[mobId] = {
-                    time = os.clock(),
+                    time = now,
                     skill = skill,
                     name = skill.name,
                     actor = actor,
@@ -501,7 +528,7 @@ state_manager.setPartyWeaponSkill = function(self, actor, skill, mob)
             end
         else
             if not skill then
-                self.weaponSkills[mobId] = nil
+                clearTrackedWeaponSkill(self, mobId)
             end
         end
     end
@@ -1210,10 +1237,9 @@ state_manager.reset = function (self)
     self.actionWakeTime = 0
     self.actionType = nil
     self.skillchain = { time = 0 }
-    self.skillchains = {}
+    self:clearSkillchainTracking()
     self.mobAbilities = {}
     self.weaponSkill = { time = 0 }
-    self.weaponSkills = { }
     self.currentSpell = { time = 0 }
     self.othersSpells = { }
     self.timedAbilities = { }

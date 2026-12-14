@@ -82,9 +82,14 @@ function reportEnemyObservation(observation)
                 CHAR_RIGHT_ARROW,text_target(targetName,Colors.verbose)))
         else
             local outcome=observation.outcome or 'completed'
+            local summary
+            if observation.result_targets then
+                summary=require('./lib/combat-report').action(observation.result_targets,resource,text_combat_number,text_red)
+            end
+            local status=outcome=='completed' and text_green('completed') or text_red(outcome)
             writeVerbose('%s: %s %s':format(text_mob(actor.name,Colors.verbose),
                 text_spell(spellName,Colors.verbose),
-                outcome=='completed' and text_green('completed') or text_red(outcome)))
+                summary and (status .. ' ' .. summary) or status))
         end
         return
     end
@@ -127,30 +132,24 @@ function reportSelfSpellObservation(observation)
             if target and spell then
                 local first_action = result and result.effects and result.effects[1] or observation.detail
                 local damage = first_action and first_action.param
-                local message_id = first_action and first_action.message
+                local message_id = first_action and first_action.message and first_action.message % 32768
                 local message = message_id and resources.action_messages[message_id] and resources.action_messages[message_id].en
                 local fields = fieldsearch(message)
 
-                local damage_text = nil
-                if result and result.absorbed then
-                    damage_text = '(%s HP absorbed)':format(
-                        text_number(compress_number(result.absorbed_amount), Colors.verbose))
-                elseif damage then
+                local entries = observation.results or {{effects={first_action}}}
+                local damage_text = require('./lib/combat-report').format(entries, false, text_combat_number, text_red)
+                if not damage_text and damage then
                     if fields.status then
                         local status = resources.buffs[damage]
                         if status then
                             damage_text = '(' .. text_buff(status.name) .. ')'
                         end
-                    elseif string.find(message or '', 'resists the spell') then
-                        damage_text = ''
-                    else
-                        if damage > 0 then
-                            damage_text = 'for %s%s':format(
-                                text_number(compress_number(damage), Colors.verbose),
-                                string.find(message or '', 'Magic Burst!') and text_green(' Magic Burst!') or ''
-                            )
-                        end
+                    elseif damage > 0 then
+                        damage_text = 'for ' .. text_number(compress_number(damage), Colors.verbose)
                     end
+                end
+                if damage_text and string.find(message or '', 'Magic Burst!', 1, true) then
+                    damage_text = damage_text .. text_green(' Magic Burst!')
                 end
 
                 writeVerbose('  Completed! %s %s %s %s':format(

@@ -1,4 +1,19 @@
 local selectors = require('./lib/target-selectors')
+do
+    local me={id=1,name='Zed',main_job='WAR',sub_job='sam',is_me=true,is_participant=true}
+    local roster={me=me,p0=me,
+        p1={id=2,name='Ada',main_job='SAM',sub_job='WAR',is_participant=true},
+        p2={id=3,name='Ben',main_job='DRK',sub_job='SAM',is_party_leader=true,is_participant=true},
+        p3={id=4,name='Cal',main_job='DRK',is_participant=true}}
+    assert(selectors.matchesPlayer(me,'/SAM') and not selectors.matchesPlayer(me,'SAM'))
+    assert(table.concat(selectors.orderedNames(roster,{'SAM','/sam'}),',')=='Ada,Ben,Zed')
+    assert(table.concat(selectors.orderedNames(roster,{'*','~/SAM'}),',')=='Ada,Cal')
+    assert(selectors.partyHasJob(roster,'^/SAM') and not selectors.partyHasJob(roster,'^/NIN'))
+    local indexed,name=selectors.indexedPartyTarget('~/sam.1',roster)
+    assert(indexed and name=='~Ben')
+    local rebuilt=selectors.partyRoster(roster,{p0=me,p1=roster.p1},me,{Ada={main_job='SAM',sub_job='DRG'}})
+    assert(selectors.resolve(rebuilt,'/DRG')[1]=='Ada' and selectors.resolve(rebuilt,'/SAM')[1]=='Zed')
+end
 local requiredPlayer={name='Tester',main_job='GEO'}
 assert(selectors.matchesPlayer(requiredPlayer,{'BLM','GEO'}))
 assert(selectors.matchesPlayer(requiredPlayer,{'mages'}))
