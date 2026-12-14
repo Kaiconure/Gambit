@@ -9,6 +9,7 @@
     "^ws": {
       "multi_stage": {
         "disabled": null,
+        "restart_delay": 1,
         "stages": null,
         "settings_name": null
       },
@@ -53,7 +54,10 @@
   ],
   "actions": [
     {
-      "import": "ws/terminal-reset"
+      "import": "ws/terminal-reset",
+      "precondition": [
+        "not vars.ws.multi_stage.target_when or execute(vars.ws.multi_stage.target_when)"
+      ]
     },
     {
       "import": "macros/skillchaining"

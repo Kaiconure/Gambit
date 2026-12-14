@@ -704,9 +704,10 @@ In plain English, this says:
 
 `align(target, angle, distance, duration, noFace, tolerance)` supports exact angles and flexible positioning. Optional positional tolerance is in yalms; `aligned` and `aligning` accept it as their fourth argument. Frontline engagement uses `vars.frontline_engagement.tolerance`, defaulting to 0.5, for its alignment check and movement completion. Other callers retain their existing defaults. The same angle values work with `vars.frontline_engagement.angle`.
 
-Set `vars.frontline_engagement.angle_period` to the minimum number of seconds
-between attempts to reach the configured angle on the same target. It defaults
-to `0`. Distance corrections and facing can continue during the cooldown.
+Set `vars.frontline_engagement.angle_period` to the number of seconds the
+character must remain outside the configured angle before repositioning.
+Returning to the angle resets the timer. It defaults to `0`. Distance
+corrections and facing can continue while the angle timer runs.
 
 `executeLua(source, ...)` accepts a Lua source string or an array of Lua
 source lines. It runs them as one chunk with shared locals and returns the

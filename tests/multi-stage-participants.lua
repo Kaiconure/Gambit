@@ -46,7 +46,7 @@ local compiler=assert(loadstring(read('lib/multi-stage-compiler.lua'))); setfenv
 local capabilities=require('./lib/weapon-skill-info')
 for _, name in ipairs({'Alpha','Beta','Theta'}) do capabilities.apply(name, '-') end
 local runtime=assert(read('lib/action-context.lua'):match('(context.isNextSkillchainer = function.-)context.hasWeaponSkill'))
-local function context(selfName)
+local function context(selfName, scopeState, scopeId)
     local members={
         {name='Theta',main_job='WAR',id=3},
         {name='Beta',main_job='PLD',id=2},
@@ -69,7 +69,9 @@ local function context(selfName)
         ctx.weapon_skill={name=names[1]}; return true
     end
     local chunk=assert(loadstring('local context=...\n'..runtime..'\nreturn context'))
-    local runtimeEnv=setmetatable({multiStageParticipants=participation},{__index=env})
+    local runtimeEnv=setmetatable({
+        multiStageParticipants=participation, scopeState=scopeState, scopeId=scopeId,
+    },{__index=env})
     setfenv(chunk,runtimeEnv); chunk(ctx)
     return ctx
 end
@@ -77,6 +79,79 @@ local definition={participants={'melee'},stage_participants={['1']={'WAR'},['2']
     stages={{use={'Upheaval'}},{on_ws={{party_using={'Upheaval'},use={'Savage Blade'}}}},
         {on_sc={'Light I'},use={"Ukko's Fury",'Chant du Cygne'}}}}
 local alpha,beta=context('Alpha'),context('Beta')
+do
+    local now=100
+    local source=read('lib/action-state-manager.lua'):gsub('("[^"\r\n]*"):format','(%1):format')
+    local manager=assert(loadstring(source))
+    local clockEnv=setmetatable({os={clock=function() return now end}},{__index=_G})
+    setfenv(manager,clockEnv)
+    local state=manager()
+    env.actionStateManager=state
+    local player=context('Alpha')
+    local target={id=101}
+    player.bt=target
+    local plan=values.copy(definition)
+    plan.restart_delay=2
+    assert(player.isNextMultiStageOpener(plan))
+    state:setSkillchain('Light',target)
+    now=105
+    state:clearSkillchain(target)
+    assert(not player.isNextMultiStageOpener(plan))
+    assert(player.isNextMultiStageOpener(values.copy(definition)))
+    player.bt={id=102}
+    assert(player.isNextMultiStageOpener(plan))
+    player.bt=target
+    player.trigger='savage blade'
+    player.chain='Light I'
+    assert(player.isNextMultiStageCloser(plan))
+    player.trigger=nil
+    player.chain=nil
+    now=106.99
+    state:clearSkillchain(target)
+    assert(not player.isNextMultiStageOpener(plan))
+    now=107
+    assert(player.isNextMultiStageOpener(plan))
+    state:setSkillchain('Fusion',target)
+    now=now+clockEnv.MAX_SKILLCHAIN_TIME+1.5
+    assert(not state:getSkillchain(target))
+    assert(not player.isNextMultiStageOpener(plan))
+    now=now+0.5
+    assert(player.isNextMultiStageOpener(plan))
+    state:setSkillchain('Fusion',target)
+    state:setSkillchain(nil,target)
+    assert(not player.isNextMultiStageOpener(plan))
+    state:clearSkillchainTracking()
+    assert(player.isNextMultiStageOpener(plan))
+    clockEnv.isMobPlayer=function() return true end
+    local actor,skill={in_party=true},{name='Upheaval'}
+    local closer=context('Beta')
+    closer.bt=target
+    state:setPartyWeaponSkill(actor,skill,target)
+    closer.trigger=state:getPartyWeaponSkillInfo(target).name:lower()
+    assert(closer.isNextMultiStageCloser(plan))
+    now=now+clockEnv.MAX_WEAPON_SKILL_TIME+1.99
+    assert(not state:getPartyWeaponSkillInfo(target))
+    assert(not player.isNextMultiStageOpener(plan))
+    player.bt={id=102}
+    assert(player.isNextMultiStageOpener(plan))
+    player.bt=target
+    now=now+0.01
+    assert(player.isNextMultiStageOpener(plan))
+    state:setPartyWeaponSkill(actor,skill,target)
+    state:clearPartyWeaponSkills()
+    assert(not player.isNextMultiStageOpener(plan))
+    now=now+2
+    assert(player.isNextMultiStageOpener(plan))
+    state:setPartyWeaponSkill(actor,skill,target)
+    state:setSkillchain('Fusion',target)
+    now=now+5
+    state:clearSkillchain(target)
+    state:clearPartyWeaponSkills()
+    now=now+2
+    assert(player.isNextMultiStageOpener(plan))
+    print('PASS: unanswered WS delay, valid closer, early clear and no stacked delay')
+    print('PASS: per-target multi-stage restart delay, early reset, expiry and unaffected continuations')
+end
 local a,b=values.copy(definition),values.copy(definition)
 local preload=values.copy(definition)
 local beforePreload=compileCount
@@ -88,6 +163,46 @@ assert(alpha.compileMultiStage(preload)==true and preload._compiled)
 assert(alpha.weapon_skill.name=='unchanged')
 assert(compileCount==beforePreload+1)
 assert(alpha.compileMultiStage(preload)==true and compileCount==beforePreload+1)
+
+local scopedVars={ws={multi_stage=values.copy(definition), multi_stage_settings={default={}}}}
+local dark=values.copy(definition)
+dark.stages[3].on_sc={'Darkness I'}
+dark.settings_name='default'
+local scoped=require('./lib/variable-scopes').build(scopedVars,values.copy(scopedVars),{
+    {overrides={ws={multi_stage=values.copy(definition)}}},
+    {overrides={ws={multi_stage=dark}}},
+})
+local scope=1
+local scopedContext=context('Alpha',scoped,function() return scope end)
+local scopedView=scoped.view(function() return scope end)
+scopedContext.getVar=function(path) return values.get(scopedView,path) end
+local function evaluateScoped(id)
+    scope=id
+    scoped.activate(scope)
+    local input=scopedView.ws.multi_stage
+    local ok, plan=scopedContext.compileMultiStage(input)
+    assert(ok and plan._compiled and not input._compiled)
+    assert(input.stages[1].use[1]=='Upheaval')
+    return plan,input
+end
+local initialCount=compileCount
+local lightPlan, lightInput=evaluateScoped(1)
+local darkPlan=evaluateScoped(2)
+local lightAgain, lightInputAgain=evaluateScoped(1)
+assert(lightPlan~=darkPlan and lightAgain==lightPlan and lightInputAgain~=lightInput)
+assert(compileCount==initialCount+2)
+scopedVars.ws.multi_stage_settings.default.participant_shuffle='rotate-left'
+assert(evaluateScoped(2)~=darkPlan and evaluateScoped(1)==lightPlan)
+assert(compileCount==initialCount+3)
+scopedContext.p0.main_job='THF'
+assert(evaluateScoped(1)~=lightPlan)
+capabilities.revision=capabilities.revision+1
+evaluateScoped(1)
+assert(compileCount==initialCount+5)
+scopedView.ws.multi_stage.stages[3].on_sc={'Darkness I'}
+evaluateScoped(1)
+assert(compileCount==initialCount+6)
+print('PASS: refreshed scopes reuse their own plan and rebuild for source, preset, roster and capability changes')
 -- Initialization has an explicit order: apply the preset, then cache its plan.
 local libraryFile=assert(io.open('actions/lib/ws/multi-stage.json'))
 local librarySource=libraryFile:read('*a'); libraryFile:close()
@@ -409,3 +524,46 @@ assert(#linear.stages[2].on_ws>0, 'Pending capabilities must not discard a poten
 capabilities.apply('Theta','2')
 assert(ctx.isNextMultiStageOpener(linear) and linear._unavailable_continuation==nil)
 print('PASS: remote capabilities independent of local skills and capability updates rebuild plans')
+
+-- Only Alpha can open and close. Changing just the subjob must rebuild a
+-- previously pruned plan, including the generated stage before Light I.
+local solo=context('Alpha')
+local function opening(rule, override)
+    local stages={{open_for='Fusion',include_self=rule}}
+    if override~=nil then stages[2]={include_self=override} end
+    stages[#stages+1]={continue_from='Fusion',continue_to='Light I'}
+    return {participants={'Alpha'},stages=stages}
+end
+local selective=opening({'SAM','/SAM'})
+assert(not solo.isNextMultiStageOpener(selective))
+solo.me.sub_job='SAM'
+assert(solo.isNextMultiStageOpener(selective))
+assert(#selective.stages==3 and selective.stages[2].generated)
+solo.trigger=solo.weapon_skill.name:lower()
+solo.me.tp=999
+assert(not solo.isNextMultiStageCloser(selective))
+solo.me.tp=1000
+assert(solo.isNextMultiStageCloser(selective))
+solo.trigger=nil
+solo.me.sub_job='NIN'
+assert(not solo.isNextMultiStageOpener(selective))
+solo.me.main_job='SAM'
+assert(solo.isNextMultiStageOpener(selective))
+assert(solo.isNextMultiStageOpener(opening('SAM')))
+assert(not solo.isNextMultiStageOpener(opening(true,false)))
+assert(solo.isNextMultiStageOpener(opening(false,true)))
+assert(not solo.isNextMultiStageOpener(opening({'*','~Alpha'})))
+assert(not solo.isNextMultiStageOpener(opening({})))
+-- An eligible partner with insufficient TP keeps pairing possible but does
+-- not let a nonmatching opener count its own TP toward readiness.
+local pair={participants={'Alpha','Beta'},stage_participants={['1']={'Alpha'}},
+    stages={{open_for='Fusion',include_self='/SAM'}}}
+solo.pinfo.Beta.tp=0
+solo.pinfo.Beta.sub_job='SAM'
+assert(not solo.isNextMultiStageOpener(pair))
+solo.pinfo.Beta.tp=1000
+assert(solo.isNextMultiStageOpener(pair))
+local manual={participants={'Alpha'},stages={{use={'Upheaval'},include_self=true},
+    {on_ws={{party_using={'Upheaval'},use={'Savage Blade'},include_self=false}}}}}
+assert(not solo.isNextMultiStageOpener(manual))
+print('PASS: opener self-closing selectors, subjob refresh, readiness and explicit overrides')

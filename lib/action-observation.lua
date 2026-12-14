@@ -49,7 +49,8 @@ function Observation.action(action,ffxi,resources,failures,includeAllied)
     end
     return {kind=not enemy and 'allied_spell' or spell and 'enemy_spell' or 'enemy_ability',phase=phase,id=id,
         name=resource and resource.en,resource=resource,actor=actor,player=player,
-        targets=targets,resolved_targets=resolved,target=targets[1],outcome=outcome}
+        targets=targets,resolved_targets=resolved,target=targets[1],outcome=outcome,
+        result_targets=enemy and category==4 and action.targets or nil}
 end
 function Observation.enemy(action,ffxi,resources,failures)
     return Observation.action(action,ffxi,resources,failures,false)

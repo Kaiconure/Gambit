@@ -4,6 +4,7 @@
   },
   "vars": {
     "remove_plague": {
+      "disabled": false,
       "delay": 0,
       "frequency": 1
     }
@@ -11,6 +12,7 @@
   "actions": [
     {
       "when": [
+        "not vars.remove_plague.disabled",
         "hasBuff('Plague') and (canUseSpell('Viruna') or canUseItem('Tincture', 'Remedy'))"
       ],
       "commands": ["use(me)"],
@@ -18,6 +20,7 @@
     },
     {
       "when": [
+        "not vars.remove_plague.disabled",
         "state_time >= (vars.remove_plague.frequency or 0)",
         "canUse('Viruna') and partyHasBuff('Plague')"
       ],

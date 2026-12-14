@@ -27,7 +27,7 @@ local deps={externalSelfResults=true,externalEnemyActions=true,externalSelfSpell
     end}
 local service=Service.new(deps)
 local match=true
-service.runtime={pending={},complete=function(_,kind,id,_,outcome)
+service.runtime={config={rules={}},pending={},complete=function(_,kind,id,_,outcome)
     calls[#calls+1]={kind,id,outcome}; order[#order+1]='post'
     return match or id==123
 end}
@@ -78,7 +78,7 @@ local env=setmetatable({globals=globals,resources=resources,actionStateManager=s
             get_id=function() return 100 end,get_targets=function() return function() return targetInfo end end}
     end},fieldsearch=function() return {} end,
     text_number=tostring,text_mob=tostring,text_player=tostring,text_weapon_skill=tostring,
-    text_red=tostring,compress_number=tostring,
+    text_red=tostring,compress_number=tostring,text_combat_number=tostring,
     writeVerbose=function() order[#order+1]='report' end,
     writeError=function(err) error(err) end,
     setPartyWeaponSkill=function() error('duplicate self WS publication') end,

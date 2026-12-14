@@ -52,6 +52,62 @@ This gives eligible CORs first, appends the rest of the fighter roster, and then
 removes the party leader. A COR outside the top-level fighter roster would not
 be introduced by the stage selector.
 
+## Waiting between sequences
+
+Set `vars.ws.multi_stage.restart_delay` in seconds to hold the next opener on
+the same target after a weapon skill or skillchain window closes. For example, this
+plan waits two seconds.
+
+```json
+{
+  "participants": ["fighter"],
+  "restart_delay": 2,
+  "stages": [{ "open_for": "Fusion" }]
+}
+```
+
+The delay starts at natural expiry or an earlier explicit reset. If
+`ws.terminal_reset.wait` clears Light II five seconds after it forms, a
+two-second restart delay allows a new opener at seven seconds. Switching
+plans on the same target retains the closing time. Other targets and
+continuations remain eligible. An unanswered weapon skill expires after
+7.75 seconds, so a two-second delay allows the next opener at 9.75 seconds.
+If a skillchain forms, its window replaces the weapon skill window and the
+delay applies only once.
+
+Use `0` to disable the delay. The stock library defaults to zero. Standalone
+weapon skills outside the multi-stage planner follow their own timing rules.
+
+## Letting an opener close their own chain
+
+Set `include_self` on the opener to let specific participants start without
+waiting for another closer to build TP. For example, this four-part chain
+allows anyone with SAM as their main job or subjob to count themselves as
+the initial closer.
+
+```json
+{
+  "participants": ["fighter"],
+  "stages": [
+    { "open_for": "Fusion", "include_self": ["SAM", "/SAM"] },
+    { "continue_from": "Fusion", "continue_to": "Light I" },
+    { "continue_from": "Light I", "continue_to": "Light II" }
+  ]
+}
+```
+
+The generated second stage inherits the opener's rule. An explicit stage 2
+setting overrides the opener, and an individual `on_ws` entry overrides both.
+Use a single selector such as `"/SAM"`, a selector list, or a boolean.
+`true` allows every eligible opener and `false` disables self-counting.
+The default is `false`. An empty list or an unmatched selector allows nobody.
+
+The opener must qualify for both roles and have compatible weapon skills.
+The readiness check uses current TP, before spending it on the opener.
+Closing still requires enough TP in time, and another ready participant
+can take the turn according to normal priority. Later stages already
+allow consecutive turns.
+
 ## Protected participants
 
 Prefix a participant selector or character name with `!` to protect its matches
@@ -96,7 +152,9 @@ removes eligible COR matches.
 For shared coordination, avoid `me`, `^melee`, positional member symbols such as
 `p0`, and other client-relative selectors. They can produce different lists on
 different clients. Self-first and random ordering options are not used. Clients
-must have consistent party/job information to agree on priority.
+must have consistent party/job information to agree on priority. A selector
+such as `/SAM` matches only a known SAM subjob. Changing a main job or subjob
+refreshes the plan.
 
 Participant rotation runs on the expanded character list using the existing
 rotation behavior. Stage exclusions then remove matching names. Exclusion keys

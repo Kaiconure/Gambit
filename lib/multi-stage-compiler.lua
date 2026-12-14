@@ -413,6 +413,8 @@ function compile_multi_stage(multi_stage, capabilityTemplate)
 
             -- Promote stage-level threshold/participants to each on_ws entry if they aren't already defined (one-time setup)
             if i == 2 then
+                -- Explicit stage/branch settings override the opener shortcut.
+                if stage.include_self == nil then stage.include_self = opener.include_self end
                 stage.on_ws = type(stage.on_ws) == 'table' and stage.on_ws or {}
                 for entry_i, entry in ipairs(stage.on_ws) do
                     -- Threshold must always be a number between 0 and 1000
@@ -568,7 +570,7 @@ function compile_multi_stage(multi_stage, capabilityTemplate)
                         local canPair = false
                         for _, openerName in ipairs(eligibleOpeners[skill]) do
                             for _, closerName in ipairs(closers) do
-                                if openerName ~= closerName or entry.include_self then
+                                if openerName ~= closerName or participantRules.canSelfClose(entry.include_self, openerName) then
                                     canPair = true
                                     pairedOpeners[openerName] = true
                                     pairedClosers[closerName] = true

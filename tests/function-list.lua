@@ -19,3 +19,33 @@ assert(run({'-n','-list'}):find('You have 4 configured!',1,true))
 assert(run({'-n','-f','abyssea'}):find('Found 2 matching',1,true))
 assert(run({'-n','-filter','ABYSSEA'}):find('Found 2 matching',1,true))
 print('PASS: function listing prefix filters, shortcut arguments, case folding, literal matching, no matches and unfiltered listing')
+
+local commandCalls, sleeps = 0, 0
+local action = {silent=true, max_iterations=1}
+env.actionStateManager.functions['update'] = action
+env.settings = {settings_counter=1}
+env.globals = {logged_in=true, target={mob=function() end}}
+env.windower = {ffxi={get_party=function() return {} end}}
+env.ActionContext = {create=function() return {} end}
+env.actionErrors = {
+    selectBranch=function() return 'commands' end,
+    commands=function() commandCalls=commandCalls+1; return true end,
+}
+env.hasArg = env.arrayIndexOfStrI
+env.coroutine = {sleep=function() sleeps=sleeps+1; coroutine.yield() end}
+local function invoke()
+    return coroutine.create(function() env.handlers['function']({'-n','update'}) end)
+end
+local first = invoke()
+assert(coroutine.resume(first))
+assert(coroutine.status(first)=='dead' and not action._running and sleeps==0)
+assert(coroutine.resume(invoke()))
+assert(commandCalls==2)
+
+action.max_iterations=2
+local repeated=invoke()
+assert(coroutine.resume(repeated))
+assert(coroutine.status(repeated)=='suspended' and action._running and sleeps==1)
+assert(coroutine.resume(repeated))
+assert(coroutine.status(repeated)=='dead' and not action._running and commandCalls==4 and sleeps==1)
+print('PASS: one-shot updates release immediately and repeated functions wait only between iterations')

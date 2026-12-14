@@ -7,17 +7,26 @@
       "prioritize_melee_engagement": true,
       "distribute": false,
       "angle": null,
-      "angle_period": 0,
+      "angle_period": 2,
       "reposition_angle": [
         "local options = vars.frontline_engagement",
-        "if not canAlign(bt) then return end",
-        "local last = options.last_angle_attempt",
-        "if options.angle ~= nil and (options.angle_period or 0) > 0 and last",
-        "    and last.battle == scopes.battle and last.target == bt.id",
-        "    and time < last.at + options.angle_period then",
-        "    return nil, true",
+        "local angle = options.angle",
+        "local period = options.angle_period or 0",
+        "local pending = options.angle_misalignment",
+        "if not canAlign(bt) then",
+        "    if pending then setVar('frontline_engagement.angle_misalignment', nil) end",
+        "    return",
         "end",
-        "return options.angle"
+        "if angle == nil or period <= 0 or alignedAngle(bt, angle, options._distance, options.tolerance, options) then",
+        "    if pending then setVar('frontline_engagement.angle_misalignment', nil) end",
+        "    return angle",
+        "end",
+        "if not pending or pending.battle ~= scopes.battle or pending.target ~= bt.id or pending.angle ~= angle then",
+        "    pending = {battle=scopes.battle, target=bt.id, angle=angle, since=time}",
+        "    setVar('frontline_engagement.angle_misalignment', pending)",
+        "end",
+        "if time - pending.since >= period then return angle end",
+        "return nil, true"
       ],
       "distance_priority": false,
       "anchor": null,
@@ -37,6 +46,7 @@
         "min_distance": null,
         "max_distance": null,
         "max_duration": null,
+        "pull_distance": null,
         "zone": null,
         "location": null,
         "action_types": null,
@@ -44,6 +54,25 @@
       }
     }
   },
+  "contributions": [
+    {
+      "slots": ["idle-setup", "pull-setup"],
+      "actions": [
+        {
+          "when": [
+            "vars.frontline_engagement.camp and vars.frontline_engagement.camp.pull_distance",
+            "vars.frontline_engagement.camp.pull_distance ~= gambit.distance",
+            "not vars.frontline_engagement.camp.zone or any(vars.frontline_engagement.camp.zone, zone_id, zone_name, zone_search)"
+          ],
+          "commands": [
+            "sendCommand('gbt config -d %s', vars.frontline_engagement.camp.pull_distance)"
+          ],
+          "frequency": "infinity",
+          "scope": "zone"
+        }
+      ]
+    }
+  ],
   "actions": [
     {
       "commands": "setVar('frontline_engagement.arrived', false)",
@@ -160,11 +189,12 @@
       "when": [
         "actionType == 'battle'",
         "state_time >= (vars.frontline_engagement.initial_delay or 2)",
-        "bt and (bt.center_distance or bt.distance) <= followDistance(bt, vars.frontline_engagement._distance, vars.frontline_engagement) + 2",
-        "execute([[frontline_angle, frontline_angle_waiting = executeLua(vars.frontline_engagement.reposition_angle); return not aligned(bt, frontline_angle, vars.frontline_engagement._distance, vars.frontline_engagement.tolerance, vars.frontline_engagement)]])"
+        "bt",
+        "execute([[frontline_angle, frontline_angle_waiting = executeLua(vars.frontline_engagement.reposition_angle); return true]])",
+        "(bt.center_distance or bt.distance) <= followDistance(bt, vars.frontline_engagement._distance, vars.frontline_engagement) + 2",
+        "not aligned(bt, frontline_angle, vars.frontline_engagement._distance, vars.frontline_engagement.tolerance, vars.frontline_engagement)"
       ],
       "commands": [
-        "frontline_angle ~= nil and (vars.frontline_engagement.angle_period or 0) > 0 and setVar('frontline_engagement.last_angle_attempt', {battle=scopes.battle, target=bt.id, at=time})",
         "alignWithRetry(bt, frontline_angle, vars.frontline_engagement._distance, vars.frontline_engagement, false) and not frontline_angle_waiting and setVar('frontline_engagement.arrived', true)"
       ],
       "comment": [

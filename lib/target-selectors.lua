@@ -40,10 +40,11 @@ function selectors.alphabetical(a, b)
     if an == bn then return (a.id or 0) < (b.id or 0) end
     return an < bn
 end
-local jobs = {}
+local jobs, subJobs = {}, {}
 local jobCount = 0
 for job in ('WAR MNK WHM BLM RDM THF PLD DRK BST BRD RNG SAM NIN DRG SMN BLU COR PUP DNC SCH GEO RUN'):gmatch('%S+') do
     jobs[job] = true
+    subJobs['/' .. job] = job
     jobCount = jobCount + 1
 end
 
@@ -134,8 +135,8 @@ local function parseSelector(target)
     local key = target:upper()
     local excludeSelf = key:sub(1, 1) == '^'
     if excludeSelf then key = key:sub(2) end
-    local base, index = key:match('^([%a_]+)%.(%d+)$')
-    if base and (jobs[base] or groups[base] or base == 'LEADER') then
+    local base, index = key:match('^(/?[%a_]+)%.(%d+)$')
+    if base and (jobs[base] or subJobs[base] or groups[base] or base == 'LEADER') then
         return base, excludeSelf, tonumber(index)
     end
     return key, excludeSelf
@@ -149,6 +150,9 @@ end
 
 local function matches(member, key, group)
     if key == 'LEADER' then return member.is_party_leader == true end
+    if subJobs[key] then
+        return type(member.sub_job) == 'string' and member.sub_job:upper() == subJobs[key]
+    end
     local job = type(member.main_job) == 'string' and member.main_job:upper()
     return job and (job == key or (group and group[job]))
 end
@@ -241,7 +245,7 @@ local function resolvePositive(context, targets, allowIndex, sendGroups, ignoreW
             if member and (not excludeSelf or not isSelf(context, member)) then
                 add(member.name or (member.mob and member.mob.name))
             end
-        elseif key and (jobs[key] or group or key == 'LEADER') then
+        elseif key and (jobs[key] or subJobs[key] or group or key == 'LEADER') then
             if index == nil or allowIndex then
                 local matching = matchingParty(context, key, group, excludeSelf)
                 if index ~= nil then
@@ -337,14 +341,16 @@ function selectors.partyRoster(context, party, player, jobsByName)
             local old = context[key]
             if old and (old.name ~= member.name or (id and old.id ~= id)) then old = nil end
             local job = jobsByName and jobsByName[member.name]
+            local jobSource = own and player or job or old or member
             roster[key] = {name=member.name,id=id,symbol=key,is_me=own,
                 main_job=(own and player.main_job) or (job and job.main_job) or (old and old.main_job),
+                sub_job=jobSource.sub_job,
                 is_party_leader=id ~= nil and id == (party.party1_leader or player.id)}
         end
     end
     if not roster.p0 and player.name then
         roster.p0 = {name=player.name,id=player.id,symbol='p0',is_me=true,
-            main_job=player.main_job,is_party_leader=not party.party1_leader or party.party1_leader==player.id}
+            main_job=player.main_job,sub_job=player.sub_job,is_party_leader=not party.party1_leader or party.party1_leader==player.id}
     end
     return roster
 end
@@ -358,7 +364,7 @@ end
 
 -- Load-time selector matching for the character whose actions are being loaded.
 function selectors.matchesPlayer(player, targets, isLeader, senderIsSelf, sendGroups)
-    local member = {name=player.name, main_job=player.main_job,
+    local member = {name=player.name, main_job=player.main_job, sub_job=player.sub_job,
         is_me=senderIsSelf~=false, is_party_leader=isLeader}
     local context = {me=member.is_me and member or nil, p0=member}
     local positive, negative = resolve(context, targets, false, sendGroups)
@@ -407,7 +413,7 @@ function selectors.partyHasJob(context, targets)
     for _, target in ipairs(targets or {}) do
         local key, excludeSelf, index = parseSelector(target)
         local group = key and groups[key]
-        if key and (jobs[key] or group or key == 'LEADER') then
+        if key and (jobs[key] or subJobs[key] or group or key == 'LEADER') then
             local matching = matchingParty(context, key, group, excludeSelf)
             if index ~= nil then
                 matching = {indexedMember(matching, index)}

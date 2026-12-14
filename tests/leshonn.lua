@@ -1,0 +1,83 @@
+local factory = require('./lib/execution-factory')
+local function loadProfile(path)
+    local file = assert(io.open('settings/namespaces/sortie/leshonn/' .. path .. '.json'))
+    local data = require('./lib/jsonlua').parse(file:read('*a'))
+    file:close()
+    return data
+end
+
+local common = loadProfile('actions/lib/common/common')
+local selectors = require('./lib/target-selectors')
+local slots = {}
+for _, entry in ipairs(common.contributions) do
+    slots[entry.slot] = entry.actions
+    if entry.slot == '!ws-main' then
+        for job in ('WAR MNK WHM BLM RDM THF PLD DRK BST BRD RNG SAM NIN DRG SMN BLU COR PUP DNC SCH GEO RUN'):gmatch('%w+') do
+            local player = {name='Tester', main_job=job, main_job_level=99}
+            local fighter = selectors.matchesPlayer(player, {'fighters'})
+            assert(selectors.matchesPlayer(player, entry['for']) == fighter, job)
+            for _, branch in ipairs(entry.actions) do
+                local plan = branch.with_vars.ws.multi_stage
+                if plan then
+                    assert(selectors.matchesPlayer(player, plan.participants) == fighter, job)
+                    assert(not plan.stage_participants)
+                end
+            end
+        end
+    end
+end
+local plans = slots['!ws-main']
+local bursts = loadProfile('actions/lib/nukes/leshonn').actions
+local hand = loadProfile('actions/lib/setup/leshonn-tracker').vars['^leshonn']
+local env = {
+    vars={leshonn=hand}, bt={name='Leshonn', id=1}, min=math.min,
+    encounters={}, encounter={}, me={}, mob_time=600
+}
+local function evaluate(code)
+    return setfenv(assert(loadstring('return ' .. code)), env)()
+end
+env.execute = evaluate
+env.executeLua = function(code, ...) return factory.executeLua(code, env, ...) end
+env.encounters.evaluate = function(_, name) return evaluate(hand.tracker.conditions[name]) end
+
+local function check(ages, expected, mode)
+    hand.mode = mode or 'auto'
+    env.encounter.ages = ages
+    local selected = {}
+    for _, branch in ipairs(plans) do
+        env.vars.ws = branch.with_vars.ws
+        local plan = env.vars.ws.multi_stage
+        if plan and evaluate(plan.target_when) then
+            selected[#selected+1] = plan.stages[1].open_for
+        end
+    end
+    assert(table.concat(selected, ',') == expected, expected)
+    for _, branch in ipairs(bursts) do
+        local chain = branch.with_vars.black_magic_burst.skillchains[1]
+        assert((not not evaluate(branch.precondition[1])) == (chain == expected))
+    end
+end
+
+check({}, 'Fusion')
+check({wind=1, fight=600}, 'Distortion')
+check({wind=26}, 'Fusion')
+check({wind=3, thunder=1}, 'Fusion')
+check({thunder=1, fight=600}, 'Gravitation')
+check({}, 'Distortion', 'wind')
+check({wind=1}, 'Fusion', 'unknown')
+local stages = plans[3].with_vars.ws.multi_stage.stages
+assert(stages[2].continue_from == 'Fusion' and stages[2].continue_to == 'Light I')
+assert(stages[3].continue_from == 'Light I' and stages[3].continue_to == 'Light II')
+env.bt.name = 'Other'
+check({}, '')
+env.bt.name = 'Leshonn'
+env.vars.ws = plans[4].with_vars.ws
+local function backup(tp, active, chain)
+    env.me.tp, env.skillchain = tp, chain
+    env.partyUsingWeaponSkill = function() return active end
+    return evaluate(plans[4].precondition[1])
+end
+assert(not backup(2499) and backup(2500))
+assert(not backup(3000, true) and not backup(3000, false, {}))
+assert(#slots['!black-magic-nuke'] == 0)
+print('PASS: Leshonn hand selection, late transitions, Light fallback, burst gates and stalled chain backup')

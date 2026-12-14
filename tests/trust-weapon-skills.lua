@@ -1,6 +1,6 @@
 local file=assert(io.open('lib/action-state-manager.lua')); local source=file:read('*a'); file:close()
 local body=assert(source:match('(state_manager.setPartyWeaponSkill = function.-)\nend'))..'\nend'
-local state={weaponSkills={},clearSkillchain=function(self,mob) self.cleared=mob.id end}
+local state={weaponSkills={},skillchainEnds={},clearSkillchain=function(self,mob) self.cleared=mob.id end}
 local environment=setmetatable({state_manager=state,SPAWN_TYPE_TRUST=14,MAX_WEAPON_SKILL_TIME=10,
     isMobPlayer=function(actor) return actor.spawn_type==1 end,
     arrayAppend=function(array,value) array[#array+1]=value end},{__index=_G})
