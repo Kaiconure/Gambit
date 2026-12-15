@@ -379,6 +379,13 @@ item-use command. Fields depend on the resource; ammunition exposes
 `sub`, `range`, or `ammo`. It returns an object and assigns it to `slot_info`.
 Empty or invalid slots return `nil` and clear `slot_info`. It does not change `item`.
 
+`canUseWeaponSkill(...)` checks enemy distance without turning. Melee skills
+use six yalms or the listed range if longer. Archery and Marksmanship use
+20 yalms. These limits use Gambit's configured distance measurement.
+`useWeaponSkill()` checks the live target before turning and again at
+dispatch. It can turn in place and wait half a second, but never starts an
+approach. Self-targeted skills skip enemy distance and facing checks.
+
 `canUseWeaponSkill(...)` includes equipment readiness for ranged weapon skills.
 Archery requires an equipped Bow with Arrows, while Marksmanship requires an
 equipped Crossbow with Bolts or Gun with Bullets. A known ranged weapon skill is

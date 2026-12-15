@@ -32,12 +32,10 @@
     "close_skillchain": [
       "logf('Preparing to close SC with %s at %s...', _tblue(weapon_skill.name), _tgreen(me.tp .. ' tp'))",
       "(not vars.ws.execution_guard or execute(vars.ws.execution_guard)) and waitSkillchainWithAbility() and (not vars.ws.execution_guard or execute(vars.ws.execution_guard)) and useAbility(me)",
-      "(not vars.ws.execution_guard or execute(vars.ws.execution_guard)) and (facingEnemy() or (faceEnemy() and wait(0.5)))",
       "$macro:guarded_weapon_skill"
     ],
     "open_skillchain": [
       "logf('Preparing to open SC with %s at %s...', _tblue(weapon_skill.name), _tgreen(me.tp .. ' tp'))",
-      "(not vars.ws.execution_guard or execute(vars.ws.execution_guard)) and (facingEnemy() or (faceEnemy() and wait(0.5)))",
       "(not vars.ws.execution_guard or execute(vars.ws.execution_guard)) and recastReady(ability_recast) and useAbility() and wait(0.5)",
       "$macro:guarded_weapon_skill"
     ],

@@ -3003,11 +3003,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     (context.vars.__suppress_weapon_skills and target == context.bt and not context.runningAsFunction())
 
                 if equipmentReady and not suppress then
-                    local targetOutOfRange = target and
-                        target.distance and
-                        target.distance > math.max(weaponSkill.range, 6)
-
-                    if not targetOutOfRange then
+                    if require('./lib/weapon-skill-position').inRange(weaponSkill, target) then
                         if canUseWeaponSkill(
                             context.player,
                             weaponSkill,
@@ -3403,7 +3399,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 local player=windower.ffxi.get_player()
                 if player and player.vitals and player.vitals.tp<1000 then return 'need 1000 TP' end
                 local ws=findWeaponSkill(name)
-                if ws and target.distance and target.distance>math.max(ws.range or 0,6) then
+                if ws and not require('./lib/weapon-skill-position').inRange(ws, target) then
                     return 'target is out of weapon-skill range'
                 end
                 if ws and (ws.skill==25 or ws.skill==26) and not current('ammo') then return 'ammunition is not equipped' end
@@ -3558,17 +3554,38 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             type(weaponSkill.targets) ~= nil
         then
             
-            local target = weaponSkill.targets.Self and context.me or context.bt
-            if type(weaponSkill.range) == 'number' and target and type(target.model_size) == 'number' then
-                if target.distance and target.distance > ((2 * weaponSkill.range) + target.model_size) then
-                    writeVerbose('WARNING: Target is out of weapon skill range. Continuing, but consider skipping.')
-                    -- return
+            if weaponSkill.targets.Self then
+                targetId = context.me.id
+            else
+                local position = require('./lib/weapon-skill-position')
+                local explicit = targetId ~= nil
+                targetId = targetId or (context.bt and context.bt.id)
+                local function currentTarget()
+                    if not targetId then return end
+                    local mob
+                    if explicit then mob = windower.ffxi.get_mob_by_id(targetId)
+                    else mob = windower.ffxi.get_mob_by_target('t') end
+                    if mob and mob.id == targetId then
+                        return position.liveTarget(weaponSkill, mob, context.me, settings.useRawDistances)
+                    end
+                end
+                local function facing(mob)
+                    local offset = directionality.facingOffsetAmount(mob)
+                    return offset and directionality.radToDeg(offset) <= 10
+                end
+                local target = currentTarget()
+                if not target then return false end
+                if not facing(target) then
+                    if not context.faceTarget(target) then return false end
+                    context.wait(0.5)
+                end
+                local guard = validate
+                validate = function()
+                    local live = currentTarget()
+                    return live and facing(live) and (not guard or guard())
                 end
             end
-
-            --writeVerbose('Using weapon skill: %s':format(text_weapon_skill(weaponSkill.name)))
-
-            return sendObservedAction(actionCategories.WEAPON_SKILL,weaponSkill,targetId or (weaponSkill.targets.Self and 'me' or 't'),context,
+            return sendObservedAction(actionCategories.WEAPON_SKILL,weaponSkill,targetId,context,
                 {result_timeout=3,padding=1,validate=validate,require_landed=requireLanded},false)
         end
         return false,require('./lib/action-wait').result({outcome='failed'})

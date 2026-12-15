@@ -227,6 +227,7 @@
         "follow(bt, vars.frontline_engagement._distance, vars.frontline_engagement)",
         "wait(0.5)"
       ],
+      "delay": 1,
       "frequency": 1,
       "comment": "Maintain a minimum distance from the enemy."
     },

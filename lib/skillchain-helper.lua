@@ -50,25 +50,18 @@ helper.apply_preferences = function(weapon_skill_names, all_preferred, all_block
         end
 
         if all_preferred then
-            local found_preferred = {}
-            for i = #weapon_skill_names, 1, -1 do
-                local weapon_skill_name = string.lower(weapon_skill_names[i])
-
-                for j, preferred in ipairs(all_preferred) do
-                    if string.lower(preferred) == weapon_skill_name then
-                        -- Remove the weapon skill from the current location, and queue it up in the preferred list
+            -- Move each match into the next priority slot, preserving fallback order.
+            local slot = 1
+            for _, preferred in ipairs(all_preferred) do
+                local name = string.lower(preferred)
+                for i = slot, #weapon_skill_names do
+                    if string.lower(weapon_skill_names[i]) == name then
                         table.remove(weapon_skill_names, i)
-                        table.insert(found_preferred, weapon_skill_name)
+                        table.insert(weapon_skill_names, slot, name)
+                        slot = slot + 1
                         break
                     end
                 end
-            end
-
-            -- For any preferences found, insert them in their original order at the front of the
-            -- weapon skill names list.
-            for i = #found_preferred, 1, -1 do
-                local weapon_skill_name = string.lower(found_preferred[i])
-                table.insert(weapon_skill_names, 1, weapon_skill_name)
             end
         end
     end
