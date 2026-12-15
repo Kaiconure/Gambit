@@ -341,10 +341,18 @@ route. Saved progress is discarded on settings reload, zone change, shutdown,
 or when the route's points or traversal mode change.
 
 Set `vars.waypoints_ex.runner` to a target selector such as `"leader"` or a
-selector array such as `["war", "ranged"]` to restrict who runs the route.
-An empty array matches nobody. When `runner` is omitted or null, the route
-uses `leader_only` as before. The `"leader"` selector is equivalent to
-`leader_only: true`.
+selector array such as `["war", "ranged"]` to restrict who runs routes by default.
+Set `runner` alongside `points` on a route to override that default. For example,
+`waypoints_ex.data.despot_farm.runner` can be `["war", "pld"]` even when the
+shared selector is `"leader"`. An empty array matches nobody. An omitted or
+null route selector inherits the shared selector.
+
+When neither level specifies a `runner`, a Boolean `leader_only` on the active route
+overrides `waypoints_ex.leader_only`. For example, setting
+`waypoints_ex.data.despot_farm.leader_only` to `false` lets everyone run
+that route even when the shared setting is `true`. A missing, null, or
+non-Boolean route value inherits the shared setting. Both movement and the
+`runners` hook selector use this rule.
 
 Inside `onenter` and `onleave` hooks, `runners` selects the party members
 eligible to run that route. Gambit resolves the list when the hook starts.
@@ -494,6 +502,80 @@ panel preferences. IDs follow the [panel checklist rules](status-panel.md#object
 checklistSet('sortie_a', 'kill_5_abject', true)
 checklistGet('sortie_a', 'kill_5_abject') -- true
 ```
+
+## Coordinating party coverage
+
+Run the same function on each eligible provider. For example, `invis_all`
+selects one assigned player missing Invisible on each pass.
+
+```json
+{
+  "name": "invis_all",
+  "when": ["not bt", "canPartyCover({spell='Invisible', max_distance=15, self_last=true})"],
+  "commands": ["wait(usePartyCover() and 3 or 1)"]
+}
+```
+
+`canPartyCover` reads the effect and job levels from the spell resource.
+`sneak_all` uses the same rule with `spell='Sneak'`. Both use only the
+specified spell. For a party-targeted job ability, use `ability` instead of
+`spell`. Supply `providers` when job levels are missing and `effect` (buff ID
+or name) when the resource lacks the recipient's status. Use actions that
+apply a trackable buff to the target. Pet commands are unsupported.
+
+Selection sets `member`, `members`, and `member_count`. `usePartyCover()`
+attempts the selected action once, rechecking the party slot, range, living
+status, and buff just before sending. The example waits three seconds on
+success and one second on failure.
+
+For custom commands, `canPartyCover(expression, options)` selects members
+without preparing an action.
+
+```lua
+canPartyCover('not hasBuff("Sneak")', {
+    providers = {WHM=20, RDM=20, SCH=20},
+    max_distance = 15,
+    self_last = true
+})
+```
+
+`providers` maps job abbreviations to minimum levels. Either main job or
+subjob can qualify. Providers cover themselves if the action allows self
+targeting. Other players, including those without known job data, enter the
+recipient list. Dead or invalid members and other alliance parties are excluded.
+
+For party-targeted spells and abilities, Gambit includes Trusts as recipients
+only when the resource also allows NPC targets. Protect and Shell qualify.
+Sneak and Invisible skip Trusts. Trusts never act as providers. Set
+`include_trusts=false` to limit coverage to players. The expression form has
+no resource to check, so it excludes Trusts unless given `include_trusts=true`.
+
+If the buff is still missing after two attempts within 30 seconds, the caster
+reports the name and temporarily gives up that recipient. Windower IPC tells
+other Gambit clients in the party and zone to let the next in-range provider
+take over. The original caster can retry after `retry_delay` seconds (default
+5, configurable up to 60). Providers remain responsible for their own buffs.
+Seeing the buff clears the count. Pre-cast cancellations and interruptions
+don't count.
+
+Repeated functions using the action form of `canPartyCover` keep checking
+the party after finishing their own list. If the number of missing buffs
+doesn't decrease for `coverage_timeout` seconds (default 20), the function
+reports unconfirmed names even in silent mode and skips its `on_exit`
+command. This check runs between iterations. It does not stop manual movement
+or unrelated commands. For a shorter retry and timeout, use
+`canPartyCover({spell='Sneak', max_distance=15, self_last=true, retry_delay=3, coverage_timeout=12})`.
+
+Both lists are alphabetical. Providers take turns covering recipients, with
+the next provider taking over if the first is outside the optional
+`max_distance` in yalms. The expression runs after assignment, so seeing a
+buff arrive does not shift the remaining assignments. `self_last` puts the
+provider's own turn last.
+
+Clients calculate assignments locally. They need consistent party and job
+data, and positions when using a range limit. Job levels cannot establish
+who learned a spell or who ran the function. An inactive provider can leave
+their share uncovered.
 
 ## Optional selector ordering
 

@@ -9,7 +9,7 @@
     "^ws": {
       "multi_stage": {
         "disabled": null,
-        "restart_delay": 1,
+        "restart_delay": 2.5,
         "stages": null,
         "settings_name": null
       },

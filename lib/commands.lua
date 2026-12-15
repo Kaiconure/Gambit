@@ -1890,6 +1890,7 @@ handlers['function'] = function(args)
             action._running = true
             action._fn_exiting = false
             action._fn_iteration = 0
+            action._partyCover = nil
 
             local start = os.clock()
             local done = false
@@ -1979,11 +1980,14 @@ handlers['function'] = function(args)
                         context.params._fn = name
 
                         local branch = not action._fn_exiting and actionErrors.selectBranch(action, context)
+                        local coverage = action._partyCover
+                        local waiting = coverage and coverage.iteration == action._fn_iteration
+                            and not coverage.expired and not action._runtimeError
                         if branch == 'commands' then
                             if not actionErrors.commands(action, context) then done = true end
-                        else
-                            if branch == 'else' then actionErrors.commands(action, context, branch) end
-                            if not silent then
+                        elseif not waiting then
+                            if branch == 'else' and not coverage then actionErrors.commands(action, context, branch) end
+                            if not silent and not coverage then
                                 writeMessage('  %s: Execution completed!':format(text_green(action.name)))
                             end
                             done = true
@@ -2008,7 +2012,11 @@ handlers['function'] = function(args)
             then
                 print('Gambit: Function [%s] is exiting due to logout or addon unload.':format(name))
             else
-                if action.on_exit then
+                if action._partyCover then
+                    writeError(('%s incomplete. %s still unconfirmed on %s.'):format(
+                        action.name, action._partyCover.name, action._partyCover.missing))
+                    action._partyCover = nil
+                elseif action.on_exit then
                     local command = 'wait 1; gbtfn %s;':format(action.on_exit)
                     windower.send_command(command)
                 end

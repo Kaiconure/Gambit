@@ -50,6 +50,7 @@ assert(actions.loading[1].name=='multi-stage-overrides')
 assert(actions.loading[2].name=='multi-stage-compile')
 assert(actions.vars.ws.multi_stage.participants[1]=='fighter')
 local configuredDelay=documents['ws/common'].vars.ws.multi_stage.restart_delay
+    or documents['ws/multi-stage'].vars['^ws'].multi_stage.restart_delay
 assert(type(configuredDelay)=='number' and actions.vars.ws.multi_stage.restart_delay==configuredDelay)
 local configured=documents['staged'].vars.ws.multi_stage_settings.default.stage_participants['1']
 local loaded=actions.vars.ws.multi_stage_settings.default.stage_participants['1']

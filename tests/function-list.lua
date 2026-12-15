@@ -49,3 +49,25 @@ assert(coroutine.status(repeated)=='suspended' and action._running and sleeps==1
 assert(coroutine.resume(repeated))
 assert(coroutine.status(repeated)=='dead' and not action._running and commandCalls==4 and sleeps==1)
 print('PASS: one-shot updates release immediately and repeated functions wait only between iterations')
+
+action.name,action.max_iterations,action.on_exit='update',10,'next'
+local warning,nextCommand
+env.writeError=function(message) warning=message end
+env.windower.send_command=function(command) nextCommand=command end
+local expire=true
+env.actionErrors.selectBranch=function(fn)
+    if fn._fn_iteration==1 or expire then
+        fn._partyCover={iteration=fn._fn_iteration,expired=fn._fn_iteration==2,name='Sneak',missing='Charlie'}
+    else
+        fn._partyCover=nil
+    end
+end
+local pending=invoke()
+assert(coroutine.resume(pending) and coroutine.status(pending)=='suspended')
+assert(coroutine.resume(pending) and coroutine.status(pending)=='dead')
+assert(warning:find('Charlie') and not nextCommand)
+expire,warning=false,nil
+pending=invoke()
+assert(coroutine.resume(pending) and coroutine.resume(pending))
+assert(not warning and nextCommand:find('gbtfn next'))
+print('PASS: incomplete coverage warns even when silent and blocks on_exit until confirmed')

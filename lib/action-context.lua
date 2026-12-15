@@ -1207,10 +1207,7 @@ local function setPartyEnumerators(context)
     end
 
     -----------------------------------------------------------------------------------------
-    -- Find a party member who matches the given expression
-    context.partyAny = function(expression, ...)
-        local args,count,options=expressionArguments(...)
-        local results = enumerateContextByExpression(context, PARTY_MEMBER_FIELD_NAMES, expression, unpack(args,1,count))
+    local function selectMembers(results, options)
         targetSelectors.applyOptions(context,results,options)
         
         context.member = results[1]
@@ -1219,6 +1216,115 @@ local function setPartyEnumerators(context)
         context.action.enumerators.member = context.member and { data = results, at = 1}
         
         return context.member
+    end
+
+    context.partyAny = function(expression, ...)
+        local args,count,options=expressionArguments(...)
+        local results = enumerateContextByExpression(context, PARTY_MEMBER_FIELD_NAMES, expression, unpack(args,1,count))
+        return selectMembers(results, options)
+    end
+
+    local pendingCover
+    local function selectCoverageAction(options)
+        local resource
+        if options.spell and not options.ability and context.hasSpell(options.spell) then
+            resource = context.spell
+        elseif options.ability and not options.spell and context.hasAbility(options.ability) then
+            resource = context.ability
+        end
+        local available = resource ~= nil
+        -- A non-caster running the function can still report missing buffs.
+        if not available and context.action._running then
+            if options.spell and not options.ability then resource = findSpell(options.spell)
+            elseif options.ability and not options.spell then resource = findJobAbility(options.ability) end
+        end
+        local targets = resource and resource.targets
+        if not targets or not targets.Party or resource.prefix == '/pet' then
+            return selectMembers({}, options)
+        end
+        local effect = options.effect or resource.status
+        if not ((type(effect) == 'number' and effect > 0) or (type(effect) == 'string' and effect ~= '')) then
+            return selectMembers({}, options)
+        end
+        local providers = options.providers
+        if not providers then
+            providers = {}
+            for id, level in pairs(resource.levels or {}) do
+                local job = resources.jobs[id]
+                if job and job.ens then providers[job.ens:upper()] = level end
+            end
+        end
+        local limit = options.max_distance
+        local cover = require('./lib/party-cover')
+        local now = os.clock()
+        local deferred, record, covered = cover.prepare(context, options, resource, effect, now,
+            windower and windower.send_ipc_message)
+        local assigned, eligible, handoffs = targetSelectors.coverage(context, {
+            providers=providers, max_distance=limit,
+            self_target=targets.Self or false, deferred=deferred,
+            include_trusts=targets.NPC and options.include_trusts ~= false
+        })
+        local results, missing = {}, {}
+        for id, m in pairs(eligible) do
+            if not covered(m) then
+                missing[#missing+1] = m.name
+                if available and assigned[id] then results[#results+1] = m end
+            end
+        end
+        if not cover.monitor(context,resource.name,missing,now,options.coverage_timeout) then
+            return selectMembers({}, options)
+        end
+        table.sort(results, function(a,b)
+            if handoffs[a.id] ~= handoffs[b.id] then return handoffs[a.id] == true end
+            return targetSelectors.alphabetical(a,b)
+        end)
+        local target = selectMembers(results, options)
+        if target then
+            pendingCover = {target=target, resource=resource, spell=options.spell, effect=effect, limit=limit,
+                record=record}
+        elseif context.action._partyCover then
+            local state = context.action._partyCover
+            if state.waiting ~= state.missing then
+                context.log('Waiting for ' .. state.name .. ' on ' .. state.missing)
+                state.waiting = state.missing
+            end
+        end
+        return target
+    end
+
+    context.canPartyCover = function(expression, options)
+        pendingCover = nil
+        if type(expression) == 'table' then return selectCoverageAction(expression) end
+        local assigned = targetSelectors.coverage(context, options)
+        local keys = {}
+        for _, key in ipairs(PARTY_MEMBER_FIELD_NAMES) do
+            if context[key] and assigned[context[key].id] then keys[#keys+1] = key end
+        end
+        return selectMembers(enumerateContextByExpression(context, keys, expression), options)
+    end
+
+    context.usePartyCover = function()
+        local plan = pendingCover
+        pendingCover = nil
+        if not plan then return end
+        local function stillNeeded()
+            local current = context.getMobByTarget(plan.target.symbol)
+            return current and current.id == plan.target.id
+                and (not plan.limit or (current.distance and current.distance < plan.limit))
+                and current.status ~= 2 and current.status ~= 3 and not context.hasBuff(current, plan.effect)
+        end
+        local success, result
+        if plan.spell then
+            if not context.canUseSpell(plan.resource.name) then return end
+            success, result = context.useSpell(plan.target, plan.resource, false, stillNeeded)
+        else
+            if not context.canUseAbility(plan.resource.name) then return end
+            success, result = context.useAbility(plan.target, plan.resource, stillNeeded)
+        end
+        if success or (result and result.dispatched and (result.failed or result.timed_out)) then
+            plan.record(plan.target, os.clock())
+        end
+        return success, result
     end
 
     -----------------------------------------------------------------------------------------
@@ -4179,7 +4285,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
     --------------------------------------------------------------------------------------
     --
-    context.useAbility = function (target, ability)
+    context.useAbility = function (target, ability, validate)
         local explicitId = type(target) == 'table' and type(target.id) == 'number'
             and type(target.index) == 'number' and target.id
         local bypass_target_check = false
@@ -4268,7 +4374,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             -- Pet commands retain their distinct player/pet lifecycle policy.
             if ability.prefix~='/pet' then
                 return sendObservedAction(actionCategories.JOB_ABILITY,ability,explicitId or target.symbol,context,
-                    {result_timeout=3,minimum=waitTime,padding=0.2},stopWalk)
+                    {result_timeout=3,minimum=waitTime,padding=0.2,validate=validate},stopWalk)
             end
             return sendActionCommand(
                 command,
@@ -5463,6 +5569,15 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     ---------------------------------------------------------------------------
+    context.isWaypointRunner = function()
+        local options = context.vars.waypoints_ex
+        if not options or not options._current then return false end
+        local selectors = require('./lib/target-selectors')
+        local runner = selectors.waypointRunner(options, options._current)
+        if runner ~= nil then return context.selfMatches(runner) end
+        return not selectors.waypointLeaderOnly(options, options._current) or context.me.is_party_leader
+    end
+
     -- Refresh or start a continuous waypoint route. The explicit configuration
     -- wins; otherwise use the route selected by waypoints-ex.
     context.waypointRoute = function(config)
@@ -5497,7 +5612,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             local ffxi=windower.ffxi
             hook.waypointScope=require('./lib/target-selectors').waypointScope(
                 context,routeKey and options,ffxi.get_party and ffxi.get_party(),
-                refreshWaypointPlayer(),globals and globals.ipc_job_info)
+                refreshWaypointPlayer(),globals and globals.ipc_job_info,config)
             hook.waypointScope.movementJob=smartMove.current
             hook.waypointScope.variableContext=context
             hook.waypointScope.routeVars=route.pointVariables(config,point,options and options.vars)

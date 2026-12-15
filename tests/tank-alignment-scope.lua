@@ -18,7 +18,7 @@ local primary=true
 local angle,original,tankAngle='aside','aside','fore'
 local writes=0
 local ctx={isPrimaryTank=function()return primary end,
- log=function()end,
+ log=function()end,_tgold=tostring,_tgreen=tostring,
  getVar=function(path)if path=='tank_alignment.angle' then return tankAngle end return angle end,
  getOriginalVar=function()return original end,
  setVar=function(_,value)angle=value;writes=writes+1 end}

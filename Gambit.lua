@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.9.2'
+__version = '1.0.9.3'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -965,6 +965,7 @@ windower.register_event('ipc message', function (msg)
 
     --printDebug('IPC message received: [%s]':format(msg))
 
+    if require('./lib/party-cover').receive(msg, globals.currentZone.id, windower.ffxi, os.clock()) then return end
     configurePartyAggro()
     if partyAggro.receive(windower,msg,os.clock(),os.time())
         or contextSend.receive(windower,msg) or partyAlignment.receive(msg) then return end
