@@ -30,6 +30,56 @@ calls.ranged={valid=true,weapon={skill=26}}
 assert(context.canUseWeaponSkill('Test WS')==1 and context.weapon_skill==skill)
 print('PASS: weapon-skill readiness bails on low TP and requires compatible ranged weapon/ammo')
 
+skill.range,skill.prefix=2,'/weaponskill'
+for _,case in ipairs({{10,2,6},{3,10,10},{25,12,20},{26,12,20}}) do
+    skill.skill,skill.range,context.bt.distance=unpack(case)
+    calls.ranged.weapon.skill=skill.skill
+    assert(context.canUseWeaponSkill(skill.name)==1)
+    context.bt.distance=context.bt.distance+0.01
+    assert(not context.canUseWeaponSkill(skill.name))
+end
+
+local use=assert(source:match('(context%.useWeaponSkill = function.-\n    end)'))
+local live={id=7,valid_target=true,distance=49,model_size=1}
+context.me={id=1,model_size=1}
+context.bt.id=7
+env.settings={useRawDistances=true}
+env.actionCategories={WEAPON_SKILL=7}
+env.windower.ffxi.get_mob_by_target=function(symbol) assert(symbol=='t');return live end
+env.windower.ffxi.get_mob_by_id=function(id) assert(id==7);return live end
+local angle,turns,sent=90,0,0
+env.directionality={facingOffsetAmount=function()return math.rad(angle)end,radToDeg=math.deg}
+context.faceTarget=function(target) assert(target==live);turns=turns+1;return true end
+context.wait=function(t) assert(t==0.5);angle=0 end
+env.sendObservedAction=function(_,_,id,_,policy)
+    if policy.validate and not policy.validate() then return false end
+    sent=sent+1
+    return true,id
+end
+local setup=assert(loadstring(use));setfenv(setup,env);setup()
+skill.range,skill.skill=2,10
+assert(not context.useWeaponSkill(skill) and turns==0 and sent==0)
+env.settings.useRawDistances=false
+assert(context.useWeaponSkill(skill) and turns==1 and sent==1)
+assert(context.useWeaponSkill(skill) and turns==1 and sent==2)
+assert(not context.useWeaponSkill(skill,function()return false end,true,7) and sent==2)
+angle=90
+context.wait=function() end
+assert(not context.useWeaponSkill(skill) and sent==2)
+context.wait=function() angle=0;live.distance=100 end
+assert(not context.useWeaponSkill(skill) and sent==2)
+live.id,live.distance=8,4
+assert(not context.useWeaponSkill(skill) and sent==2)
+skill.targets.Self=true
+context.bt=nil
+angle=90
+local before=turns
+assert(context.canUseWeaponSkill(skill.name)==1)
+local success,id=context.useWeaponSkill()
+assert(success and id==1 and turns==before and sent==3)
+context.bt={}
+print('PASS: melee, extended and ranged reach, turning, movement, target changes and self targeting')
+
 local clock, checks = 10, 0
 local lastWeaponSkill = {[7]={time=9},[8]={time=10}}
 context.bt.id = 7

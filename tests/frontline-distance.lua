@@ -134,7 +134,9 @@ config._distance=0.75;config.radius_multiplier=0.25;config._radius_multiplier=0.
 ctx.bt={distance=0,center_distance=3,model_size=4}
 ctx.following=function()return false end
 ctx.followDistance=function(t,d,o)return smart:followDistance(t,d,o)end
-local condition=assert(loadstring('return '..document.actions[#document.actions-1].when));setfenv(condition,ctx)
+local approach=document.actions[#document.actions-1]
+assert(approach.delay==0, 'Initial approach must be eligible immediately on engagement')
+local condition=assert(loadstring('return '..approach.when));setfenv(condition,ctx)
 assert(condition());ctx.bt.center_distance=1.75;assert(not condition())
 config.distance_priority=true;config.tolerance=0.5
 ctx.bt.center_distance=2;assert(not condition())

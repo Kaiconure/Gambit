@@ -519,7 +519,7 @@ local tankSlots={battle={{slot='normal-engagement',actions={{imports={'real-tank
 load('Tester',tankSlots,{name='Tester',main_job='WAR',main_job_level=99},'entry')
 for _,kind in ipairs({'battle','pull'})do
  assert(#tankSlots[kind]==3)
- assert(tankSlots[kind][1].commands[1]:find('Gained tank status',1,true))
+ assert(tankSlots[kind][1].commands[1]:find('Obtained tank status',1,true))
  assert(tankSlots[kind][2].commands[1]:lower():find('tank status',1,true))
  assert(tankSlots[kind][3].commands[1]=='position()')
 end
@@ -671,7 +671,7 @@ print('PASS: nested slots preserve loading/function destinations, fallback alias
 -- are irrelevant here; WS leaf imports are markers so ordering is observable.
 documents['melee-ws']=diskDocument('settings/namespaces/_base/actions/lib/melee-ws.json')
 documents['ws/common']={}
-for _,name in ipairs({'ws/mp-recovery','ws/multi-stage','ws/staged/four-part-light','ws/staged/light','ws/staged/light-light'}) do
+for _,name in ipairs({'ws/mp-recovery','ws/multi-stage','ws/staged/four-part-light','ws/staged/wind-earth-forever'}) do
  documents[name]={actions={{commands={name}}}}
 end
 local magePath='./settings/namespaces/base/actions/lib/common/(mages).json'
@@ -692,8 +692,10 @@ for _,policy in ipairs({'_base','boss/_normal','battle','sortie/a','sortie/b','s
   env.settingsPaths.commonFiles=function() return isMage and {magePath,policyPath} or {policyPath} end
   local entryName=(job=='SAM' or job=='BLU') and '(fighters)' or job:lower()
   local layout=diskDocument('settings/namespaces/_base/actions/'..entryName..'.json')
+  local recoveryIndex
   for index,action in ipairs(layout.battle) do
-   if action.slot=='ws-main' then assert(layout.battle[index-1].slot=='ws-mp-recovery') end
+   if action.slot=='ws-mp-recovery' then recoveryIndex=index end
+   if action.slot=='ws-main' then assert(recoveryIndex and recoveryIndex<index) end
   end
   load('Tester',layout,selectedPlayer,'./settings/namespaces/base/actions/'..entryName..'.json')
   local actual={}
@@ -721,13 +723,16 @@ for _,policy in ipairs({'_base','boss/_normal','battle','sortie/a','sortie/b','s
     expected={'ws/multi-stage','ws/multi-stage','ws/multi-stage','all_out_ws()'}
    end
   elseif isFighter then
-   if policy=='sortie/a' then expected[#expected+1]='ws/staged/light'
-   elseif policy=='sortie/b' then expected[#expected+1]='ws/staged/light-light'
+   if policy=='sortie/a' then expected[#expected+1]='ws/multi-stage'
+   elseif policy=='sortie/b' then expected[#expected+1]='ws/staged/four-part-light'
    elseif policy~='clear-offense' then
-    if policy=='battle' then expected[#expected+1]='ws/staged/four-part-light' end
     expected[#expected+1]='finisher_ws()';expected[#expected+1]='all_out_ws()'
     if policy=='boss/_normal' then expected[#expected+1]='ws/staged/four-part-light' end
    end
+  end
+  if policy=='battle' then
+   expected[#expected+1]='ws/staged/four-part-light'
+   expected[#expected+1]='ws/staged/wind-earth-forever'
   end
   assert(table.concat(actual,',')==table.concat(expected,','),policy..'/'..job..': '..table.concat(actual,','))
  end

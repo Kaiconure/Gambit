@@ -205,6 +205,10 @@ validation, copy isolation, nesting, and `with_vars` rules as append:
 }
 ```
 
+For multi-stage skillchains, Gambit tries eligible skills in
+`preferred_weapon_skills` order, starting with the first entry. Blocked skills
+are excluded. Remaining candidates keep their existing fallback order.
+
 The supplied entries retain their order, followed by distinct existing entries.
 An entry already in the array moves to the front instead of being duplicated.
 For example, prepending `["B", "A"]` to `["A", "C"]` produces `["B", "A", "C"]`.

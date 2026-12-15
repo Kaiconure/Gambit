@@ -48,14 +48,94 @@ local actions={battle={{import='staged'}}}
 load('Tester', actions, player, 'entry')
 assert(actions.loading[1].name=='multi-stage-overrides')
 assert(actions.loading[2].name=='multi-stage-compile')
-assert(actions.vars.ws.multi_stage.participants[1]=='fighter')
+local function scoped(layout)
+    local states=scopes.build(layout.vars,copy(layout.vars),layout._variableScopes,error)
+    return function(action)
+        local id=assert(action._variableScope)
+        return states.activate(id)[id].data.ws
+    end
+end
+local ws=scoped(actions)(actions.loading[2])
+assert(ws.multi_stage.participants[1]=='fighter')
 local configuredDelay=documents['ws/common'].vars.ws.multi_stage.restart_delay
     or documents['ws/multi-stage'].vars['^ws'].multi_stage.restart_delay
 assert(type(configuredDelay)=='number' and actions.vars.ws.multi_stage.restart_delay==configuredDelay)
-local configured=documents['staged'].vars.ws.multi_stage_settings.default.stage_participants['1']
-local loaded=actions.vars.ws.multi_stage_settings.default.stage_participants['1']
+local configured=documents['staged'].actions[2].with_vars.ws.multi_stage_settings.default.stage_participants['1']
+local loaded=ws.multi_stage_settings.default.stage_participants['1']
 assert(#loaded==#configured)
 for index,selector in ipairs(configured) do
     assert(loaded[index]==selector)
 end
 print('PASS: real nested import loader preserves multi-stage preset and loading action order')
+
+for _,name in ipairs({'four-part-light','wind-earth-forever','light','light-light','three-part-darkness','four-part-darkness'}) do
+    local path='ws/staged/'..name
+    documents[path]=readJson('settings/namespaces/_base/actions/lib/'..path..'.json')
+    local layout={battle={{import=path}}}
+    load('Tester',layout,player,'entry')
+    assert(not layout.vars.ws.multi_stage.stages)
+    local private=scoped(layout)(layout.battle[1])
+    assert(private.multi_stage.stages[1].open_for and private.multi_stage.participants[1])
+    assert(private.multi_stage.restart_delay==configuredDelay and private.multi_stage.blocked_weapon_skills[1])
+end
+local battle=readJson('settings/namespaces/battle/actions/lib/common/common.json')
+local layout={battle={{slot='ws-main'}},contributions={}}
+for _,slot in ipairs(battle.contributions) do
+    if slot.slot=='ws-main' then table.insert(layout.contributions,slot) end
+end
+player.main_job='SAM'
+load('Tester',layout,player,'entry')
+local get=scoped(layout)
+local seen={}
+for _,action in ipairs(layout.battle) do
+    local private=get(action)
+    local stage=private.multi_stage
+    local opener=stage.stages[1].open_for
+    local prefs=table.concat(stage.preferred_weapon_skills,',')
+    local preset=private.multi_stage_settings.default
+    if opener=='Detonation' then
+        assert(stage.preferred_weapon_skills[1]=='Tachi: Jinpu' and not prefs:find('Goten'))
+        local expected=documents['ws/staged/wind-earth-forever'].actions[2].with_vars.ws.multi_stage_settings.default
+        assert(preset.participant_shuffle==expected.participant_shuffle)
+        for _,index in ipairs({'1','3'}) do
+            assert(table.concat((preset.stage_participants or {})[index] or {},',')==
+                table.concat((expected.stage_participants or {})[index] or {},','))
+        end
+    else
+        assert(opener=='Fusion' and prefs:find('Goten') and not prefs:find('Jinpu'))
+        assert(preset.participant_shuffle=='rotate-left' and preset.stage_participants['1'][1]=='COR')
+    end
+    seen[opener]=action._variableScope
+end
+assert(seen.Fusion and seen.Detonation and seen.Fusion~=seen.Detonation)
+for _,action in ipairs(layout.loading) do
+    if action.name=='multi-stage-compile' then
+        local opener=get(action).multi_stage.stages[1].open_for
+        assert(seen[opener]==action._variableScope)
+        seen[opener]=nil
+    end
+end
+assert(not next(seen))
+print('PASS: conditional battle presets isolate preferences, stages and participant settings across loading and combat')
+
+local function encounter(path)
+    local doc=readJson('settings/namespaces/'..path..'.json')
+    for _,slot in ipairs(doc.contributions) do
+        if slot.slot=='!ws-main' and #slot.actions>0 then
+            local layout={battle={copy(slot.actions[1])},vars=copy(doc.vars)}
+            load('Tester',layout,player,'entry')
+            return scoped(layout)(layout.battle[1])
+        end
+    end
+end
+documents['mamool/chain-fallback']={}
+local mamool=encounter('ambuscade/mamool/actions/lib/mamool/combat')
+assert(not table.concat(mamool.multi_stage.preferred_weapon_skills,','):find('Goten'))
+assert(mamool.multi_stage_settings.default.stage_participants['1'][1]=='COR')
+local sortie=encounter('sortie/a/actions/lib/common/common')
+assert(sortie.multi_stage_settings.default.stage_participants['1'][1]=='WAR')
+local tolba=readJson('settings/namespaces/unm/tolba/actions/lib/common/common.json')
+local darkness={battle={{import='ws/staged/four-part-darkness'}},vars=tolba.vars}
+load('Tester',darkness,player,'entry')
+assert(table.concat(scoped(darkness)(darkness.battle[1]).multi_stage.participants,',')=='SAM,fighter,RDM')
+print('PASS: scoped presets preserve Mamool exclusions, Sortie A ordering and Tolba participants')

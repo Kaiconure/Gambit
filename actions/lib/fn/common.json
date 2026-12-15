@@ -77,7 +77,7 @@
     {
       "name": "use_ambu_ws",
       "when": "bt and canUseWeaponSkill('Tachi: Kasha', 'Savage Blade', 'Steel Cyclone')",
-      "commands": ["facingEnemy() or faceEnemy()", "useWeaponSkill()"]
+      "commands": ["useWeaponSkill()"]
     },
     {
       "name": "use_ws",
@@ -85,7 +85,7 @@
         "bt and vars.use_ws and arrayCount(vars.use_ws.with) > 0",
         "canUseWeaponSkill(vars.use_ws.with)"
       ],
-      "commands": ["facingEnemy() or faceEnemy()", "useWeaponSkill()"]
+      "commands": ["useWeaponSkill()"]
     },
     {
       "name": "follow",

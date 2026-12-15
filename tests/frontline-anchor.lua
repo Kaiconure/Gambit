@@ -112,8 +112,10 @@ print('PASS: battle/zone capture, repeated anchor returns, reaction priority, in
 print('PASS: delayed capture, default/custom/zero delay, ordinary engagement before capture, fixed position, next battle and reload')
 -- Use the production condition evaluator (including AND and empty-array semantics).
 f=assert(io.open('lib/action-context.lua'));local source=f:read('*a');f:close()
-local evaluator=assert(source:match('(context%.evaluateAll = function.-)\n    %-%-+'))
-local chunk=assert(loadstring(evaluator));setfenv(chunk,setmetatable({context=ctx},{__index=_G}));chunk()
+local evaluator=assert(source:match('(local function evaluateAllIn.-context%.evaluateAll = function.-\n    end)'))
+local chunk=assert(loadstring(evaluator))
+setfenv(chunk,setmetatable({context=ctx,executionFactory=require('./lib/execution-factory')},{__index=_G}))
+chunk()
 ctx.execute=function(expression)
  local fn=assert(loadstring('return '..expression));setfenv(fn,ctx);return fn()
 end
