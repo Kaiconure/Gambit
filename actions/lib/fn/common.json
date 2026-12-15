@@ -44,19 +44,17 @@
       "name": "sneak_all",
       "when": [
         "not bt",
-        "hasSpell('Sneak')",
-        "partyAny('is_player and distance < 15 and not hasBuff(\"Sneak\")', {randomize=true, self_last=true})"
+        "canPartyCover({spell='Sneak', max_distance=15, self_last=true})"
       ],
-      "commands": ["canUseSpell() and useSpell(member) and wait(3) or wait(1)"]
+      "commands": ["wait(usePartyCover() and 3 or 1)"]
     },
     {
       "name": "invis_all",
       "when": [
         "not bt",
-        "hasSpell('Invisible')",
-        "partyAny('is_player and distance < 15 and not hasBuff(\"Invisible\")', {randomize=true, self_last=true})"
+        "canPartyCover({spell='Invisible', max_distance=15, self_last=true})"
       ],
-      "commands": ["canUseSpell() and useSpell(member) and wait(3) or wait(1)"]
+      "commands": ["wait(usePartyCover() and 3 or 1)"]
     },
     {
       "name": "sneak_pt",

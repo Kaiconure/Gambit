@@ -125,7 +125,7 @@ assert(move.current==positionJob and move.previousJob==positionJob and move.queu
 print('PASS: route replacement, reset of running and queued routes, and preservation of other movement')
 
 file=assert(io.open('lib/action-context.lua'))
-local waypointHandler=assert(file:read('*a'):match('(context%.waypointRoute = function.-\n    end)'))
+local waypointHandler=assert(file:read('*a'):match('(context%.isWaypointRunner = function.-context%.waypointRoute = function.-\n    end)'))
 file:close()
 local context={movementAvailable=function() return true end,vars={},scopes={}}
 env.context=context
@@ -366,6 +366,37 @@ env.windower.ffxi.get_party=function()
 end
 env.windower.ffxi.get_player=function() return {id=1,name='Zulu',main_job='WAR'} end
 env.globals.ipc_job_info={Alpha={main_job='WAR'}}
+do
+    local party,player=env.windower.ffxi.get_party(),env.windower.ffxi.get_player()
+    local options={_current={}}
+    context.vars.waypoints_ex=options
+    context.me={is_party_leader=false}
+    context.selfMatches=function(selector)
+        return selector=='Alpha' or (type(selector)=='table' and selector[1]=='Alpha')
+    end
+    local function check(shared,override,runner,allowed,expected,routeRunner)
+        options.leader_only,options._current.leader_only,options.runner=shared,override,runner
+        options._current.runner=routeRunner
+        assert(context.isWaypointRunner()==allowed)
+        local scope=selectors.waypointScope(context,options,party,player,env.globals.ipc_job_info,options._current)
+        assert(table.concat(scope.names,',')==expected,table.concat(scope.names,','))
+    end
+    check(true,false,nil,true,'Alpha,Zulu')
+    check(false,true,nil,false,'Zulu')
+    check(true,nil,nil,false,'Zulu')
+    check(false,'true',nil,true,'Alpha,Zulu')
+    check(true,true,'Alpha',true,'Alpha')
+    check(false,false,{},false,'')
+    check(true,true,'leader',true,'Alpha','Alpha')
+    check(false,false,'Alpha',false,'Zulu','leader')
+    check(true,true,nil,true,'Alpha,Zulu',{'Alpha','Zulu'})
+    check(false,false,'Alpha',false,'',{})
+    check(false,false,'Alpha',true,'Alpha')
+    context.me.is_party_leader=true
+    check(false,true,nil,true,'Zulu')
+    context.me,context.selfMatches=nil,nil
+    print('PASS: route runner and leader_only overrides, empty arrays and shared fallback')
+end
 local hooks={duration=10,points={
     point(0,0,{onenter="record('unexpected')",onleave="record(runnerNames())"}),
     point(10,0,{passthrough=true,onenter={"record('bend')","record('enter')"},onleave="record('through')"}),

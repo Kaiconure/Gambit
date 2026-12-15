@@ -88,6 +88,9 @@ local function rosterKey(context)
         end
     end
     table.sort(rows)
+    -- A manual tank override can change primary_tank without changing the roster.
+    local tank = selectors.primaryTank(context)
+    rows[#rows+1] = tank and tank.name or ''
     return table.concat(rows, '\n')
 end
 

@@ -355,10 +355,20 @@ function selectors.partyRoster(context, party, player, jobsByName)
     return roster
 end
 
-function selectors.waypointScope(context, options, party, player, jobsByName)
+function selectors.waypointRunner(options, route)
+    if route and route.runner ~= nil then return route.runner end
+    return options and options.runner
+end
+
+function selectors.waypointLeaderOnly(options, route)
+    if route and type(route.leader_only) == 'boolean' then return route.leader_only end
+    return options and options.leader_only
+end
+
+function selectors.waypointScope(context, options, party, player, jobsByName, route)
     local roster = selectors.partyRoster(context, party, player, jobsByName)
-    local targets = options and options.runner
-    if targets == nil then targets = options and options.leader_only and 'leader' or '*' end
+    local targets = selectors.waypointRunner(options, route)
+    if targets == nil then targets = selectors.waypointLeaderOnly(options, route) and 'leader' or '*' end
     return {roster=roster,names=selectors.orderedNames(roster,targets,true)}
 end
 
@@ -522,6 +532,74 @@ function selectors.primaryTank(context)
         return (tonumber(a.id) or math.huge)<(tonumber(b.id) or math.huge)
     end)
     return candidates[1]
+end
+
+local function qualifies(levels, job, level)
+    local minimum = type(job) == 'string' and levels[job:upper()]
+    local actual = tonumber(level)
+    return minimum and actual and actual >= minimum
+end
+
+local function withinReach(provider, target, limit)
+    if not limit then return true end
+    -- Compare each provider to the recipient, not to the observing client.
+    if provider.x and provider.y and target.x and target.y then
+        local dx, dy = provider.x - target.x, provider.y - target.y
+        return dx*dx + dy*dy < limit*limit
+    end
+    -- Without shared coordinates retain the nominal owner. The local
+    -- distance check below still prevents an out-of-range cast.
+    return true
+end
+
+-- Assign the full roster before checking transient needs. A buff arriving
+-- on one client first must not shift everyone else's round-robin position.
+function selectors.coverage(context, options)
+    local levels = options and options.providers
+    assert(type(levels) == 'table', 'canPartyCover requires provider job levels')
+    local limit = options.max_distance
+    assert(limit == nil or (type(limit) == 'number' and limit > 0), 'max_distance must be positive')
+    local providers, recipients, assigned, eligible, handoffs = {}, {}, {}, {}, {}
+    local mine
+    for i=0,5 do
+        local member = context['p' .. i]
+        if member and member.valid_target and not member.is_dead
+            and (member.is_player or (member.is_trust and options.include_trusts)) then
+            if member.is_player and (qualifies(levels, member.main_job, member.main_job_level)
+                or qualifies(levels, member.sub_job, member.sub_job_level)) then
+                providers[#providers+1] = member
+                if options.self_target ~= false then eligible[member.id] = member end
+                if isSelf(context, member) then mine = member end
+            else
+                recipients[#recipients+1] = member
+                eligible[member.id] = member
+            end
+        end
+    end
+    if not mine then return assigned, eligible, handoffs end
+    local deferred = options.deferred
+    if eligible[mine.id] and not (deferred and deferred(mine, mine)) then assigned[mine.id] = true end
+    table.sort(providers, selectors.alphabetical)
+    table.sort(recipients, selectors.alphabetical)
+    for i, target in ipairs(recipients) do
+        local released = false
+        for offset=0,#providers-1 do
+            local owner = providers[(i-1+offset) % #providers + 1]
+            if withinReach(owner, target, limit) then
+                if deferred and deferred(owner, target) then
+                    released = true
+                else
+                    local distance = target.center_distance or target.distance
+                    if owner == mine and (not limit or (distance and distance < limit)) then
+                        assigned[target.id] = true
+                        if released then handoffs[target.id] = true end
+                    end
+                    break
+                end
+            end
+        end
+    end
+    return assigned, eligible, handoffs
 end
 
 -- Apply opt-in ordering once, after expansion, filtering and deterministic ordering.
