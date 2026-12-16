@@ -2975,9 +2975,22 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
     --------------------------------------------------------------------------------------
     --
+    -- Match target-processing's enemy selection. On multi-enemy fights
+    -- Windower's <bt> can still refer to the boss while <t> is an add.
+    context.skillchainTargetReady = function(id)
+        if not id then return false end
+        local target = windower.ffxi.get_mob_by_target('t')
+        if not target or target.spawn_type ~= SPAWN_TYPE_MOB then
+            target = windower.ffxi.get_mob_by_target('bt')
+        end
+        return target and target.id == id and target.valid_target and target.hpp ~= 0
+    end
+
     context.canUseWeaponSkill = function (...)
         -- Match the lower-level readiness check before resolving candidates.
         if context.player.vitals.tp < 1000 then return end
+        if context.vars.ws and context.vars.ws.execution_guard and
+            not context.skillchainTargetReady(context.bt and context.bt.id) then return end
         
         local weaponSkills = varargs({...})
         local abilities = windower.ffxi.get_abilities()
@@ -3592,6 +3605,36 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     --------------------------------------------------------------------------------------
+    -- Retries must stay responsive without repeating the same preparation
+    -- announcement on every evaluation. A completed WS ends the attempt.
+    context.prepareSkillchain = function(role)
+        local action, skill = context.action, context.weapon_skill
+        local id = context.bt and context.bt.id
+        local previous = action._skillchainNotice
+        local now = os.clock()
+        if previous and previous.id == id and previous.skill == skill.name and
+            previous.role == role and now < previous.expires then return end
+        action._skillchainNotice = {id=id, skill=skill.name, role=role, expires=now+8}
+        return context.logf('Preparing to %s SC with %s at %s...', role,
+            context._tblue(skill.name), context._tgreen(context.me.tp .. ' tp'))
+    end
+
+    context.useSkillchainWeaponSkill = function()
+        local guard = context.vars.ws.execution_guard
+        local id = context.bt and context.bt.id
+        local validate, targetId
+        if guard then
+            validate = function()
+                return context.skillchainTargetReady(id) and context.execute(guard)
+            end
+            if not validate() then return end
+            targetId = context.weapon_skill.targets.Self and context.me.id or id
+        end
+        local success, result = context.useWeaponSkill(nil, validate, nil, targetId)
+        if success then context.action._skillchainNotice = nil end
+        return success, result
+    end
+
     -- Find items in any of your bags
     context.findItem = function(item)
         context.item = inventory.find_item(item)

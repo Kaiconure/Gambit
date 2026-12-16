@@ -100,3 +100,58 @@ assert(not context.weaponSkillSpacingReady(3), 'A new WS defers starting another
 lastWeaponSkill[7]=nil
 assert(context.weaponSkillSpacingReady(3), 'Weapon skills on other targets do not affect spacing')
 print('PASS: opt-in WS spacing checks the current target before selecting an action')
+
+-- Run the real macros with an engaged add and a different Windower <bt>.
+local macrosFile=assert(io.open('actions/lib/macros/skillchaining.json'))
+local macros=require('./lib/jsonlua').parse(macrosFile:read('*a')).macros
+macrosFile:close()
+local factory=require('./lib/execution-factory')
+for _,name in ipairs({'skillchainTargetReady','prepareSkillchain','useSkillchainWeaponSkill'}) do
+    local code=assert(source:match('(context%.'..name..' = function.-\n    end)'))
+    local init=assert(loadstring(code));setfenv(init,env);init()
+end
+local boss={id=99,spawn_type=16,valid_target=true,hpp=80}
+live.id,live.spawn_type,live.name=7,16,'Volto Oscuro'
+local cursor,phase,logs=live,true,0
+env.SPAWN_TYPE_MOB=16
+env.windower.ffxi.get_mob_by_target=function(symbol)
+    if symbol=='t' then return cursor end
+    assert(symbol=='bt');return boss
+end
+context.action={}
+context.bt=live
+context.me.tp=1778
+context.vars.ws={execution_guard='phase'}
+context.execute=function(code) assert(code=='phase');return phase end
+context._tblue,context._tgreen=tostring,tostring
+context.logf=function() logs=logs+1 end
+skill.targets.Self=nil
+skill.name="Rudra's Storm"
+local function prepare() factory.execute(macros.open_skillchain[1],context) end
+local function dispatch() return factory.execute(macros.guarded_weapon_skill[1],context) end
+assert(context.canUseWeaponSkill(skill.name))
+prepare()
+for i=1,10 do
+    clock=clock+0.5
+    context.me.tp=context.me.tp+25
+    prepare()
+end
+assert(logs==1)
+angle=0
+local ok,addId=dispatch()
+assert(ok and addId==7 and sent==4)
+prepare()
+assert(logs==2)
+cursor=boss
+assert(not context.canUseWeaponSkill(skill.name) and not dispatch() and sent==4)
+cursor=live
+angle=90
+context.wait=function() angle=0;cursor=boss end
+assert(not dispatch() and sent==4)
+cursor,angle=live,90
+context.wait=function() angle=0;phase=false end
+assert(not dispatch() and sent==4)
+clock=clock+8
+prepare()
+assert(logs==3)
+print('PASS: guarded add targeting, stale target and phase rejection, and preparation retry suppression')

@@ -49,6 +49,8 @@ local function check(ages, expected, mode)
         local plan = env.vars.ws.multi_stage
         if plan and evaluate(plan.target_when) then
             selected[#selected+1] = plan.stages[1].open_for
+        elseif branch==plans[3] and evaluate(branch.precondition[1]) then
+            selected[#selected+1] = 'Savage Blade'
         end
     end
     assert(table.concat(selected, ',') == expected, expected)
@@ -58,16 +60,17 @@ local function check(ages, expected, mode)
     end
 end
 
-check({}, 'Fusion')
+check({}, 'Savage Blade')
 check({wind=1, fight=600}, 'Distortion')
-check({wind=26}, 'Fusion')
-check({wind=3, thunder=1}, 'Fusion')
+check({wind=26}, 'Savage Blade')
+check({wind=3, thunder=1}, 'Savage Blade')
 check({thunder=1, fight=600}, 'Gravitation')
 check({}, 'Distortion', 'wind')
-check({wind=1}, 'Fusion', 'unknown')
-local stages = plans[3].with_vars.ws.multi_stage.stages
-assert(stages[2].continue_from == 'Fusion' and stages[2].continue_to == 'Light I')
-assert(stages[3].continue_from == 'Light I' and stages[3].continue_to == 'Light II')
+check({wind=1}, 'Savage Blade', 'unknown')
+local fallback = plans[3].with_vars.ws.all_out_melee
+assert(plans[3].import=='ws/all-out-melee' and fallback.restricted_ws_only and fallback.min_tp==1000)
+assert(table.concat(fallback.restricted_ws, ',')=='Savage Blade')
+assert(table.concat(common.vars.ws.terminal_reset.on_skillchains, ',')=='Distortion,Gravitation')
 env.bt.name = 'Other'
 check({}, '')
 env.bt.name = 'Leshonn'
@@ -77,7 +80,13 @@ local function backup(tp, active, chain)
     env.partyUsingWeaponSkill = function() return active end
     return evaluate(plans[4].precondition[1])
 end
+assert(not backup(3000))
+env.encounter.ages={wind=1,thunder=1}
+assert(not backup(3000))
+env.encounter.ages={wind=1}
 assert(not backup(2499) and backup(2500))
+env.encounter.ages={thunder=1}
+assert(backup(2500))
 assert(not backup(3000, true) and not backup(3000, false, {}))
 assert(#slots['!black-magic-nuke'] == 0)
-print('PASS: Leshonn hand selection, late transitions, Light fallback, burst gates and stalled chain backup')
+print('PASS: Leshonn hand selection, late transitions, Savage Blade fallback, burst gates and single-hand backup')
