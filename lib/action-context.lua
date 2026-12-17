@@ -3046,7 +3046,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                         -- If this member is at or above the tp threshold, we will always end here.
                         -- We will return true if and only if the member is yourself.
                         if member.tp >= threshold then
-                            return member.is_me and member.tp >= min_tp
+                            return not not member.is_me and member.tp >= min_tp
                         end
                     end
                 end
@@ -3056,14 +3056,18 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
     --------------------------------------------------------------------------------------
     -- 
-    context.onWeaponSkills = function(on_ws_array)
+    context.onWeaponSkills = function(on_ws_array, tryAlternatives)
         if type(on_ws_array) == 'table' and #on_ws_array > 0 then
             if not context.skillchaining() then
                 for i = 1, #on_ws_array do
                     local entry = on_ws_array[i]
                     if entry and entry.use then
                         if context.partyUsingWeaponSkillMapped2(entry.party_using) then
-                            return context.isNextSkillchainer(entry.threshold, entry.participants) and context.canUseWeaponSkill(entry.use)
+                            local mine = context.isNextSkillchainer(entry.threshold, entry.participants)
+                            -- nil means nobody qualifies. False reserves the branch for
+                            -- another fighter or one still building TP above threshold.
+                            if not tryAlternatives then return mine and context.canUseWeaponSkill(entry.use) end
+                            if mine ~= nil then return mine and context.canUseWeaponSkill(entry.use) or false end
                         end
                     end
                 end
@@ -3224,6 +3228,11 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             -- SC reactions. This is why we have a sequence of different opener WS's and how to close them.            
             if party_using_weapon_skill and not skillchaining then
                 stage = stage_meta[2]
+
+                if stage and stage.restart_on_ws then
+                    local recovery = context.onWeaponSkills(stage.restart_on_ws, true)
+                    if recovery ~= nil then return recovery and 2 end
+                end
 
                 return 
                     stage and

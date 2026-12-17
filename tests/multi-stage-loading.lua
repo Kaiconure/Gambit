@@ -68,7 +68,7 @@ for index,selector in ipairs(configured) do
 end
 print('PASS: real nested import loader preserves multi-stage preset and loading action order')
 
-for _,name in ipairs({'four-part-light','wind-earth-forever','light','light-light','three-part-darkness','four-part-darkness'}) do
+for _,name in ipairs({'four-part-light','wind-earth-forever','tier2-forever','light','light-light','three-part-darkness','four-part-darkness'}) do
     local path='ws/staged/'..name
     documents[path]=readJson('settings/namespaces/_base/actions/lib/'..path..'.json')
     local layout={battle={{import=path}}}
@@ -93,7 +93,10 @@ for _,action in ipairs(layout.battle) do
     local opener=stage.stages[1].open_for
     local prefs=table.concat(stage.preferred_weapon_skills,',')
     local preset=private.multi_stage_settings.default
-    if opener=='Detonation' then
+    if opener=='Gravitation' then
+        assert(stage.stages[1].allow_restart and stage.preferred_weapon_skills[1]=='Tachi: Jinpu')
+        assert(preset.stage_participants['1'][1]=='WAR' and preset.stage_participants['5'][1]=='THF')
+    elseif opener=='Detonation' then
         assert(stage.preferred_weapon_skills[1]=='Tachi: Jinpu' and not prefs:find('Goten'))
         local expected=documents['ws/staged/wind-earth-forever'].actions[2].with_vars.ws.multi_stage_settings.default
         assert(preset.participant_shuffle==expected.participant_shuffle)
@@ -107,7 +110,8 @@ for _,action in ipairs(layout.battle) do
     end
     seen[opener]=action._variableScope
 end
-assert(seen.Fusion and seen.Detonation and seen.Fusion~=seen.Detonation)
+local continuous=seen.Gravitation or seen.Detonation
+assert(seen.Fusion and continuous and seen.Fusion~=continuous)
 for _,action in ipairs(layout.loading) do
     if action.name=='multi-stage-compile' then
         local opener=get(action).multi_stage.stages[1].open_for

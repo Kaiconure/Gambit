@@ -108,6 +108,33 @@ Closing still requires enough TP in time, and another ready participant
 can take the turn according to normal priority. Later stages already
 allow consecutive turns.
 
+## Recovering from a late weapon skill
+
+Set `allow_restart` on an `open_for` stage to let the party build a chain
+from a weapon skill that landed without forming one. It defaults to `false`.
+
+```json
+{
+  "stages": [
+    { "open_for": "Gravitation", "allow_restart": true, "include_self": ["SAM"] },
+    { "continue_from": "Gravitation", "continue_to": "Fragmentation" },
+    { "continue_from": "Fragmentation", "continue_to": "Distortion" },
+    { "continue_from": "Distortion", "continue_to": "Fusion" },
+    { "continue_from": "Fusion", "continue_to": "Gravitation" }
+  ]
+}
+```
+
+Fresh openings still target Gravitation. During a bare weapon skill window,
+Gambit tries each distinct `continue_from` in declaration order. It uses
+stage 2 participants, their known weapon skills and the usual TP threshold.
+Numbered `2.x` rules apply only to the original opening. Once a fighter
+reaches the threshold, the party reserves that option while the fighter
+builds enough TP. When a chain forms, its normal continuation takes over.
+
+A miss creates no new opening. If nobody can close the active weapon skill,
+the usual window expiration and `restart_delay` still govern the next opener.
+
 ## Protected participants
 
 Prefix a participant selector or character name with `!` to protect its matches

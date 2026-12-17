@@ -90,6 +90,38 @@ end
 
 -----------------------------------------------------------------------------------------
 --
+-- A landed WS need not be one this party would deliberately open with.
+-- Keep recovery out of the opener pairing and readiness checks below.
+local function buildRestartOptions(config, known, closerParticipants)
+    local stages = config.stages
+    local opening = stages[1].open_for:lower()
+    local threshold = math.clamp(tonumber(stages[2].threshold) or tonumber(config.threshold) or 800, 0, 1000)
+    local seen, entries = {}, {}
+    for i = 3, #stages do
+        local stage = stages[i]
+        local name = type(stage) == 'table' and stage.continue_from
+        local key = type(name) == 'string' and name:lower()
+        if key and not seen[key] then
+            seen[key] = true
+            local options = skillchain_helper.find_skillchain_openings(name)
+            for j, group in ipairs(options and options.groupings or {}) do
+                -- Numbered 2.x overrides belong only to the original opening.
+                local index = key == opening and j or nil
+                local use = skillchain_helper.filter_weapon_skills(group.close_with,
+                    known, config.preferred_weapon_skills, config.blocked_weapon_skills)
+                entries[#entries+1] = {
+                    chain = name,
+                    party_using = string_array_to_map(group.open_with),
+                    participants = closerParticipants(index),
+                    threshold = threshold,
+                    use = use or {}
+                }
+            end
+        end
+    end
+    return entries
+end
+
 local function setup_multi_stage_openers(multi_stage, known_weapon_skills)
     local stage_meta = multi_stage and multi_stage.stages or {}
 
@@ -130,9 +162,8 @@ local function setup_multi_stage_openers(multi_stage, known_weapon_skills)
                     stage2.exclusions = stage2.exclusions or {}
                     stage2.generated = true
 
-                    for group_i, group in ipairs(sequences.groupings) do
-
-                        local sub_stage = '2.%d':format(group_i)
+                    local function closerParticipants(group_i)
+                        local sub_stage = group_i and '2.%d':format(group_i)
                         local participants = nil
 
                         -- If automatic participant shuffling is enabled and an explicit participant list for this stage hasn't 
@@ -151,10 +182,17 @@ local function setup_multi_stage_openers(multi_stage, known_weapon_skills)
                             participants = multi_stage.stage_participants[sub_stage] or multi_stage.stage_participants['2'] or stage2.participants or multi_stage.participants
                         end
                         
-                        participants = process_multi_stage_exclusions(stage2.exclusions, participants, group_i)
+                        if group_i then
+                            participants = process_multi_stage_exclusions(stage2.exclusions, participants, group_i)
+                        end
                         participants = process_multi_stage_exclusions(multi_stage.exclusions, participants, 2)
-                        participants = process_multi_stage_exclusions(multi_stage.exclusions, participants, tonumber(sub_stage))
+                        if sub_stage then
+                            participants = process_multi_stage_exclusions(multi_stage.exclusions, participants, tonumber(sub_stage))
+                        end
+                        return participants
+                    end
 
+                    for group_i, group in ipairs(sequences.groupings) do
                         local party_using = skillchain_helper.filter_weapon_skills(group.open_with)
                         if party_using then
                             local use = skillchain_helper.filter_weapon_skills(group.close_with, 
@@ -165,10 +203,14 @@ local function setup_multi_stage_openers(multi_stage, known_weapon_skills)
                             table.insert(stage2.on_ws, {
                                 party_using = party_using,
                                 use = use or {'--'},
-                                participants = participants,
+                                participants = closerParticipants(group_i),
                                 threshold = stage2.threshold or multi_stage.threshold
                             })
                         end                        
+                    end
+
+                    if stage1.allow_restart == true then
+                        stage2.restart_on_ws = buildRestartOptions(multi_stage, known_weapon_skills, closerParticipants)
                     end
 
                     if #stage2.on_ws == 0 then
@@ -552,6 +594,10 @@ function compile_multi_stage(multi_stage, capabilityTemplate)
     for i, stage in ipairs(stage_meta) do
         local role = template.stages[i]
         if i == 2 then
+            for j, entry in ipairs(stage.restart_on_ws or {}) do
+                local candidate = role.restart_on_ws[j]
+                entry.participants = capabilities.filter(entry.participants, candidate.use, skillchain_helper)
+            end
             local kept, removedOpeners, keptOpeners = {}, {}, {}
             local required, seenSkills = {}, {}
             for j, entry in ipairs(stage.on_ws or {}) do
