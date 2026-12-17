@@ -2975,9 +2975,22 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
     --------------------------------------------------------------------------------------
     --
+    -- Match target-processing's enemy selection. On multi-enemy fights
+    -- Windower's <bt> can still refer to the boss while <t> is an add.
+    context.skillchainTargetReady = function(id)
+        if not id then return false end
+        local target = windower.ffxi.get_mob_by_target('t')
+        if not target or target.spawn_type ~= SPAWN_TYPE_MOB then
+            target = windower.ffxi.get_mob_by_target('bt')
+        end
+        return target and target.id == id and target.valid_target and target.hpp ~= 0
+    end
+
     context.canUseWeaponSkill = function (...)
         -- Match the lower-level readiness check before resolving candidates.
         if context.player.vitals.tp < 1000 then return end
+        if context.vars.ws and context.vars.ws.execution_guard and
+            not context.skillchainTargetReady(context.bt and context.bt.id) then return end
         
         local weaponSkills = varargs({...})
         local abilities = windower.ffxi.get_abilities()
@@ -3033,7 +3046,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                         -- If this member is at or above the tp threshold, we will always end here.
                         -- We will return true if and only if the member is yourself.
                         if member.tp >= threshold then
-                            return member.is_me and member.tp >= min_tp
+                            return not not member.is_me and member.tp >= min_tp
                         end
                     end
                 end
@@ -3043,14 +3056,18 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
     --------------------------------------------------------------------------------------
     -- 
-    context.onWeaponSkills = function(on_ws_array)
+    context.onWeaponSkills = function(on_ws_array, tryAlternatives)
         if type(on_ws_array) == 'table' and #on_ws_array > 0 then
             if not context.skillchaining() then
                 for i = 1, #on_ws_array do
                     local entry = on_ws_array[i]
                     if entry and entry.use then
                         if context.partyUsingWeaponSkillMapped2(entry.party_using) then
-                            return context.isNextSkillchainer(entry.threshold, entry.participants) and context.canUseWeaponSkill(entry.use)
+                            local mine = context.isNextSkillchainer(entry.threshold, entry.participants)
+                            -- nil means nobody qualifies. False reserves the branch for
+                            -- another fighter or one still building TP above threshold.
+                            if not tryAlternatives then return mine and context.canUseWeaponSkill(entry.use) end
+                            if mine ~= nil then return mine and context.canUseWeaponSkill(entry.use) or false end
                         end
                     end
                 end
@@ -3211,6 +3228,11 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             -- SC reactions. This is why we have a sequence of different opener WS's and how to close them.            
             if party_using_weapon_skill and not skillchaining then
                 stage = stage_meta[2]
+
+                if stage and stage.restart_on_ws then
+                    local recovery = context.onWeaponSkills(stage.restart_on_ws, true)
+                    if recovery ~= nil then return recovery and 2 end
+                end
 
                 return 
                     stage and
@@ -3592,6 +3614,36 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     --------------------------------------------------------------------------------------
+    -- Retries must stay responsive without repeating the same preparation
+    -- announcement on every evaluation. A completed WS ends the attempt.
+    context.prepareSkillchain = function(role)
+        local action, skill = context.action, context.weapon_skill
+        local id = context.bt and context.bt.id
+        local previous = action._skillchainNotice
+        local now = os.clock()
+        if previous and previous.id == id and previous.skill == skill.name and
+            previous.role == role and now < previous.expires then return end
+        action._skillchainNotice = {id=id, skill=skill.name, role=role, expires=now+8}
+        return context.logf('Preparing to %s SC with %s at %s...', role,
+            context._tblue(skill.name), context._tgreen(context.me.tp .. ' tp'))
+    end
+
+    context.useSkillchainWeaponSkill = function()
+        local guard = context.vars.ws.execution_guard
+        local id = context.bt and context.bt.id
+        local validate, targetId
+        if guard then
+            validate = function()
+                return context.skillchainTargetReady(id) and context.execute(guard)
+            end
+            if not validate() then return end
+            targetId = context.weapon_skill.targets.Self and context.me.id or id
+        end
+        local success, result = context.useWeaponSkill(nil, validate, nil, targetId)
+        if success then context.action._skillchainNotice = nil end
+        return success, result
+    end
+
     -- Find items in any of your bags
     context.findItem = function(item)
         context.item = inventory.find_item(item)

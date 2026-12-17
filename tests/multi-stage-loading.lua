@@ -68,7 +68,7 @@ for index,selector in ipairs(configured) do
 end
 print('PASS: real nested import loader preserves multi-stage preset and loading action order')
 
-for _,name in ipairs({'four-part-light','wind-earth-forever','light','light-light','three-part-darkness','four-part-darkness'}) do
+for _,name in ipairs({'four-part-light','wind-earth-forever','tier2-forever','light','light-light','three-part-darkness','four-part-darkness'}) do
     local path='ws/staged/'..name
     documents[path]=readJson('settings/namespaces/_base/actions/lib/'..path..'.json')
     local layout={battle={{import=path}}}
@@ -93,7 +93,10 @@ for _,action in ipairs(layout.battle) do
     local opener=stage.stages[1].open_for
     local prefs=table.concat(stage.preferred_weapon_skills,',')
     local preset=private.multi_stage_settings.default
-    if opener=='Detonation' then
+    if opener=='Gravitation' then
+        assert(stage.stages[1].allow_restart and stage.preferred_weapon_skills[1]=='Tachi: Jinpu')
+        assert(preset.stage_participants['1'][1]=='WAR' and preset.stage_participants['5'][1]=='THF')
+    elseif opener=='Detonation' then
         assert(stage.preferred_weapon_skills[1]=='Tachi: Jinpu' and not prefs:find('Goten'))
         local expected=documents['ws/staged/wind-earth-forever'].actions[2].with_vars.ws.multi_stage_settings.default
         assert(preset.participant_shuffle==expected.participant_shuffle)
@@ -107,7 +110,8 @@ for _,action in ipairs(layout.battle) do
     end
     seen[opener]=action._variableScope
 end
-assert(seen.Fusion and seen.Detonation and seen.Fusion~=seen.Detonation)
+local continuous=seen.Gravitation or seen.Detonation
+assert(seen.Fusion and continuous and seen.Fusion~=continuous)
 for _,action in ipairs(layout.loading) do
     if action.name=='multi-stage-compile' then
         local opener=get(action).multi_stage.stages[1].open_for
@@ -139,3 +143,66 @@ local darkness={battle={{import='ws/staged/four-part-darkness'}},vars=tolba.vars
 load('Tester',darkness,player,'entry')
 assert(table.concat(scoped(darkness)(darkness.battle[1]).multi_stage.participants,',')=='SAM,fighter,RDM')
 print('PASS: scoped presets preserve Mamool exclusions, Sortie A ordering and Tolba participants')
+
+-- Load the actual nested hooks and check the same guards used at WS dispatch.
+local cod=readJson('settings/namespaces/boss/_cod/actions/lib/common/common.json')
+documents['ws/all-out-melee']=readJson('settings/namespaces/_base/actions/lib/ws/all-out-melee.json')
+local factory=require('./lib/execution-factory')
+local function codBranches(experiment)
+    local layout={battle={{slot='ws-main'}},vars=copy(cod.vars),contributions={}}
+    for _,entry in ipairs(copy(cod.contributions)) do
+        if entry.slot=='cod-ws-normal' and experiment then
+            entry.actions={{import='ws/staged/four-part-light'}}
+        end
+        if entry.slot:find('ws-',1,true) then table.insert(layout.contributions,entry) end
+    end
+    load('Tester',layout,player,'entry')
+    local resolve=scoped(layout)
+    local branches={}
+    for _,action in ipairs(layout.battle) do
+        local ws=resolve(action)
+        local phase=assert(ws.execution_guard:match("== '([^']+)'"))
+        local gate=assert(preconditions.collect(action)[1]).expression
+        assert(gate=='execute(vars.ws.execution_guard)')
+        if experiment and phase=='normal' then
+            assert(not ws.multi_stage.disabled and ws.multi_stage.stages[1].open_for=='Fusion')
+        else
+            local melee=ws.all_out_melee
+            assert(not melee.disabled and melee.min_tp==1000 and melee.ws_spacing==0)
+            assert(melee.restricted_ws_only and table.concat(melee.restricted_ws,',')=='Savage Blade')
+        end
+        branches[phase]=ws
+    end
+    assert(branches.normal and branches['red-eye'])
+    return branches
+end
+local branches=codBranches(false)
+local ctx={vars={cod=copy(cod.vars.cod)},scopes={zone=1},time=100}
+ctx.executeLua=function(code) return factory.executeLua(code,ctx) end
+local function check(target,surge,expected)
+    ctx.bt,ctx.vars.cod.surge=target,surge
+    for phase,ws in pairs(branches) do
+        assert(factory.execute(ws.execution_guard,ctx)==(phase==expected))
+    end
+end
+local boss,add={name='Cloud of Darkness',id=10},{name='Volto Oscuro',id=20}
+local surge={boss=10,scope=1,active=true}
+check(boss,nil,'normal')
+check(boss,surge,nil)
+check(add,surge,'normal')
+surge.result='takes_magic'
+check(boss,surge,nil)
+check(add,surge,'normal')
+surge.result='absorbs_magic'
+check(boss,surge,'red-eye')
+check(add,surge,'normal')
+check(nil,surge,nil)
+check({name='Other'},surge,nil)
+surge.active,surge.recover_until=false,104
+check(boss,surge,nil)
+ctx.time=104
+check(boss,surge,'normal')
+surge.active,surge.scope=true,2
+check(boss,surge,'normal')
+codBranches(true)
+print('PASS: Cloud of Darkness phase routing, add targeting, recovery and independent skillchain replacement')

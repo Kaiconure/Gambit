@@ -30,17 +30,17 @@
       "(me.tp >= 1800 and canUseAbility('Sekkanoki')) or (vars.ws.physical_by_name[weapon_skill.name] and alignedRear() and canUseAbility('Sneak Attack')) or (vars.ws.pre_ws_abilities and canUseAbility(vars.ws.pre_ws_abilities)) or 1 == 1"
     ],
     "close_skillchain": [
-      "logf('Preparing to close SC with %s at %s...', _tblue(weapon_skill.name), _tgreen(me.tp .. ' tp'))",
+      "prepareSkillchain('close')",
       "(not vars.ws.execution_guard or execute(vars.ws.execution_guard)) and waitSkillchainWithAbility() and (not vars.ws.execution_guard or execute(vars.ws.execution_guard)) and useAbility(me)",
       "$macro:guarded_weapon_skill"
     ],
     "open_skillchain": [
-      "logf('Preparing to open SC with %s at %s...', _tblue(weapon_skill.name), _tgreen(me.tp .. ' tp'))",
+      "prepareSkillchain('open')",
       "(not vars.ws.execution_guard or execute(vars.ws.execution_guard)) and recastReady(ability_recast) and useAbility() and wait(0.5)",
       "$macro:guarded_weapon_skill"
     ],
     "guarded_weapon_skill": [
-      "(function() local guard = vars.ws.execution_guard; if not guard then return useWeaponSkill() end; if not execute(guard) then return end; local id = bt and bt.id; return useWeaponSkill(nil, function() local target = getMobByTarget('bt'); return target and target.id == id and execute(guard) end, nil, weapon_skill.targets.Self and me.id or id) end)()"
+      "useSkillchainWeaponSkill()"
     ],
     "use_weapon_skill": ["useWeaponSkill()"],
     "check_using_ws": ["(partyUsingWeaponSkill2)"],

@@ -567,3 +567,53 @@ local manual={participants={'Alpha'},stages={{use={'Upheaval'},include_self=true
     {on_ws={{party_using={'Upheaval'},use={'Savage Blade'},include_self=false}}}}}
 assert(not solo.isNextMultiStageOpener(manual))
 print('PASS: opener self-closing selectors, subjob refresh, readiness and explicit overrides')
+
+-- A late WS isn't necessarily in the deliberate opener list. Alpha can
+-- recover Fusion, Beta can recover Distortion. Both see the same roster.
+local recoverable={participants={'Alpha','Beta'},threshold=700,
+    stages={{open_for='Gravitation',allow_restart=true},
+        {continue_from='Gravitation',continue_to='Distortion'},
+        {continue_from='Distortion',continue_to='Fusion'},
+        {continue_from='Fusion',continue_to='Gravitation'}}}
+env.skillchain_helper.find_skillchain_openings=function(chain)
+    local opening=chain=='Gravitation' and 'upheaval' or 'late ws'
+    local closing=chain=='Fusion' and 'upheaval' or 'savage blade'
+    return {all_openers={opening},groupings={{open_with={opening},close_with={closing}}}}
+end
+capabilities.apply('Alpha','1')
+capabilities.apply('Beta','2')
+local function client(name,id,config)
+    env.windower.ffxi.get_player=function() return {name=name} end
+    env.windower.ffxi.get_abilities=function() return {weapon_skills={id}} end
+    local c=context(name)
+    local plan=values.copy(config)
+    c.compileMultiStage(plan)
+    return c,plan
+end
+local first,p1=client('Alpha',1,recoverable)
+assert(first.isNextMultiStageOpener(p1) and first.weapon_skill.name=='upheaval')
+local second,p2=client('Beta',2,recoverable)
+first.trigger,second.trigger='late ws','late ws'
+assert(not first.isNextMultiStageCloser(p1))
+assert(second.isNextMultiStageCloser(p2) and second.weapon_skill.name=='Savage Blade')
+first.pinfo.Beta.tp,second.me.tp=700,700
+assert(not first.isNextMultiStageCloser(p1) and not second.isNextMultiStageCloser(p2))
+first.pinfo.Beta.tp,second.me.tp=699,699
+assert(first.isNextMultiStageCloser(p1) and first.weapon_skill.name=='upheaval')
+assert(not second.isNextMultiStageCloser(p2))
+second.me.tp=1000
+second.chain='Fusion'
+assert(second.isNextMultiStager(p2)==5, 'An active chain must win over recovery')
+first.trigger='unknown'
+assert(not first.isNextMultiStageCloser(p1))
+local disabled=values.copy(recoverable)
+disabled.stages[1].allow_restart=false
+local legacy,old=client('Alpha',1,disabled)
+legacy.trigger='late ws'
+assert(not old.stages[2].restart_on_ws and not legacy.isNextMultiStageCloser(old))
+local reversed=values.copy(recoverable)
+reversed.stages[3],reversed.stages[4]=reversed.stages[4],reversed.stages[3]
+local alternate,plan=client('Alpha',1,reversed)
+alternate.trigger='late ws'
+assert(alternate.isNextMultiStageCloser(plan) and alternate.weapon_skill.name=='upheaval')
+print('PASS: opt-in WS recovery follows continuation order, shared capabilities and TP reservations')

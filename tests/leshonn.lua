@@ -30,7 +30,7 @@ local plans = slots['!ws-main']
 local bursts = loadProfile('actions/lib/nukes/leshonn').actions
 local hand = loadProfile('actions/lib/setup/leshonn-tracker').vars['^leshonn']
 local env = {
-    vars={leshonn=hand}, bt={name='Leshonn', id=1}, min=math.min,
+    vars={leshonn=hand}, bt={name='Leshonn', id=1, hpp=100}, min=math.min,
     encounters={}, encounter={}, me={}, mob_time=600
 }
 local function evaluate(code)
@@ -39,6 +39,13 @@ end
 env.execute = evaluate
 env.executeLua = function(code, ...) return factory.executeLua(code, env, ...) end
 env.encounters.evaluate = function(_, name) return evaluate(hand.tracker.conditions[name]) end
+require('./lib/ux/panel-context').attach(env)
+local row = hand.panel[1]
+local labels = {
+    Distortion='Wind / Distortion / Blizzard',
+    Gravitation='Thunder / Gravitation / Stone',
+    ['Savage Blade']='Both or unknown / Savage Blade'
+}
 
 local function check(ages, expected, mode)
     hand.mode = mode or 'auto'
@@ -49,35 +56,59 @@ local function check(ages, expected, mode)
         local plan = env.vars.ws.multi_stage
         if plan and evaluate(plan.target_when) then
             selected[#selected+1] = plan.stages[1].open_for
+        elseif branch==plans[3] and evaluate(branch.precondition[1]) then
+            selected[#selected+1] = 'Savage Blade'
         end
     end
     assert(table.concat(selected, ',') == expected, expected)
+    assert((not not evaluate(row.show_when)) == (expected ~= ''))
+    if expected ~= '' then
+        local display = evaluate(row.expression):gsub('\\cs%([^)]*%)', ''):gsub('\\cr', '')
+        assert(display == labels[expected] .. (mode and ' [manual]' or ''), display)
+    end
     for _, branch in ipairs(bursts) do
         local chain = branch.with_vars.black_magic_burst.skillchains[1]
         assert((not not evaluate(branch.precondition[1])) == (chain == expected))
     end
 end
 
-check({}, 'Fusion')
+check({}, 'Savage Blade')
 check({wind=1, fight=600}, 'Distortion')
-check({wind=26}, 'Fusion')
-check({wind=3, thunder=1}, 'Fusion')
+check({wind=15}, 'Distortion')
+check({wind=16}, 'Savage Blade')
+check({wind=15, thunder=1}, 'Savage Blade')
+check({wind=16, thunder=1}, 'Gravitation')
+check({wind=1, thunder=16}, 'Distortion')
+env.mob_time=4
+check({wind=5, thunder=1}, 'Gravitation')
+env.mob_time=600
+check({wind=3, thunder=1}, 'Savage Blade')
 check({thunder=1, fight=600}, 'Gravitation')
 check({}, 'Distortion', 'wind')
-check({wind=1}, 'Fusion', 'unknown')
-local stages = plans[3].with_vars.ws.multi_stage.stages
-assert(stages[2].continue_from == 'Fusion' and stages[2].continue_to == 'Light I')
-assert(stages[3].continue_from == 'Light I' and stages[3].continue_to == 'Light II')
+check({wind=1}, 'Savage Blade', 'unknown')
+local fallback = plans[3].with_vars.ws.all_out_melee
+assert(plans[3].import=='ws/all-out-melee' and fallback.restricted_ws_only and fallback.min_tp==1000)
+assert(table.concat(fallback.restricted_ws, ',')=='Savage Blade')
+assert(table.concat(common.vars.ws.terminal_reset.on_skillchains, ',')=='Distortion,Gravitation')
 env.bt.name = 'Other'
 check({}, '')
 env.bt.name = 'Leshonn'
+env.bt.hpp = 0
+assert(not evaluate(row.show_when))
+env.bt.hpp = 100
 env.vars.ws = plans[4].with_vars.ws
 local function backup(tp, active, chain)
     env.me.tp, env.skillchain = tp, chain
     env.partyUsingWeaponSkill = function() return active end
     return evaluate(plans[4].precondition[1])
 end
+assert(not backup(3000))
+env.encounter.ages={wind=1,thunder=1}
+assert(not backup(3000))
+env.encounter.ages={wind=1}
 assert(not backup(2499) and backup(2500))
+env.encounter.ages={thunder=1}
+assert(backup(2500))
 assert(not backup(3000, true) and not backup(3000, false, {}))
 assert(#slots['!black-magic-nuke'] == 0)
-print('PASS: Leshonn hand selection, late transitions, Light fallback, burst gates and stalled chain backup')
+print('PASS: Leshonn hand selection, late transitions, Savage Blade fallback, burst gates and single-hand backup')

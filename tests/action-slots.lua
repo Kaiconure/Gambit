@@ -720,7 +720,7 @@ for _,policy in ipairs({'_base','boss/_normal','battle','sortie/a','sortie/b','s
    if isFighter or job=='RDM' then expected[#expected+1]='all_out_ws()' end
   elseif policy=='sortie/leshonn' then
    if isFighter then
-    expected={'ws/multi-stage','ws/multi-stage','ws/multi-stage','all_out_ws()'}
+    expected={'ws/multi-stage','ws/multi-stage','all_out_ws()','all_out_ws()'}
    end
   elseif isFighter then
    if policy=='sortie/a' then expected[#expected+1]='ws/multi-stage'
