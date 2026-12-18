@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.9.5'
+__version = '1.0.9.6'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -53,6 +53,7 @@ images = require('images')
 
 skillchain_helper = require('lib/skillchain-helper')
 local selfSpellState = require('./lib/self-spell-state')
+local luopan = require('./lib/luopan')
 local actionWait = require('./lib/action-wait')
 local contextSend = require('./lib/context-send')
 local partyAggro = require('./lib/party-aggro')
@@ -391,6 +392,7 @@ windower.register_event('prerender', function()
     keyBroadcast.tick(windower,now)
     if configurePartyAggro() then partyAggro.tick(windower, now, os.time(), partyInfo) end
     selfSpellState.expire(actionStateManager,globals,now)
+    luopan.tick(windower.ffxi,now)
     if globals.isRangedAttacking and not actionStateManager:getRangedAttack() then
         globals.isRangedAttacking = false
     end
@@ -445,6 +447,7 @@ end)
 ---------------------------------------------------------------------
 -- Zoned
 windower.register_event('zone change', function(zone_id)
+    luopan.reset()
     if not zone_id then
         return
     end
@@ -600,8 +603,14 @@ windower.register_event('load', function()
         externalEnemyActions=true,
         externalSelfSpells=true,
         externalSelfResults=true,
-        observeSelfResult=function(observation) selfActionState.apply(observation,actionStateManager,globals) end,
-        observeSelfSpell=function(observation) selfSpellState.apply(observation,actionStateManager,globals) end,
+        observeSelfResult=function(observation)
+            selfActionState.apply(observation,actionStateManager,globals)
+            luopan.observe(observation,windower.ffxi,os.clock())
+        end,
+        observeSelfSpell=function(observation)
+            selfSpellState.apply(observation,actionStateManager,globals)
+            luopan.observe(observation,windower.ffxi,os.clock())
+        end,
         afterSelfSpell=reportSelfSpellObservation,
         observeEnemy=function(observation)
             actionStateManager:observeEnemyAction(observation)
@@ -804,6 +813,7 @@ windower.register_event('login', function ()
 end)
 
 windower.register_event('logout', function()
+    luopan.reset()
     keyBroadcast.reset()
     actionStateManager:clearSkillchainTracking()
     actionStateManager:clearEnemyActionsInProgress()
@@ -911,6 +921,7 @@ end)
 ---------------------------------------------------------------------
 -- Job change
 windower.register_event('job change', function()
+    luopan.reset()
     if 
         not windower or
         not windower.ffxi

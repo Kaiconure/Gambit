@@ -189,6 +189,13 @@ end
 
 
 -----------------------------------------------------------------------------------------
+local function actionMode(actionType)
+    if actionType == 'idle' or actionType == 'pull' or actionType == 'idle_battle' then
+        return 'idle/pull'
+    end
+    return actionType or 'init'
+end
+
 -- Sets the action type being executed, used to track how long we're in a type
 state_manager.setActionType = function (self, newType)
     
@@ -201,39 +208,8 @@ state_manager.setActionType = function (self, newType)
     end
     
     if self.actionType ~= newType and newType ~= nil then
-        local isInit = self.actionType == nil
-        local isResting = self.actionType == 'resting'
-        local isEvent = self.actionType == 'event'
-        local isDead = self.actionType == 'dead'
-        local isIdlePull = (self.actionType == 'idle' or self.actionType == 'pull' or self.actionType == 'idle_battle')
-        local isBattle = (self.actionType == 'battle')
-        local isMounted = (self.actionType == 'mounted')
-        local isLoading = self.actionType == 'loading'
-
-        local isNewTypeResting = newType == 'resting'
-        local isNewTypeEvent = newType == 'event'
-        local isNewTypeDead = newType == 'dead'
-        local isNewTypeIdlePull = newType == 'idle' or newType == 'pull' or newType == 'idle_battle'
-        local isNewTypeBattle = newType == 'battle'
-        local isNewTypeMounted = newType == 'mounted'
-        local isNewTypeLoading = newType == 'loading'
-
-        local mode = (isInit and 'init')
-            or (isResting and 'resting')
-            or (isEvent and 'event')
-            or (isDead and 'dead')
-            or (isIdlePull and 'idle/pull')
-            or (isBattle and 'battle')
-            or (isMounted and 'mounted')
-            or (isLoading and 'loading')
-
-        local newMode = (isNewTypeResting and 'resting')
-            or (isNewTypeEvent and 'event')
-            or (isNewTypeDead and 'dead')
-            or (isNewTypeIdlePull and 'idle/pull')
-            or (isNewTypeBattle and 'battle')
-            or (isNewTypeMounted and 'mounted')
-            or (isNewTypeLoading and 'loading')
+        local mode = actionMode(self.actionType)
+        local newMode = actionMode(newType)
 
         -- Only reset time if we're changing state
         if mode ~= newMode then
@@ -274,8 +250,12 @@ state_manager.setActionType = function (self, newType)
 end
 
 -----------------------------------------------------------------------------------------
--- Return how long we've been in the current action type
-state_manager.elapsedTimeInType = function (self)
+-- Contexts are built before the scheduler commits a transition. Functions
+-- observe the current mode without starting one of their own.
+state_manager.elapsedTimeInType = function (self, actionType)
+    if actionType and actionType ~= 'function' and actionMode(actionType) ~= actionMode(self.actionType) then
+        return 0
+    end
     return os.clock() - (self.actionTypeStartTime or 0)
 end
 

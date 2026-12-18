@@ -37,6 +37,19 @@ local block=assert(source:match('(local function alignmentPositionMatches.-)    
 local context={action={},battleScope=1,movementAvailable=function() return true end}
 local mob={id=1,x=0,y=0,heading=0,valid_target=true,hpp=100}
 local me={x=1,y=0}
+do
+    local xy=assert(source:match('(context_makeXYDO = function.-)\nend'))
+    local distance=assert(source:match('(context%.distanceBetween = function.-)context%.distanceInRange ='))
+    local env=setmetatable({context=context,windower={ffxi={get_mob_by_target=function()return me end}}},{__index=_G})
+    setfenv(assert(loadstring(xy..'\nend\n'..distance)),env)()
+    local other={id=2,x=-3,y=4,z=100,model_size=2}
+    assert(context.distanceBetween(mob,other)==5)
+    assert(context.distanceBetween(other,{x=0,y=0})==5)
+    assert(context.distanceBetween({x=1,y=2},{x=1,y=2})==0)
+    assert(context.distanceBetween(nil,mob)==nil and context.distanceBetween(mob,{x=1})==nil)
+    assert(context.distanceBetween({x='3',y=4},mob)==nil)
+    assert(context.distanceTo(4,4)==5 and context.distanceTo(mob)==1)
+end
 local clock=0
 local attempts={}
 local mode='fallback'

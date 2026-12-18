@@ -148,7 +148,60 @@ also clears when the target leaves the roster or you change zones. Gambit
 collects and shares observations even when enhanced aggro filtering is
 off or paused.
 
+## Luopan tracking
+
+Gambit records Blaze of Glory and Widened Compass when a Geo spell starts
+and applies that snapshot to the Luopan on successful completion. Manual
+casts and abilities use the same event tracking as automated ones. Ecliptic
+Attrition, Lasting Emanation and Dematerialize are recorded on successful use.
+Dematerialize uses the ability resource duration (normally 60 seconds).
+Life Cycle restores HP and does not change the dismissal delay.
+
+| Context function | Result |
+| --- | --- |
+| `luopanRadius()` | Configured horizontal radius in yalms, or `nil` without a pet |
+| `luopanEnhanced()` | Whether the current Luopan has any tracked enhancement |
+| `luopanHasEnhancement('Blaze of Glory')` | Whether the named enhancement is tracked on this Luopan |
+| `luopanOutOfRange(bt)` | Whether the target has stayed beyond the radius for the configured delay |
+| `luopanOutOfRange(bt, 5)` | Same check with a five-second override |
+
+The timer starts on the first out-of-range check. Returning to the radius,
+losing position data, changing the battle target or replacing the Luopan
+resets it. The battle profile begins checking after five seconds in battle
+and requires the configured Geo spell and Full Circle to be ready. The base
+GEO actions handle replacement when the cast target is in range.
+
+Configure `vars.geomancy.luopan` in a GEO profile. The defaults use
+`radius` 6 and `widened_radius` 12. The widened radius stays with the
+summoned Luopan. Activating Widened Compass later leaves its radius unchanged.
+
+| Enhancement | Delay setting | Default seconds |
+| --- | --- | ---: |
+| Blaze of Glory with Ecliptic Attrition | `combined_dismiss_delay` | 20 |
+| Blaze of Glory, Widened Compass or Dematerialize | `enhanced_dismiss_delay` | 15 |
+| Ecliptic Attrition | `attrition_dismiss_delay` | 10 |
+| Lasting Emanation | `lasting_dismiss_delay` | 5 |
+| None | `dismiss_delay` | 3 |
+
+The first matching row applies. Automatic `use_widened_compass` and
+`use_blaze_of_glory` default to false. Enable either in the encounter profile
+where you want to spend it. Both require a ready Geo spell and a valid
+in-range recipient. `use_dematerialize`, `use_ecliptic_attrition` and
+`use_lasting_emanation` default to true. Tracking starts fresh after an
+addon reload, zone or job change, or logout. An existing Luopan's earlier
+enhancements cannot be reconstructed from a reload.
+
 ## Relative positioning and following
+
+`distanceBetween(a, b)` returns the straight-line horizontal distance in yalms
+between two mobs, context symbols, or tables with numeric `x` and `y` fields.
+You can mix these inputs. It ignores elevation and model size and returns
+`nil` if either position is missing or invalid.
+
+```lua
+distanceBetween(bt, mob)
+distanceBetween(bt, {x=500, y=500})
+```
 
 `alignRelative(target, partner, angle, distance)` positions you around `target`
 relative to the ray from target to partner, independent of either heading.
@@ -1011,12 +1064,10 @@ change the internal return destination.
 
 For example, `distanceTo(vars.frontline_engagement.anchor.position)` measures
 your distance from the saved point. To compare the enemy's position instead,
-an anchor cancellation expression can use squared horizontal distance:
+an anchor cancellation expression can use `distanceBetween`:
 
 ```lua
-bt and vars.frontline_engagement.anchor.position and
-  (bt.x - vars.frontline_engagement.anchor.position.x)^2 +
-  (bt.y - vars.frontline_engagement.anchor.position.y)^2 > 8^2
+(distanceBetween(bt, vars.frontline_engagement.anchor.position) or 0) > 8
 ```
 
 Explicit configuration objects receive their own `anchor.position` snapshot
