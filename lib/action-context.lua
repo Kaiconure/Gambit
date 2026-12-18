@@ -8075,6 +8075,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
     -- Final setup
     setEnumerators(context, findMobMatching)
+    require('./lib/luopan').attach(context)
 
     return context
 end
