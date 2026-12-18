@@ -5587,7 +5587,13 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     ---------------------------------------------------------------------------
-    --
+    -- Horizontal center-to-center distance using the supplied positions.
+    context.distanceBetween = function(a, b)
+        if not context_makeXYDO(a) or not context_makeXYDO(b) then return nil end
+        local dx, dy = a.x - b.x, a.y - b.y
+        return math.sqrt(dx * dx + dy * dy)
+    end
+
     context.distanceTo = function(...)
         local pos = context_makeXYDO(...)
         if not pos then return end
@@ -5596,10 +5602,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         if not me then
             return 0
         end
-        local v = V({pos.x, pos.y})
-        local vme = V({me.x, me.y})
-
-        return v:subtract(vme):length()
+        return context.distanceBetween(me, pos)
     end
 
     ---------------------------------------------------------------------------
@@ -7967,7 +7970,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context.const = context.constants
 
     -- Expose some timing related values
-    context.state_time  = actionStateManager:elapsedTimeInType()
+    context.state_time  = actionStateManager:elapsedTimeInType(actionType)
     context.mob_time    = globals.target:runtime()
     if context.bt then
         context.bt.mob_time = context.mob_time

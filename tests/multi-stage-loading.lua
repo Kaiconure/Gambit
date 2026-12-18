@@ -146,13 +146,15 @@ print('PASS: scoped presets preserve Mamool exclusions, Sortie A ordering and To
 
 -- Load the actual nested hooks and check the same guards used at WS dispatch.
 local cod=readJson('settings/namespaces/boss/_cod/actions/lib/common/common.json')
+local cod2=readJson('settings/namespaces/boss/_cod2/actions/lib/common/common.json')
 documents['ws/all-out-melee']=readJson('settings/namespaces/_base/actions/lib/ws/all-out-melee.json')
 local factory=require('./lib/execution-factory')
 local function codBranches(experiment)
     local layout={battle={{slot='ws-main'}},vars=copy(cod.vars),contributions={}}
     for _,entry in ipairs(copy(cod.contributions)) do
         if entry.slot=='cod-ws-normal' and experiment then
-            entry.actions={{import='ws/staged/four-part-light'}}
+            assert(cod2.contributions[1].slot=='!cod-ws-normal')
+            entry.actions=copy(cod2.contributions[1].actions)
         end
         if entry.slot:find('ws-',1,true) then table.insert(layout.contributions,entry) end
     end
@@ -179,6 +181,8 @@ end
 local branches=codBranches(false)
 local ctx={vars={cod=copy(cod.vars.cod)},scopes={zone=1},time=100}
 ctx.executeLua=function(code) return factory.executeLua(code,ctx) end
+ctx.execute=function(code) return factory.execute(code,ctx) end
+ctx.vars.cod.focus_id=readJson('settings/namespaces/boss/_cod/actions/lib/volto-oscuro.json').vars.cod.focus_id
 local function check(target,surge,expected)
     ctx.bt,ctx.vars.cod.surge=target,surge
     for phase,ws in pairs(branches) do
@@ -189,6 +193,9 @@ local boss,add={name='Cloud of Darkness',id=10},{name='Volto Oscuro',id=20}
 local surge={boss=10,scope=1,active=true}
 check(boss,nil,'normal')
 check(boss,surge,nil)
+check(add,surge,nil)
+ctx.vars.cod.focus={id=add.id,zone=1}
+check({name='Volto Oscuro',id=21},surge,nil)
 check(add,surge,'normal')
 surge.result='takes_magic'
 check(boss,surge,nil)
@@ -204,5 +211,7 @@ ctx.time=104
 check(boss,surge,'normal')
 surge.active,surge.scope=true,2
 check(boss,surge,'normal')
-codBranches(true)
+branches=codBranches(true)
+check(add,surge,'normal')
+check({name='Volto Oscuro',id=21},surge,nil)
 print('PASS: Cloud of Darkness phase routing, add targeting, recovery and independent skillchain replacement')

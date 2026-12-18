@@ -37,6 +37,12 @@ local function evaluate(code)
     return setfenv(assert(loadstring('return ' .. code)), env)()
 end
 env.execute = evaluate
+env.any = function(value, ...)
+    local choices = type(...) == 'table' and (...) or {...}
+    for i, choice in ipairs(choices) do
+        if value == choice then return i end
+    end
+end
 env.executeLua = function(code, ...) return factory.executeLua(code, env, ...) end
 env.encounters.evaluate = function(_, name) return evaluate(hand.tracker.conditions[name]) end
 require('./lib/ux/panel-context').attach(env)
@@ -44,7 +50,7 @@ local row = hand.panel[1]
 local labels = {
     Distortion='Wind / Distortion / Blizzard',
     Gravitation='Thunder / Gravitation / Stone',
-    ['Savage Blade']='Both or unknown / Savage Blade'
+    ['Savage Blade']="Both or unknown / Savage Blade or King's Justice"
 }
 
 local function check(ages, expected, mode)
@@ -88,7 +94,28 @@ check({}, 'Distortion', 'wind')
 check({wind=1}, 'Savage Blade', 'unknown')
 local fallback = plans[3].with_vars.ws.all_out_melee
 assert(plans[3].import=='ws/all-out-melee' and fallback.restricted_ws_only and fallback.min_tp==1000)
-assert(table.concat(fallback.restricted_ws, ',')=='Savage Blade')
+assert(table.concat(fallback.restricted_ws, ',')=="Savage Blade,King's Justice")
+assert(table.concat(fallback.ws, ',')==table.concat(fallback.restricted_ws, ','))
+env.vars.ws = plans[3].with_vars.ws
+for _,name in ipairs({"Savage Blade", "King's Justice", "Upheaval", "Steel Cyclone"}) do
+    env.weapon_skill = {name=name}
+    assert((not not evaluate(env.vars.ws.execution_guard)) == (name=="Savage Blade" or name=="King's Justice"))
+end
+env.weapon_skill = nil
+-- Check every ordered pair, including repeats, against the actual opener tables.
+local allowed = {}
+for _,name in ipairs(fallback.restricted_ws) do allowed[name:lower()] = true end
+for chain, data in pairs(require('meta/sc-opening')) do
+    for _,group in ipairs(data.groupings) do
+        for _,opener in ipairs(group.open_with) do
+            if allowed[opener] then
+                for _,closer in ipairs(group.close_with) do
+                    assert(not allowed[closer], opener .. ' + ' .. closer .. ' makes ' .. chain)
+                end
+            end
+        end
+    end
+end
 assert(table.concat(common.vars.ws.terminal_reset.on_skillchains, ',')=='Distortion,Gravitation')
 env.bt.name = 'Other'
 check({}, '')
@@ -103,6 +130,9 @@ local function backup(tp, active, chain)
     return evaluate(plans[4].precondition[1])
 end
 assert(not backup(3000))
+hand.mode = 'auto'
+env.encounter.ages = {}
+assert(not backup(3000))
 env.encounter.ages={wind=1,thunder=1}
 assert(not backup(3000))
 env.encounter.ages={wind=1}
@@ -111,4 +141,4 @@ env.encounter.ages={thunder=1}
 assert(backup(2500))
 assert(not backup(3000, true) and not backup(3000, false, {}))
 assert(#slots['!black-magic-nuke'] == 0)
-print('PASS: Leshonn hand selection, late transitions, Savage Blade fallback, burst gates and single-hand backup')
+print('PASS: Leshonn hand selection, restricted weapon skills, chain compatibility, burst gates and single-hand backup')

@@ -150,6 +150,16 @@ off or paused.
 
 ## Relative positioning and following
 
+`distanceBetween(a, b)` returns the straight-line horizontal distance in yalms
+between two mobs, context symbols, or tables with numeric `x` and `y` fields.
+You can mix these inputs. It ignores elevation and model size and returns
+`nil` if either position is missing or invalid.
+
+```lua
+distanceBetween(bt, mob)
+distanceBetween(bt, {x=500, y=500})
+```
+
 `alignRelative(target, partner, angle, distance)` positions you around `target`
 relative to the ray from target to partner, independent of either heading.
 `0` is the partner's side, `180` is opposite, and positive angles follow `align`'s
@@ -1011,12 +1021,10 @@ change the internal return destination.
 
 For example, `distanceTo(vars.frontline_engagement.anchor.position)` measures
 your distance from the saved point. To compare the enemy's position instead,
-an anchor cancellation expression can use squared horizontal distance:
+an anchor cancellation expression can use `distanceBetween`:
 
 ```lua
-bt and vars.frontline_engagement.anchor.position and
-  (bt.x - vars.frontline_engagement.anchor.position.x)^2 +
-  (bt.y - vars.frontline_engagement.anchor.position.y)^2 > 8^2
+(distanceBetween(bt, vars.frontline_engagement.anchor.position) or 0) > 8
 ```
 
 Explicit configuration objects receive their own `anchor.position` snapshot
