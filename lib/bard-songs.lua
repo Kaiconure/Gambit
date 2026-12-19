@@ -172,7 +172,7 @@ function M.observe(action, player, party, now, ffxi)
         if p and p.mob and p.mob.id then members[p.mob.id] = p.mob end
     end
     local profile,instrument = castProfile(action.actor_id,player,info,ffxi)
-    local cast = {profile=profile, time=now}
+    local cast = {profile=profile, time=now, miracle=instrument==MIRACLE_CHEER}
     local duration,prediction = estimate(cast,info,instrument)
     for _, target in ipairs(action.targets or {}) do
         if members[target.id] then
@@ -213,6 +213,7 @@ local function timer(song, expiry)
     if not song.cast or not expiry then return end
     local duration = expiry-song.cast.time
     if duration < 20 or duration > 3600 then return end
+    song.cast.measured = true
     local samples = durations[song.cast.profile] or {}
     durations[song.cast.profile] = samples
     samples[song.name] = {time=song.cast.time,duration=duration}
@@ -368,6 +369,8 @@ function M.active(member, now)
         local deadline = s.expires or (s.prediction and s.prediction>now and s.prediction)
         list[#list+1] = {name=s.name, family=s.family, status=s.status, tier=s.tier,
             caster=s.caster, confidence=s.confidence, estimated=s.estimated,
+            miracle_profile=s.cast and s.cast.miracle and s.cast.profile or nil,
+            cast_time=s.cast and s.cast.time, measured=s.cast and s.cast.measured,
             display_only=s.prediction~=nil,
             remaining=deadline and math.max(0,math.ceil(deadline-now)) or nil}
     end

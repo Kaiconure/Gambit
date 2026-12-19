@@ -1,4 +1,8 @@
 local M={}
+function M.validateEnemyMagic(options)
+    assert(options.allow_enemy_magic==nil or type(options.allow_enemy_magic)=='boolean',
+        'allow_enemy_magic must be a boolean')
+end
 function M.angle(options)
     if options.angle==nil then return nil end
     return require('./lib/alignment').parse(options.angle)

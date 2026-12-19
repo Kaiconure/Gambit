@@ -1,6 +1,6 @@
 # Face-away reactions
 
-Face-away reactions let Gambit respond to an enemy readying a spell or ability without waiting for its turn in your normal action list. You can also define a bracket: one spell or ability starts the reaction, and another releases it.
+Face-away reactions let Gambit respond when you engage an enemy or when an enemy readies a spell or ability. They run independently of your normal action list. A bracket lets one spell or ability start a reaction and another release it.
 
 An explicit `reactions.release(event, {key='my-bracket', immediate=true})` ends that hold on the current tick, skipping its configured release wait. Overlapping holds still apply.
 
@@ -56,7 +56,7 @@ Groups are organizational only. Gambit flattens them when settings load, preserv
 
 | Field | Accepted values | Behavior |
 | --- | --- | --- |
-| `kind` | `"enemy_ability"` or `"enemy_spell"` | Restrict a simple reaction to abilities or spells. Omit to match either kind. |
+| `kind` | `"enemy_ability"`, `"enemy_spell"`, or `"enemy_target"` | Omit to match abilities and spells. Target reactions require an explicit kind. |
 | `names` | One name or an array | Any matching spell or ability starts the reaction on readying. |
 | `actor` | One enemy name or an array | Restrict the reaction to those enemy names. Omit to allow any enemy. Actor names match exactly. |
 | `options` | An object | Control turning, suppression, release wait, and timeout. |
@@ -73,7 +73,29 @@ For example, both of these forms work:
 
 Trigger names accept resource aliases, numeric IDs, and `"*"` to match all spells or abilities of the selected kind. To share a definition between enemies, use `"actor": ["Monster A", "Monster B"]`.
 
-A reaction starts only for your current Gambit battle target, or your party leader's battle target when you have none. Selecting an enemy with the cursor alone is not sufficient.
+Spell and ability reactions normally start for your current Gambit battle target, or your party leader's battle target when you have none.
+
+## React to your engaged enemy
+
+Add this entry to `vars.reactions.face_away` in your event variables to withhold weapon skills while keeping normal melee, positioning, and offensive spells available.
+
+```json
+{
+  "kind": "enemy_target",
+  "actor": "Locus Dire Bat",
+  "options": {
+    "no_turn": true,
+    "allow_weapon_skills": false,
+    "allow_offensive_magic": true
+  }
+}
+```
+
+Use one exact enemy name or an array of names. Omitting `actor` matches every engaged enemy. Leave out `names`, `start`, and `release`. The rule uses your own engaged target. An idle cursor selection or the party leader's target alone cannot activate it.
+
+The reaction starts when you engage or switch to a matching enemy. Switching targets, disengaging, or losing the enemy ends it immediately, regardless of `wait`. Switching between two enemies with the same name starts a fresh reaction. A finite `timeout` expires once per acquisition. Leave it out to keep the reaction active throughout the engagement.
+
+The usual turning, distance, angle, and movement priority options apply. For example, adding `"distance": 15` to the options above makes Gambit maintain at least 15 yalms of center distance. Temporary spell and ability reactions can add restrictions. When they end, the target rule continues to apply.
 
 ## What happens during a reaction?
 
@@ -93,7 +115,8 @@ Use these options to change the behavior:
 | `timeout` | No automatic expiry | Optional maximum total duration in seconds from the start, including the release wait. Omit, use `null`, or use `"inf"`/`"infinity"` for no deadline. |
 | `no_turn` | `false` | Skip the forced face-away. After reaching safety, maintain facing toward the reaction enemy unless another reaction requires facing away or you have a different battle target. |
 | `allow_weapon_skills` | `false` | Allow weapon skills during this reaction. |
-| `allow_offensive_magic` | `false` | Allow offensive spells during this reaction. |
+| `allow_offensive_magic` | `false` | Allow offensive spells during this reaction. When false, [spell exceptions](../meta/offensive-magic-exceptions.lua) such as Silence, Dia, and Flash remain available. |
+| `allow_enemy_magic` | `true` | Set to false to block all spells aimed at enemies covered by the reaction, including exceptions. This takes precedence over `allow_offensive_magic`. Cures and buffs aimed at allies remain available. |
 | `distance` | Not set | Retreat to at least this horizontal center distance from the triggering enemy, in yalms. Does not move you closer if already farther away. |
 | `angle` | Not set | Optional target-relative angle or region. Without `distance`, captures the initial horizontal center distance as the minimum radius. Omitted or `null` preserves outward-only retreat. |
 | `movement_priority` | `true` | Give repositioning priority over new spells (including cures/buffs), job/pet abilities, weapon skills, items, and ranged attacks. Applies only when `distance` or `angle` requires movement. Actions resume once safely positioned; moving/turning enemies can reapply the block. Set `false` to opt out. Turn-only face-aways do not block actions through this option. |
@@ -101,6 +124,24 @@ Use these options to change the behavior:
 Without a timeout, simple reactions remain active until completion/interruption is observed, and brackets until their release trigger is observed, followed by the configured `wait`. Enemy defeat and the cleanup conditions below still clear them. If an end event is missed, the hold stays active until it is explicitly released or cleaned up. Set a finite `timeout` when you want an automatic fallback. `"inf"` and `"infinity"` are case-insensitive. Zero expires immediately; it does not disable expiry. The release `wait` must still be a finite nonnegative number.
 
 If several reactions overlap, their restrictions combine. Allowing offensive magic in one reaction does not override another reaction that suppresses it. The newest active turning reaction determines which enemy you face away from. Ending one reaction does not clear the others.
+
+### Choosing a spell restriction
+
+For a Silence pull on Locus Colibri, keep `allow_enemy_magic` at its default. This example allows Silence and weapon skills while withholding ordinary offensive spells during engagement.
+
+```json
+{
+  "kind": "enemy_target",
+  "actor": "Locus Colibri",
+  "options": {
+    "no_turn": true,
+    "allow_weapon_skills": true,
+    "allow_offensive_magic": false
+  }
+}
+```
+
+For an enemy where even Silence should be withheld, add `"allow_enemy_magic": false` to the options. Check `reactions.suppresses('enemy_magic')` in expressions to detect this stricter setting. An `enemy_target` rule begins on engagement, so it leaves pre-engagement pulls unaffected.
 
 ## Distance reactions
 
@@ -198,7 +239,7 @@ Give each bracket a descriptive, distinct `key`. If omitted, Gambit uses its pos
 
 ## Target changes and cleanup
 
-Switching battle targets does not end a reaction. You continue facing away from the original enemy, and its restrictions still apply to actions against the new target. A bracket's release trigger is still recognized from the original enemy after switching away.
+Switching battle targets ends `enemy_target` reactions immediately. Spell and ability reactions stay active across switches. By default their restrictions carry over to the new target. With `target_only: true`, they apply only to the original enemy. A bracket's release trigger is still recognized from the original enemy after switching away.
 
 Enemy defeat, disappearance, or invalidation removes its hold without waiting the remaining release delay. Player death, zoning, reload, logout, unloading Gambit, a full settings or event settings reload, and disabling automation also clear reaction state.
 
@@ -243,7 +284,7 @@ Stock rules are active for every stock job event entry point. They preserve the 
 | `stock-glavoid-spells` | Glavoid / all spells | Suppress without turning, wait 4. |
 | `stock-urmahlullu-spells` | Urmahlullu / all spells | Suppress without turning, wait 2. |
 | `stock-amphitrite-bracket` | Amphitrite / Palsynyxis to Painful Whip | Bracket, wait 2. |
-| `stock-cloud-of-darkness-bracket` | Cloud of Darkness / Primordial Surge to Waning Vigor or Expunge | Bracket, wait 2. |
+| `stock-cloud-of-darkness-bracket` | Cloud of Darkness / Primordial Surge to Waning Vigor or Expunge | Target only, wait 10 seconds. |
 
 Unless stated otherwise, stock rules suppress weapon skills and offensive magic. Actor-specific stock starts take precedence over generic stock gaze starts for the same event, preserving the old lookup behavior.
 

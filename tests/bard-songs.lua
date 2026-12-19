@@ -235,6 +235,65 @@ now=now+1801
 cast(435,{dd})
 assert(not ctx.songRemaining(dd,etude))
 print('PASS: Miracle Cheer, targeted timers, instrument and buff isolation, measured overrides and stale samples')
+songs.reset()
+instrument=22249
+me.buffs={}
+bard.max_songs=3
+bard.tracking.respect_existing_songs=true
+local ballad="Mage's Ballad III"
+local mage={targets={'mages'},songs={ballad}}
+local nuker={targets={'nukers'},songs={etude}}
+bard.pianissimo={mage,nuker,{targets={'mages'},songs={ballad}}}
+ctx.partyMatches=function(targets,p) return p[targets[1]] end
+dd.mages,dd.nukers=true,true
+local whm={id=3,mages=true}
+local other={id=4,is_participant=true}
+local function assigned(p) return ctx.executeLua(bard.pianissimo_songs,p) end
+assert(table.concat(assigned(dd),',')==ballad..','..etude)
+assert(table.concat(assigned(whm),',')==ballad and not assigned(other))
+bard.max_songs=1
+assert(not ctx.executeLua(bard.select_pianissimo,{dd},nuker,etude))
+clarion=true
+assert(ctx.executeLua(bard.select_pianissimo,{whm,dd},nuker,etude) and ctx.member==dd)
+clarion=false
+bard.max_songs=3
+local function sharedSet()
+    songs.reset()
+    cast(420)
+    sync({214},{now+900})
+    now=now+15
+    cast(398)
+    sync({214,198},{now+885,now+900})
+    now=now+15
+    cast(400)
+    sync({214,198,199},{now+870,now+885,now+900})
+    now=now+12
+end
+local function target(id,status)
+    cast(id,{dd})
+    songs.sync(2,{198,199,status},nil,now)
+    now=now+12
+end
+sharedSet()
+assert(ctx.executeLua(bard.select_pianissimo,{dd},mage,ballad))
+target(386,196)
+assert(not ctx.songWillReplace(dd)) -- general replacement stays conservative
+assert(ctx.executeLua(bard.select_pianissimo,{whm,dd},nuker,etude) and ctx.member==dd)
+assert(not ctx.executeLua(bard.select_pianissimo_fill,desired,1,{dd,other}))
+cast(435,{dd})
+songs.sync(2,{199,196,215},nil,now)
+assert(not ctx.executeLua(bard.select_pianissimo,{dd},mage,ballad))
+assert(not ctx.executeLua(bard.select_pianissimo,{dd},nuker,etude))
+assert(ctx.executeLua(bard.select_pianissimo_fill,desired,1,{dd,other}) and ctx.member==other)
+sharedSet()
+target(435,215)
+assert(ctx.executeLua(bard.select_pianissimo,{dd},mage,ballad))
+assert(not ctx.needsSong(dd,ballad,{high,etude,ballad},'pianissimo')) -- oldest is wanted
+sharedSet()
+me.buffs={348}
+target(386,196)
+assert(not ctx.executeLua(bard.select_pianissimo,{dd},nuker,etude))
+print('PASS: overlapping Pianissimo rules, capacity, shared cast order and catch-up')
 bard.tracking.enabled=false
 ctx.hasEffect=function(member,mode,status)
     assert(member==me and mode=='use-strict' and status==198)

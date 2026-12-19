@@ -83,3 +83,44 @@ assert(#errors==4 and reloads==6)
 run({'-set','unmarked','-force'})
 assert(initialized.unmarked and selected=='unmarked' and reloads==7 and saves==7)
 print('PASS: namespace creation requires force, existing force warns, option ordering, failures and clear')
+
+-- A stopped movement worker can still be current until its next coroutine tick.
+-- Exercise the real reload and target reset inside the command's pcall.
+local function install(path,pattern)
+    local f=assert(io.open(path))
+    local body=assert(f:read('*a'):match(pattern))
+    f:close()
+    local fn=assert(loadstring(body))
+    setfenv(fn,env)
+    fn()
+end
+local function noop()end
+env.profiling={begin=noop,start=noop,stop=noop,finish=noop}
+env.executionFactory={clear=noop}
+env.inventory={}
+env.logging_settings={}
+env.globals={}
+env.actionStateManager={getContext=noop,needsRecompile=true}
+env.targetScope=0
+env.recompileActions=noop
+env.isDebugging=function()return false end
+env.loadSettings=function()return {slowTargetTransitions=true}end
+env.smartMove={current={jobId=42},resetWaypointRoutes=noop,applySettings=noop,setMobLookupFunctions=noop,
+    stop=function(self)self.cancel=true end,
+    cancelJob=function(self)
+        if self.current then coroutine.yield(0.125) end
+    end}
+install('lib/target-processing.lua','(function resetCurrentMob%(.-\nend)')
+install('Gambit.lua','(function reloadSettings%(.-\nend)')
+local savedName
+env.saveDefaultNamespace=function(name)savedName=name end
+local thread=coroutine.create(function()run({'-set','existing'})end)
+assert(coroutine.resume(thread))
+assert(coroutine.status(thread)=='dead' and env.smartMove.cancel and env.targetScope==1)
+assert(selected=='existing' and savedName=='existing' and #errors==4)
+-- Normal target transitions still honor the slow-transition option.
+thread=coroutine.create(function()env.resetCurrentMob(nil,true)end)
+local ok,delay=coroutine.resume(thread)
+assert(ok and delay==0.125)
+assert(coroutine.resume(thread) and env.targetScope==2)
+print('PASS: namespace persists with an active movement worker and normal target waits are preserved')

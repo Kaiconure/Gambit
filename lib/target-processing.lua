@@ -614,7 +614,7 @@ end
 local targetScope = 0
 --------------------------------------------------------------------------------------
 --
-function resetCurrentMob(mob, force, automaticAggro)
+function resetCurrentMob(mob, force, automaticAggro, movementStopped)
     --printDebug('Entering resetCurrentMob (%d) with force=%s':format(mob and mob.id or -1, force and 'true' or 'false'))
 
     -- local info = windower.ffxi.get_info()
@@ -641,9 +641,8 @@ function resetCurrentMob(mob, force, automaticAggro)
             context.vars.__suppress_weapon_skills = false
         end
         
-        -- Cancel any pending follow jobs. As of v0.96.0-beta11, this cancellation will
-        -- only happen if the slowTargetTransitions setting is enabled (off by default).
-        if settings and settings.slowTargetTransitions then
+        -- A full settings reload has already stopped movement synchronously.
+        if settings and settings.slowTargetTransitions and not movementStopped then
             smartMove:cancelJob()
         end
 

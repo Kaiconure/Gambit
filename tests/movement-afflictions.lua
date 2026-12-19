@@ -6,7 +6,7 @@ source=source:gsub("('[^'\r\n]*'):format",'(%1):format')
 local block=assert(source:match('(local iteration = function.-)    while%s+continue'))
 local buffs={10}
 local runs={}
-local env=setmetatable({windower={ffxi={get_player=function()return {buffs=buffs}end,
+local env=setmetatable({Modes={follow='follow'},windower={ffxi={get_player=function()return {buffs=buffs}end,
  get_mob_by_target=function()return {x=0,y=0}end,run=function(v)runs[#runs+1]=v end}},
  coordVector=function()error('normal movement resumed')end},{__index=_G})
 local setup='local job={}; local jittering,shouldJitter=true,true; local jitterUntil=99; local speeds={0,0};local nextSpeed=3;local iterationTime=1;local now=0;local me\n'

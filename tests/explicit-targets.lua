@@ -5,6 +5,7 @@ local context={me={symbol='me'},player={}}
 local passed, sent, packetCategory
 local current={id=123,valid_target=true}
 local env=setmetatable({context=context,
+ reactions=require('./lib/reactions'),
  spellChoice=require('./lib/spell-choice'),
  actionCategories=require('./meta/outgoing-action-categories'),
  targetedAction={send=function(category,resource,id) packetCategory=category;sent=id;return true end},

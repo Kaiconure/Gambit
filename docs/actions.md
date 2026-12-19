@@ -14,6 +14,35 @@ Configure gear in event variables instead: `gear.rolls` for rolls, `gear.weapon_
 
 Actions that equip gear for a specific operation, such as selecting an Abyssea proc weapon, a bard instrument, ammunition, or an enchanted ring, still handle that equipment themselves.
 
+### Spell dispatch and movement
+
+For automated spells, Gambit stops normal movement and prepares precast equipment at the same time. The spell keeps its place in the equipment queue until the character has been stationary for 250 ms. Time already spent standing still counts, even with an active follow job. If position history is missing, Gambit waits for fresh samples. If movement continues for two seconds, it cancels the pending cast.
+
+Normal movement remains paused during the cast. A new face-away or priority retreat can take control immediately. Gambit cancels an unsent spell and runs its cleanup once. A spell already sent can be interrupted by movement. Neither case retries the spell on release. The action list can select it again on a later evaluation. Waypoint hooks retain their own stop delay, and ranged attacks retain their existing preparation.
+
+### Measuring magic burst startup
+
+Set `vars.black_magic_burst.debug_timing` to `true` in your action variables to trace spells from `nukes/black-magic-burst`. The library default is `false`. Look for `Spell timing` after the spell resolves. This example uses simulated timings in milliseconds.
+
+```text
+Spell timing Fire III (ms) | prep 20 | setup 30 | events 30 | gear 400 (swaps 1) | movement 250 | overlap 220 | job yes | stationary 0 | confirm 420 | total 900
+```
+
+| Field | Interval |
+| --- | --- |
+| prep | Burst announcement through the call to `useSpell`, including any job ability |
+| setup | Spell and target checks, including stopping movement, until packet submission to Gambit |
+| events | Precast event processing and equipment submission until Gambit starts waiting for gear |
+| gear | Time until the equipment queue reaches this spell. This can include earlier work. The swap count covers only changes queued by this spell's precast rules. |
+| movement | Time from the movement pause request until the character is settled |
+| overlap | Time shared by the movement and equipment waits. The total counts this interval once. |
+| job | Whether Gambit paused an active normal movement job |
+| stationary | Time already spent standing still when preparation began |
+| confirm | Dispatch to the game's cast-start notification, including client and network time |
+| total | Burst announcement to cast start, excluding casting and recovery |
+
+A dash means the measurement was unavailable. If no cast start was observed, the line includes the outcome. Spells skipped before submission produce no timing line.
+
 ## The Basics
 
 ### Library imports versus in-place actions

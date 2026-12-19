@@ -167,12 +167,14 @@ end
 
 function guard.commands(action, context, branch)
     if action._runtimeError then return false end
+    context._dispatchPreempted=nil
     local commands = branch == 'else' and action._elseCommands or action.commands
     local index=0
     for _, command in ipairs(commands or {}) do
         if not command.stage then index=index+1 end
         if not guard.evaluate(action, context, command._commandFn,
             command.stage or ((branch or 'commands') .. '[' .. index .. ']'), command.command) then return false end
+        if context._dispatchPreempted then break end
     end
     return true
 end

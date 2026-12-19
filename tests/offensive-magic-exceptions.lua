@@ -1,11 +1,10 @@
 local exceptions = dofile('meta/offensive-magic-exceptions.lua')
-local file = assert(io.open('lib/action-context.lua'))
-local source = file:read('*a'); file:close()
-local expression = assert(source:match('local suppress = (%(context%.vars%.__suppress_offensive_magic.-)\n%s*if not suppress then'))
-local check = assert(loadstring('return ' .. expression))
+local reactions = require('./lib/reactions')
 local context = {vars={__suppress_offensive_magic=1}}
 local spell = {targets={Enemy=true}}
-setfenv(check, {context=context,spell=spell,reactions=require('./lib/reactions')})
+local function check()
+    return reactions.blocksSpell(spell,nil,context.vars.__suppress_offensive_magic)
+end
 for id, entry in pairs(exceptions) do
     assert(type(id)=='number' and type(entry)=='table' and type(entry.en)=='string')
     spell.id=id;spell.name='Localized name'

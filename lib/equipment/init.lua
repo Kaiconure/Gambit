@@ -267,10 +267,10 @@ function Service:submit(ops)
     end
     return count
 end
-function Service:barrier(fn)
+function Service:barrier(fn,readyCheck)
     -- Gear is best-effort. A failed swap releases the action, while a
     -- lifecycle reset still invalidates pending dispatches.
-    return self.queue:barrier(function(ready,reason) fn(ready or reason=='swap_failed') end)
+    return self.queue:barrier(function(ready,reason) fn(ready or reason=='swap_failed') end,readyCheck)
 end
 function Service:destroy()
     for _,id in ipairs(self.listeners) do self.deps.windower.unregister_event(id) end

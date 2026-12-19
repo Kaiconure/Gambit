@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.9.7'
+__version = '1.0.9.8'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -57,6 +57,7 @@ local luopan = require('./lib/luopan')
 local bardSongs = require('./lib/bard-songs')
 bardSongs.init(resources)
 local actionWait = require('./lib/action-wait')
+local dispatchReadiness = require('./lib/dispatch-readiness')
 local contextSend = require('./lib/context-send')
 local partyAggro = require('./lib/party-aggro')
 local keyBroadcast = require('./lib/key-broadcast')
@@ -336,7 +337,9 @@ function reloadSettings(actionsName, bypassActions, namespaceOverride, outputPro
     -- We will not recompile actions or reset the current mob if this is a settings-only reload
     if not bypassActions then
         recompileActions()
-        resetCurrentMob(nil, true)
+        -- stop() already cancelled the worker. Waiting on it again would
+        -- yield inside the namespace command's protected reload.
+        resetCurrentMob(nil, true, nil, true)
     end
 
     smartMove:applySettings(settings)
@@ -391,6 +394,7 @@ end
 
 windower.register_event('prerender', function()
     local now = os.clock()
+    dispatchReadiness.tick()
     keyBroadcast.tick(windower,now)
     if configurePartyAggro() then partyAggro.tick(windower, now, os.time(), partyInfo) end
     selfSpellState.expire(actionStateManager,globals,now)
@@ -541,9 +545,18 @@ windower.register_event('load', function()
     })
     inventory.equipment_manager=globals.equipment_manager
     profiling.checkpoint('equipment service initialization')
+    dispatchReadiness.attach({
+        clock=os.clock,
+        position=function() return windower.ffxi.get_mob_by_target('me') end,
+        enabled=function() return globals.enabled and globals.logged_in and globals.actionsEnabled~=false end,
+        pause=function(token) return smartMove:pauseForCast(token) end,
+        release=function(token) smartMove:releaseCast(token) end,
+    })
+    smartMove.onStop=dispatchReadiness.reset
     local reactionMovementOwner={}
     globals.event_system = require('./lib/events/init').new({
         reactions={
+            preempt=dispatchReadiness.preempt,
             acquireMovement=function() return smartMove:acquireMovement(reactionMovementOwner) end,
             releaseMovement=function() smartMove:releaseMovement(reactionMovementOwner) end,
             movement={
@@ -560,7 +573,7 @@ windower.register_event('load', function()
                 end,
                 mob=windower.ffxi.get_mob_by_id,
                 me=function() return windower.ffxi.get_mob_by_target('me') end,
-                start=function(x,y) return smartMove:moveTo(x,y,true,reactionMovementOwner) end,
+                start=function(x,y) return smartMove:moveTo(x,y,true,reactionMovementOwner,{emergency=true}) end,
                 cancel=function(id) smartMove:cancelJob(id,true,reactionMovementOwner) end,
                 job=function(id) return smartMove:getJobInfo(id,true) end,
                 clock=os.clock,tolerance=smartMove.tolerance,
@@ -571,6 +584,19 @@ windower.register_event('load', function()
             player=windower.ffxi.get_player,
             me=function() return windower.ffxi.get_mob_by_target('me') end,
             mob=windower.ffxi.get_mob_by_id,
+            isEnemy=function(id)
+                local mob=windower.ffxi.get_mob_by_id(id)
+                return mob and mob.spawn_type==SPAWN_TYPE_MOB
+            end,
+            battleTarget=function()
+                local target=windower.ffxi.get_mob_by_target('t')
+                if not target or target.spawn_type~=SPAWN_TYPE_MOB then
+                    target=windower.ffxi.get_mob_by_target('bt')
+                end
+                if target and target.spawn_type==SPAWN_TYPE_MOB and target.valid_target and target.hpp>0 then
+                    return target
+                end
+            end,
             targetId=function()
                 local target=windower.ffxi.get_mob_by_target('t')
                 if target and target.spawn_type==SPAWN_TYPE_MOB and target.valid_target and target.hpp>0 then
@@ -636,7 +662,7 @@ windower.register_event('load', function()
         debug=function(message) writeDebug('[events] '..message) end,
         diagnostic=function(message) printDebug('[events] %s',message) end,
         formatPath=text_file,
-        barrier=function(fn) globals.equipment_manager:barrier(fn) end,
+        barrier=function(fn,ready) globals.equipment_manager:barrier(fn,ready) end,
         equipmentSession=function() return globals.equipment_manager:session() end,
         equipmentPending=function() return #globals.equipment_manager.queue.batches>0 end,
         traceEquipment=function()

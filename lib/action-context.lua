@@ -4565,8 +4565,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
 
             local function lookup(name)
                 local spell = findSpell(name)
-                if spell and not ((context.vars.__suppress_offensive_magic or reactions.suppresses('offensive_magic'))
-                    and reactions.isOffensiveSpell(spell)) then return spell end
+                if spell and not reactions.blocksSpell(spell,nil,context.vars.__suppress_offensive_magic) then return spell end
             end
             local function check(spell)
                 return canUseSpell(player, spell, recasts)
@@ -4583,8 +4582,18 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     --------------------------------------------------------------------------------------
+    -- Time only the next spell in this action, including any intervening ability.
+    context.beginSpellTiming = function()
+        context._spellTiming={chosen_at=os.clock(),action=context.action,log=context.log}
+        return true
+    end
+
     -- Uses the specified spell on the specified target
     context.useSpell = function (target, spell, ignoreIncomplete, validate)
+        local timing=context._spellTiming
+        context._spellTiming=nil
+        if timing and timing.action~=context.action then timing=nil end
+        if timing then timing.action=nil; timing.use_at=os.clock() end
         local explicitId = type(target) == 'table' and type(target.id) == 'number'
             and type(target.index) == 'number' and target.id
         local bypass_target_check = false
@@ -4707,7 +4716,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     local current = windower.ffxi.get_mob_by_id(explicitId)
                     if not current or not current.valid_target then return end
                 end
-                local success, result = sendSpellCastingCommand(spell, explicitId or target.symbol, context, ignoreIncomplete, validate)
+                if reactions.blocksSpell(spell,explicitId or target.id) then return false end
+                local success, result = sendSpellCastingCommand(spell, explicitId or target.symbol, context, ignoreIncomplete, validate, timing)
 
                 if success then
                     -- Raise doesn't have a special status, so we'll track it manually

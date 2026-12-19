@@ -205,5 +205,11 @@ config.vars.reactions.face_away[#config.vars.reactions.face_away+1]={kind='enemy
 runtime:compileReactions()
 emit(8,24931,10);assert(M.active())
 emit(8,28787,10);assert(not M.active())
+service.deps.resources.spells[59]={id=59,en='Silence',targets={Enemy=true}}
+packet.Category=3
+packet.Param=59
+M.faceAway(a,{no_turn=true,allow_enemy_magic=false})
+assert(service:outgoing(0x01A,'packet','packet',false,false)==true)
+assert(service:inject(packet)==false)
 service:destroy();M.clear()
 print('PASS: real readying/completion/interruption packets and outgoing/delayed-injection weapon-skill guard')
