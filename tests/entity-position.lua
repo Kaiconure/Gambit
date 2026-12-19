@@ -19,7 +19,7 @@ local env=setmetatable({
     entityPosition=position, targetMetadata=require('./lib/target-metadata'),
     settings={}, SPAWN_TYPE_PLAYER=1, SPAWN_TYPE_MOB=16, SPAWN_TYPE_TRUST=14,
     isMobPlayer=function(mob) return mob and mob.spawn_type==1 end,
-    actionStateManager={getBuffsForMob=function() return {} end,getMemberBuffsFor=function() return {} end},
+    actionStateManager={getBuffsForEntity=function() return {} end},
     windower={ffxi={
         get_mob_by_name=function(name) return mobs[name:lower()] end,
         get_mob_by_id=function(id) return mobs[id] end,

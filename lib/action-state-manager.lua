@@ -862,11 +862,7 @@ end
 -----------------------------------------------------------------------------------------
 -- 
 state_manager.setMemberBuffs = function(self, buffs)
-    -- The following is a data sample. The key is the mob id of the member.
-    -- {
-    --   "689675": { "249": true, "255": true, "253": true, "40": true },
-    --   "688767": { "255": true }
-    -- }
+    -- Entity ID -> array of status IDs. Repeated IDs represent separate effects.
 
     self.memberBuffs = buffs or { }
 end
@@ -885,6 +881,20 @@ state_manager.getMemberBuffsFor = function (self, member)
     if member == nil then member = windower.ffxi.get_mob_by_target('me') end
 
     return self:getMemberBuffs()[member.id] or { }
+end
+
+-- One action-facing view for roster symbols, cursor targets and raw entities.
+-- A complete snapshot (including an empty one) supersedes inferred effects.
+function state_manager:getBuffsForEntity(mob, player)
+    if not mob or not mob.id then return {} end
+    if player and mob.id == player.id then return player.buffs or {} end
+    local snapshot = self:getMemberBuffs()[mob.id]
+    if snapshot and mob.spawn_type ~= SPAWN_TYPE_TRUST then return snapshot end
+    local observed = self:getBuffsForMob(mob.id)
+    if mob.spawn_type == SPAWN_TYPE_TRUST then
+        return require('./lib/bard-songs').trustBuffs(mob,observed,os.time())
+    end
+    return observed
 end
 
 -- ID-based buff operations accept either an entity or its numeric ID.
@@ -934,8 +944,9 @@ state_manager.validateBuffsForMob = function (self, id)
             mob.hpp == 0 or mob.index ~= value.index or mob.name ~= value.name or
             (isTrust and (mob.spawn_type ~= SPAWN_TYPE_TRUST or mob.status == 2 or mob.status == 3 or
                 (value.owner_index and mob.owner_index and mob.owner_index > 0 and value.owner_index ~= mob.owner_index))) or
-            (not isTrust and mob.spawn_type ~= SPAWN_TYPE_TRUST and mob.spawn_type ~= SPAWN_TYPE_MOB
-                and (not isMobPlayer(mob) or mob.in_alliance)))
+            (not isTrust and mob.spawn_type ~= SPAWN_TYPE_MOB
+                and mob.spawn_type ~= SPAWN_TYPE_PET
+                and not isMobPlayer(mob)))
         if dismissed or changed or (not visible and not isTrust) then
             self.mobBuffs[id] = nil
             return false
@@ -943,12 +954,16 @@ state_manager.validateBuffsForMob = function (self, id)
 
             local obj = value
             local now = os.clock()
+            local useTimer = isTrust or isMobPlayer(value) or value.spawn_type == SPAWN_TYPE_PET
 
             for index = #obj.buffs, 1, -1 do
                 local buffId = obj.buffs[index]
                 local byMe = obj.byMe[buffId]
                 local expiration = obj.expirations and obj.expirations[buffId]
-                if (isTrust or not byMe) and ((expiration and expiration <= now) or (not expiration and not byMe)) then
+                -- A missed wear-off should not suppress crowd control indefinitely.
+                local control = buffId==2 or buffId==19 or buffId==193 or buffId==7 or buffId==28 or buffId==10
+                if (useTimer or not byMe or control)
+                    and ((expiration and expiration <= now) or (not expiration and not byMe)) then
                     obj.byMe[buffId] = nil
                     if obj.actors then obj.actors[buffId] = nil end
                     if obj.expirations then obj.expirations[buffId] = nil end
@@ -988,6 +1003,9 @@ end
 
 -- Set the buff state of a trust
 state_manager.setMobBuff = function(self, mob, buffId, activate, timer, byMe, actor)
+    if not activate and mob.spawn_type == SPAWN_TYPE_TRUST then
+        require('./lib/bard-songs').removeTrustEffect(mob.id,buffId,os.time())
+    end
     self:validateBuffsForMob(mob.id)
 
     if not self.mobBuffs[mob.id] then
@@ -1060,6 +1078,9 @@ end
 
 function state_manager:removeTrackedTrustBuff(id, buffId)
     local record = self.mobBuffs[id]
+    if not buffId or not record then
+        require('./lib/bard-songs').removeTrustEffect(id,buffId,os.time())
+    end
     if not record or record.spawn_type ~= SPAWN_TYPE_TRUST then return end
     if buffId then
         self:setMobBuff(record, buffId, false)

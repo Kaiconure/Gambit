@@ -1,17 +1,22 @@
 {
   "vars": {
     "^dynamic_engagement": {
-      "model": null
+      "model": null,
+      "exclude_action_types": []
     }
   },
   "actions": [
     {
       "import": "frontline-engagement",
-      "precondition": ["vars.dynamic_engagement.model ~= 'member'"]
+      "precondition": [
+        "vars.dynamic_engagement.model ~= 'member' and not any(actionType, vars.dynamic_engagement.exclude_action_types)"
+      ]
     },
     {
       "import": "member-engagement",
-      "precondition": ["vars.dynamic_engagement.model == 'member'"]
+      "precondition": [
+        "vars.dynamic_engagement.model == 'member' and not any(actionType, vars.dynamic_engagement.exclude_action_types)"
+      ]
     }
   ]
 }

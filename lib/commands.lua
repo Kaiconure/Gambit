@@ -1,4 +1,10 @@
 local handlers = {}
+handlers['songs'] = function()
+    local songs = require('./lib/bard-songs')
+    for _, line in ipairs(songs.lines(windower.ffxi.get_party() or {})) do
+        writeMessage(line)
+    end
+end
 local jobInfoRecords = require('./lib/job-info')
 local actionErrors = require('./lib/action-errors')
 local settingsPaths = require('./lib/settings-paths')

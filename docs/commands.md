@@ -1,5 +1,8 @@
 # Gambit command reference
 
+`gbt songs` shows tracked party songs, tiers and timers. Use
+`gbt panel tracking -set bard_songs` for the [live Bard display](bard.md#tracking-songs-and-tiers).
+
 `gbt equipment resync` clears pending gear requests and held dispatch barriers,
 then takes a fresh equipped-slot baseline. Ordinary equipment state updates are
 packet-driven; see [equipment queue](equipment.md).

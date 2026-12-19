@@ -4,7 +4,7 @@ local chunk=assert(loadstring('return function(context,symbol) '..prefix..' end'
 local record={main_job='WAR',main_job_level=99,sub_job='SAM',sub_job_level=59}
 setfenv(chunk,{globals={ipc_job_info={Member=record}},
     isMobPlayer=function(mob) return mob.player end,applyMobOverrides=function() end,
-    actionStateManager={getBuffsForMob=function() return {} end,getMemberBuffsFor=function() return {} end},
+    actionStateManager={getBuffsForEntity=function() return {} end},
     SPAWN_TYPE_MOB=16,SPAWN_TYPE_TRUST=14})
 local init=chunk()
 local context={player={id=1}}

@@ -7,8 +7,8 @@ entrypoint. Idle singing follows `vars.idle_precondition`.
 
 ## Start with two area songs
 
-List the spell names directly. The Bard checks their own buffs and refreshes
-a song when its effect is missing. Nearby party members receive the area cast.
+List the spell names directly. The Bard checks their own songs to decide when
+to sing. Nearby party members receive the area cast.
 
 ```json
 {
@@ -128,7 +128,89 @@ Minuet can still be selected.
 }
 ```
 
-Buff maintenance counts the effects of the selected songs. Two active Ballad
-effects satisfy two selected Ballads regardless of tier. The
-`vars.bardic.pianissimo_sample` variable shows the profile format. Copy an
-example profile into `vars.bardic.pianissimo` to use it.
+## Tracking songs and tiers
+
+The `gambit:roles/bardic` import temporarily selects `bard_songs` on action
+load. Set `vars.bardic.panel_tracking` to another tracking set name to use
+your own layout, or to `false` to leave panel selection alone. Explicit
+namespace and encounter layouts take priority. The role leaves saved panel
+preferences intact. Manual selections take effect immediately and the role
+default applies again on the next action load.
+
+Use `gbt songs` for a snapshot or `gbt panel tracking -set bard_songs` for a
+live party view beneath the compact summary. Switch back with
+`gbt panel tracking -set default`. Observed song names use their element color.
+Yellow marks inferred or unknown songs. Red takes precedence when 15 seconds
+or less remain. The entire timer uses the panel's number color. A dash means
+no songs are tracked.
+
+* `Valor Minuet V 83s` means Gambit saw the spell land and matched a self timer.
+* `Valor Minuet IV? ~83s` means Gambit inferred which Minuet survived. The
+  tilde marks an estimated timer. A missing time means no timer is available.
+* `Minuet ?` means the buff is present but the specific spell is unknown.
+
+Gambit watches successful casts, including manual casts, even while automation
+is paused. It matches self buffs by family and expiration. Party updates give
+family counts. For a shared cast Gambit estimates party timers from the Bard's
+own timer. For targeted casts it first looks for a measured duration for the
+same caster and spell in the past 30 minutes. For the local Bard it separates
+measurements by ranged instrument, base spell duration, Soul Voice, Marcato,
+Troubadour and Clarion Call. Gear swaps at spell completion can affect estimates.
+
+If no matching measurement exists, Miracle Cheer gives a starting estimate of
+`~900s`, including for Pianissimo songs like Sage Etude. For other identified
+instruments Gambit uses the median of the latest measurement per comparable
+song from the same 30-minute window. These two fallback estimates are for
+display only. They cannot trigger early refreshes or determine which song
+will be replaced. If the timer runs out while the buff remains, the song
+stays listed without a countdown.
+
+A loss without enough evidence leaves the
+surviving tier unknown. Buff updates determine when a song disappears.
+
+For party Trusts, Gambit combines observed effects with individual successful
+song casts. Two Minuets count twice even when the ordinary Trust tracker
+records one Minuet status. A shared cast can supply the Bard's measured timer.
+Without a player-style snapshot, Gambit uses observed removals and estimated
+expiration, falling back to the base spell duration when necessary. A missed
+overwrite can leave a song visible until its timer expires. An early removal
+of one of two Minuets leaves the surviving tier unknown.
+
+Settings reloads (`gbt r`) and namespace changes keep the history. Zoning,
+changing jobs, logging out or reloading the addon clears it. Songs already
+active when tracking begins can appear with unknown tiers.
+
+### Defaults under `vars.bardic`
+
+```json
+{
+  "tracking": {
+    "enabled": true,
+    "upgrade_tiers": true,
+    "refresh_before_expiration": 15,
+    "respect_existing_songs": true,
+    "allow_uncertain_overwrites": false
+  }
+}
+```
+
+With March, Minuet V and Minuet IV active, changing the last selection to
+Madrigal can put Minuet V at risk. At capacity, Gambit waits if the shortest
+timer belongs to a requested song. If a manual swap leaves IV behind, the
+role can restore V when a slot opens or IV is the safe replacement.
+The same selection rules apply to a Pianissimo recipient using their own list.
+Area decisions use the Bard's songs, so recipients with different timers
+can still lose a different song. Set `max_songs` to the capacity you can maintain.
+
+* Set `enabled` to false to use the original family counts for decisions.
+  Observation continues for diagnostics.
+* Disable `upgrade_tiers` to accept an existing lower tier when the requested
+  family count is satisfied.
+* Set `refresh_before_expiration` to zero to wait for expiration. Early
+  refresh applies to observed songs cast by the local Bard with a known or
+  estimated time remaining.
+* `respect_existing_songs` protects a predicted replacement cast by another Bard.
+* `allow_uncertain_overwrites` permits attempts when the victim or tier is
+  unknown. This can displace a song you wanted to keep.
+
+See [Bard action functions](functions.md#bard-songs) for custom conditions.

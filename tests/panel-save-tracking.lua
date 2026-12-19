@@ -37,5 +37,41 @@ assert(#saved==before and panel.options.tracking.current=='mine')
 panel:setTemporaryTracking({{references='compact'}})
 panel:saveTracking('expanded')
 assert(#panel.options.tracking.sets.expanded>0 and not panel.options.tracking.sets.expanded[1].references)
+-- Run the Bard import's loading rule against the real panel and context helper.
+local function read(path)
+    local file=assert(io.open(path))
+    local source=file:read('*a')
+    file:close()
+    return source
+end
+local role=require('./lib/jsonlua').parse(read('actions/lib/roles/bardic.json'))
+local rule=role.loading[1]
+local bard=role.vars['^bardic']
+local env={vars={bardic=bard}}
+local source=assert(read('lib/action-context.lua'):match('(context.setPanelTrackingDefault = function%(name%).-\n    end)'))
+local attach=assert(loadstring('local context,globals=...\n'..source))
+attach(env,{status_panel=panel})
+local factory=require('./lib/execution-factory')
+local function loadRole()
+    if factory.execute(rule.when[1],env) then return factory.execute(rule.commands[1],env) end
+end
+local saves=#saved
+assert(loadRole() and panel.trackingOverride[1].references=='bard_songs')
+assert(#panel.entries==2 and #saved==saves and panel.options.tracking.current=='expanded')
+panel:setTemporaryTracking({{name='Encounter',value='Active'}})
+assert(loadRole()==false and panel.trackingOverride[1].name=='Encounter')
+panel:configureForActionReload(panel.options)
+assert(panel.trackingOverride==nil and panel.options.tracking.current=='expanded')
+bard.panel_tracking='mine'
+assert(loadRole() and panel.trackingOverride[1].references=='mine')
+assert(#saved==saves)
+panel:setTracking('compact')
+assert(panel.trackingOverride==nil and panel.options.tracking.current=='compact')
+bard.panel_tracking=false
+assert(not loadRole() and panel.trackingOverride==nil)
+bard.panel_tracking='bard_songs'
+bard.enabled=false
+assert(not loadRole() and panel.trackingOverride==nil)
 panel:destroy()
+print('PASS: role panel default, explicit overrides, reload, manual selection and opt-out')
 print('PASS: save tracking snapshots, temporary rows, overwrite, stock protection, expansion and persistence')

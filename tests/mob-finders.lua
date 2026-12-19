@@ -19,10 +19,8 @@ local claims = {}
 local partyInfo = dofile('lib/party-info.lua')
 partyInfo.p_by_id[10] = {}
 partyInfo.a1_by_id[11] = {}
-local sharedClaim = false
 local farDistance = 30
 local arrayLookups, idLookups = 0, 0
-setfenv(partyInfo.canShareClaim, setmetatable({hasBuff=function() return sharedClaim end}, {__index=_G}))
 local function mobs()
     return {
         {id=100,index=1,name='Alpha',x=-10,y=0,distance=100,spawn_type=16,valid_target=true,hpp=100,status=1},
@@ -43,7 +41,7 @@ local env = setmetatable({context=context, SPAWN_TYPE_MOB=16, STATUS_ENGAGED=1,
     end}}, settings={verbosity=0}, VERBOSITY_DEBUG=9,
     arrayIndexOfStrI=function(values,value) return findName(value,values) end,
     initContextTargetSymbol=function(_,symbol) symbol.id=symbol.mob.id end,
-    actionStateManager={getBuffsForMob=function() return {} end},
+    actionStateManager={getBuffsForEntity=function() return {} end},
     varargs=function(args) if #args==1 and type(args[1])=='table' then return args[1] end return args end,
     arrayAppend=function(t,v) t[#t+1]=v end,
 }, {__index=_G})
@@ -164,7 +162,7 @@ for _, claim in ipairs({0,10,11}) do
     assert(#context.findMobs(20,'Beta')==1)
 end
 claims[200]=999
-sharedClaim=true
+partyInfo.player={buffs={511}} -- Reive Mark permits shared claims.
 assert(context.findMob('Beta',20).id==200)
 assert(#context.findMobs(20,'Beta')==1)
 for _, miss in ipairs({
@@ -214,7 +212,7 @@ local function attack(id, victim)
     tracker.observe({actor_id=id,category=1,targets={{id=victim}}},env.windower.ffxi,100,100)
 end
 claims[200]=0
-sharedClaim=false
+partyInfo.player=nil
 attack(100,30)
 attack(200,20)
 attack(300,11)
