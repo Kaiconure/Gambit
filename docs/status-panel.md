@@ -745,6 +745,11 @@ than a list of everyone affected. These are recorded details, not a live entity.
 
 ### Configure tracking rows
 
+Use `setPanelTrackingDefault(name)` in a loading action to suggest a named
+tracking set without saving it. It returns false if temporary rows are
+already active. A later `setPanelTracking` can still replace the default.
+The first role default wins when multiple roles suggest a layout.
+
 Use `setPanelTracking(entries)` in an action to replace the displayed tracking
 rows. Pass an array with the same entry schema as a single configured tracking
 set; no set name or `sets` wrapper is needed. For example, in an action file:

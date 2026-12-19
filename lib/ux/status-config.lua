@@ -65,6 +65,10 @@ Config.defaults =
                     }
                 }
             },
+            bard_songs = {
+                {references='compact'},
+                {name='Party songs',expression='song_lines()'}
+            },
             aggro = {
                 {name='Party Aggro',expression='aggro_lines()',show_count=true}
             },

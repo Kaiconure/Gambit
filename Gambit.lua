@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.9.6'
+__version = '1.0.9.7'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -54,6 +54,8 @@ images = require('images')
 skillchain_helper = require('lib/skillchain-helper')
 local selfSpellState = require('./lib/self-spell-state')
 local luopan = require('./lib/luopan')
+local bardSongs = require('./lib/bard-songs')
+bardSongs.init(resources)
 local actionWait = require('./lib/action-wait')
 local contextSend = require('./lib/context-send')
 local partyAggro = require('./lib/party-aggro')
@@ -398,7 +400,10 @@ windower.register_event('prerender', function()
     end
     if now - lastLeaderSettingsCheck < 1 then return end
     lastLeaderSettingsCheck = now
-    if globals.logged_in then contextSend.tick(windower,now) end
+    if globals.logged_in then
+        contextSend.tick(windower,now)
+        bardSongs.tick(windower.ffxi.get_player(),windower.ffxi.get_party() or {},os.time())
+    end
     if checkLeaderSettings then checkLeaderSettings() end
 end)
 
@@ -447,6 +452,7 @@ end)
 ---------------------------------------------------------------------
 -- Zoned
 windower.register_event('zone change', function(zone_id)
+    bardSongs.reset()
     luopan.reset()
     if not zone_id then
         return
@@ -468,6 +474,7 @@ windower.register_event('zone change', function(zone_id)
     actionStateManager:clearOthersSpells()
     actionStateManager:clearSkillchainTracking()
     actionStateManager:clearEnemyActionsInProgress()
+    actionStateManager:setMemberBuffs({})
     actionStateManager:clearTrackedTrustBuffs()
 
     local player = windower.ffxi and windower.ffxi.get_player()
@@ -813,8 +820,10 @@ windower.register_event('login', function ()
 end)
 
 windower.register_event('logout', function()
+    bardSongs.reset()
     luopan.reset()
     keyBroadcast.reset()
+    actionStateManager:setMemberBuffs({})
     actionStateManager:clearSkillchainTracking()
     actionStateManager:clearEnemyActionsInProgress()
     actionStateManager:clearTrackedTrustBuffs()
@@ -898,6 +907,9 @@ windower.register_event('action', function(action)
     end
 
     local player        = windower.ffxi.get_player()
+    if action.category == 4 then
+        bardSongs.observe(action,player,windower.ffxi.get_party() or {},os.time(),windower.ffxi)
+    end
     if not player or action.actor_id ~= player.id then
         return
     end
@@ -921,6 +933,7 @@ end)
 ---------------------------------------------------------------------
 -- Job change
 windower.register_event('job change', function()
+    bardSongs.reset()
     luopan.reset()
     if 
         not windower or
@@ -1135,7 +1148,7 @@ local function parse_party_buffs(data)
             for i = 1, 32 do
                 local buffId = data:byte(k*48+5+16+i-1) + 256*( math.floor( data:byte(k*48+5+8+ math.floor((i-1)/4)) / 4^((i-1)%4) )%4) -- Credit: Byrth, GearSwap
 
-                if resources.buffs[buffId] and not members[memberId][buffId] then
+                if resources.buffs[buffId] then
                     local count = #members[memberId]
                     members[memberId][count + 1] = buffId
                 end
@@ -1187,90 +1200,53 @@ local function removeTrackedBuffs(mob)
 end
 
 -- 
--- Removes tracking data of (detremental) debuffs from the specified mob.
--- NOTE: Does not actually remove debuffs, just the tracking data for them.
-local function removeTrackedDebuffs(mob)
-    local is_enemy = (mob.spawn_type == SPAWN_TYPE_MOB) and true or false
-    local count = 0
-    local total = 0
-
-    local info = actionStateManager:getBuffInfoForMob(mob.id)
-    for i, details in pairs(info.details) do
-        if details.actor then
-            local is_actor_enemy = (details.actor.spawn_type == SPAWN_TYPE_MOB) and true or false
-
-            -- Detremental debuffs are those with statuses applied by actors of like type. A bit naive,
-            -- but it's easy and will work for the majority of cases. 
-            -- TODO: Investigate pets here.
-            if is_actor_enemy ~= is_enemy then
-                actionStateManager:setMobBuff(mob, details.buffId, false)
-                count = count + 1
+-- Prefer target-specific message IDs: both a resist and a blocked spell
+-- can report zero as their parameter. 114 is a failed attempt (e.g. Doom).
+local resistedSpell = {[85]=true,[284]=true,[653]=true,[654]=true,[655]=true,[656]=true}
+local function reaction_statusRemoval(action, actor, target, reaction, param, message, isDispel, category)
+    if resistedSpell[message] or message==114 or message==86 then return end
+    if message==75 or message==283 or message==156 or message==323 or message==659
+        or (message==0 and reaction==0 and param==0) then
+        if isDispel then
+            removeTrackedBuffs(target)
+        elseif category==4 then
+            for _,id in ipairs(meta.erase.clears[action.id] or {}) do
+                actionStateManager:clearMobBuff(target,id,true)
             end
-
-            total = total + 1
         end
+        return
     end
-
-    if total > 0 then
-        writeComment('Untracking %s / %s debuffs from %s!':format(
-            text_number(count, Colors.comment),
-            text_number(total, Colors.comment),
-            text_mob(mob.name, Colors.comment)
-        ))
+    if param>0 and resources.buffs[param] and (reaction==0 or message==83 or message==123
+        or (message>=341 and message<=344)) then
+        actionStateManager:setMobBuff(target,param,false)
     end
 end
 
-local function reaction_statusRemoval(action, actor, target, reaction, param)
-    -- Successful:  Reaction = 0, Param = <buff-id>
-    -- No effect:   Reaction = 0, Param = 0
-    -- Resisted:    Reaction = 1, Param = 0
-    if reaction == 0 then
-        if param == 0 then
-            -- R0, P0: No effect to remove; clear buff info
-
-            local is_actor_enemy = (actor.spawn_type == SPAWN_TYPE_MOB) and true or false
-            local is_enemy = (target.spawn_type == SPAWN_TYPE_MOB) and true or false
-
-            if is_enemy ~= is_actor_enemy then
-                -- When the actor is of a different category than the target, this is a buff removal (e.g. Dispel)
-                removeTrackedBuffs(target)
-            else
-                -- When the actor is of the same category as the target, this is a debuff removal(e.g. Erase)
-                removeTrackedDebuffs(target)
-            end
-        else
-            -- R0, P<buffId>: Successful removal of <param> buff
-            
-            local buff = resources.buffs[param or 0]
-            if buff then                
-                actionStateManager:setMobBuff(target, buff.id, false)
-
-                writeVerbose('%s\'s %s (%s) effect was removed by %s':format(
-                    text_mob(target.name, Colors.verbose),
-                    text_spell(buff.name, Colors.verbose),
-                    text_number(buff.id, Colors.verbose),
-                    text_mob(actor and actor.name or '???', Colors.verbose)
-                ))
-            end
-        end
-    else
-        -- R1, P0: Resisted. No-op, as the buff is still present.
-
-        writeVerbose('%s resisted %s\'s %s!':format(
-            text_mob(target.name, Colors.verbose),
-            text_mob(actor and actor.name or '???', Colors.verbose),
-            text_spell(action.name, Colors.verbose)
-        ))
-    end
-end
-
-local function reaction_statusAddition(action, actor, target, reaction, param, buffId, rawPacket)
+local function reaction_statusAddition(action, actor, target, reaction, param, buffId, message, category)
     -- Successful:  Reaction = 0, Param = <buff-id>
     -- No effect:   Reaction = 1, Param = 0
     -- Resisted:    Reaction = 1, Param = <buff-id>
 
     local buff = buffId and resources.buffs[buffId]
     if not buff then return end
+
+    if category==4 then
+        if message==114 or message==86 then return end
+        if resistedSpell[message] then
+            -- A resisted refresh does not disprove a stronger existing buff.
+            -- For sleep, prefer retrying over leaving the target uncontrolled.
+            if buffId==BUFF_SLEEP1 or buffId==BUFF_SLEEP2 or buffId==193 then
+                for _,id in ipairs({BUFF_SLEEP1,BUFF_SLEEP2,193}) do
+                    actionStateManager:clearMobBuff(target,id,true)
+                end
+            end
+            return
+        elseif message==75 or message==283 or message==659 then
+            reaction,param=1,0
+        elseif message~=0 and reaction==1 then
+            return
+        end
+    end
 
     if reaction == 1 then
         if param == 0 then
@@ -1280,7 +1256,7 @@ local function reaction_statusAddition(action, actor, target, reaction, param, b
             -- applied by the actor of this event. It will have the byMe flag as false to ensure that
             -- it doesn't stick around past the timer expiry.
             if buff then
-                local buffs = actionStateManager:getRawBuffsForMob(target.id)
+                local buffs = actionStateManager:getBuffsForMob(target.id)
                 if not arrayIndexOf(buffs, buff.id) then
                     actionStateManager:setMobBuff(
                         target,
@@ -1305,7 +1281,8 @@ local function reaction_statusAddition(action, actor, target, reaction, param, b
             --  - Reaction: 24+
             --  - Param: 13 (slow)
 
-            -- R1, P0: Buff resisted. Remove it if present.
+            -- A resisted song does not remove an earlier successful cast.
+            if target.spawn_type == SPAWN_TYPE_TRUST and action.type == 'BardSong' then return end
             if buff then
                 actionStateManager:setMobBuff(target, buff.id, false)
 
@@ -1360,6 +1337,9 @@ end
 
 local _handle_partyBuffsChunk = function (id, data)
     local partyBuffs = parse_party_buffs(data)
+    for memberId, buffs in pairs(partyBuffs) do
+        bardSongs.sync(memberId,buffs,nil,os.time())
+    end
     actionStateManager:setMemberBuffs(partyBuffs)
 end
 
@@ -1461,13 +1441,23 @@ handleActionEffects = function(rawAction)
     local actorId = tonumber(packet['Actor']) or 0
     if actorId <= 0 then return end
 
-    local actionId = tonumber(packet['Param']) or 0
-    if actionId <= 0 then return end
-
     local category = tonumber(packet['Category']) or 0
 
     local actor = windower.ffxi.get_mob_by_id(actorId)
     if not actor then return effects end
+    -- Swings often have no action ID. Starts and interruptions don't
+    -- establish that the actor was able to complete an action.
+    if category==1 or category==2 or category==3 or category==4 or category==5
+        or category==6 or category==11 or category==13 or category==14 or category==15 then
+        actionStateManager:clearMobBuff(actor,BUFF_SLEEP1,true)
+        actionStateManager:clearMobBuff(actor,BUFF_SLEEP2,true)
+        actionStateManager:clearMobBuff(actor,193,true) -- Lullaby
+        actionStateManager:clearMobBuff(actor,BUFF_TERROR,true)
+        actionStateManager:clearMobBuff(actor,BUFF_PETRIFIED,true)
+        actionStateManager:clearMobBuff(actor,10,true) -- Stun
+    end
+    local actionId = tonumber(packet['Param']) or 0
+    if actionId <= 0 then return effects end
     local action = nil
     local actionStatus = nil
     local statusReaction = nil
@@ -1476,13 +1466,6 @@ handleActionEffects = function(rawAction)
     local isRemoval = false
     local isDispel = false
     local isErase = false
-
-    -- Certain buffs can be automatically removed if we see activity from the actor
-    if actor and (actor.spawn_type == SPAWN_TYPE_MOB or actor.spawn_type == SPAWN_TYPE_TRUST) then
-        actionStateManager:clearMobBuff(actor, BUFF_SLEEP1)
-        actionStateManager:clearMobBuff(actor, BUFF_TERROR)
-        actionStateManager:clearMobBuff(actor, BUFF_PETRIFIED)
-    end
 
     if
         category == 4   -- Category 4 means this was a spell        
@@ -1560,7 +1543,7 @@ handleActionEffects = function(rawAction)
             end
         end
     elseif
-        category == 14  -- Unblinkable job abilities
+        category == 14 or category == 6  -- Job abilities
     then
         action = resources.job_abilities[actionId]
         buffId = action and tonumber(action.status) or 0
@@ -1568,6 +1551,7 @@ handleActionEffects = function(rawAction)
         if action then
             isDispel    = arrayIndexOf(meta.dispel.job_abilities, action.id)
             isErase     = arrayIndexOf(meta.erase.job_abilities, action.id)
+            if category==6 and not (isDispel or isErase) then action=nil end
         end
     elseif
         category == 5   -- Category 4 means item
@@ -1625,8 +1609,8 @@ handleActionEffects = function(rawAction)
             local targetId = tonumber(packet['Target %d ID':format(i)]) or 0
             local target = windower.ffxi.get_mob_by_id(targetId)
 
-            -- We only track this event for trusts in our party. Actual player
-            -- buffs are tracked in a better way via event 0x076.
+            -- Party player snapshots arrive through 0x076. Other visible
+            -- entities rely on individual action results.
             if
                 target and
                 target.valid_target
@@ -1640,18 +1624,17 @@ handleActionEffects = function(rawAction)
                 targetCount = targetCount + 1
 
                 if
-                    (target.spawn_type == SPAWN_TYPE_TRUST or target.spawn_type == SPAWN_TYPE_MOB or target.spawn_type == SPAWN_TYPE_PET)
+                    (target.spawn_type == SPAWN_TYPE_TRUST or target.spawn_type == SPAWN_TYPE_MOB
+                        or target.spawn_type == SPAWN_TYPE_PET or target.spawn_type == SPAWN_TYPE_PLAYER2)
                 then
-                    local message = tonumber(packet['Target %d Action 1 Message':format(i)]) or 0
+                    local message = (tonumber(packet['Target %d Action 1 Message':format(i)]) or 0) % 32768
                     local reaction = tonumber(packet['Target %d Action 1 Reaction':format(i)]) or 0
                     local param = tonumber(packet['Target %d Action 1 Param':format(i)]) or 0
 
                     -- Handle removal operations; dispel, erase, -na spells, etc
                     if isRemoval then
 
-                        if isDispel or isErase then
-                            reaction_statusRemoval(action, actor, target, reaction, param)
-                        end
+                        reaction_statusRemoval(action,actor,target,reaction,param,message,isDispel,category)
 
                     else
                         local targetBuffId=buffId
@@ -1661,7 +1644,7 @@ handleActionEffects = function(rawAction)
                             targetBuffId=param
                         end
                         if targetBuffId and targetBuffId>0 then
-                            reaction_statusAddition(action,actor,target,reaction,param,targetBuffId,packet)
+                            reaction_statusAddition(action,actor,target,reaction,param,targetBuffId,message,category)
                             effects.statuses[target.id]=targetBuffId
                         end
                     end
@@ -1774,7 +1757,7 @@ local _handle_actionMessageChunk = function(id, data)
                     return
                 end
                 if target.spawn_type ~= SPAWN_TYPE_MOB and target.spawn_type ~= SPAWN_TYPE_TRUST
-                    and target.spawn_type ~= SPAWN_TYPE_PET then return end
+                    and target.spawn_type ~= SPAWN_TYPE_PET and not isMobPlayer(target) then return end
                 actionStateManager:setMobBuff(target, buffId, false)
 
                 if settings.verbosity >= VERBOSITY_DEBUG then
@@ -1897,6 +1880,9 @@ local NPC_ACTIVATION_PACKETS =
 ---------------------------------------------------------------------
 -- Incoming chunks (chunks are individual pieces of a packet)
 windower.register_event('incoming chunk', function (id, data, modified_data, injected, blocked)
+    if id == 0x037 or (id == 0x063 and data:byte(5)==9) then
+        bardSongs.packet(id,data,id==0x063 and windower.ffxi.get_player(),os.time())
+    end
     -- NOTES:
     --  - Returning false from this handler will result in the packet being BLOCKED
     --  - Returning nil from this handler will allow it to be forwarded on to the game and other handlers

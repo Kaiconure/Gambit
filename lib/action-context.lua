@@ -1873,8 +1873,10 @@ end
 local function initContextTargetSymbol(context, symbol, debug)
     if not symbol.mob then
         symbol.targets = {}
+        symbol.buffs = {}
         return
     end
+    symbol.buffs = actionStateManager:getBuffsForEntity(symbol.mob,context.player)
 
     -- Resource target object can have these booleans: Self, Party, NPC, Player, Ally, Enemy
     symbol.targets = {
@@ -1903,9 +1905,6 @@ local function initContextTargetSymbol(context, symbol, debug)
         symbol.sub_job = player.sub_job
         symbol.sub_job_level = player.sub_job_level
 
-        -- Active buffs. For the player, we'll use the live player object buffs.
-        symbol.buffs = player.buffs
-
         -- Flag to determine if you're at the master level
         symbol.is_mastered = (player.superior_level == 5)
 
@@ -1921,19 +1920,9 @@ local function initContextTargetSymbol(context, symbol, debug)
         symbol.mpp = symbol.member.mpp
         symbol.tp = symbol.member.tp
 
-        -- Active buffs
-        if symbol.targets.Player then
-            -- For player party members and allies, we'll use the global state manager driven by party buffs
-            symbol.buffs = actionStateManager:getMemberBuffsFor(symbol.mob)
-
-        elseif symbol.mob.spawn_type == SPAWN_TYPE_TRUST then
-            -- For trusts, we'll use the much more limited self-initiated trust buff data we're tracking
-            symbol.buffs = actionStateManager:getBuffsForMob(symbol.mob.id)
-        end
     else
         symbol.name = symbol.mob.name
         symbol.hpp = symbol.mob.hpp
-        symbol.buffs = actionStateManager:getBuffsForMob(symbol.mob.id)
     end
 
     -- Cursor and dynamically resolved players have no party-member wrapper.
@@ -2339,10 +2328,7 @@ local function loadContextTargetSymbols(context, target)
         context.party_leader_t = leader_t
         if leader_t and leader_t.valid_target then
             leader_t.distance = math.sqrt(leader_t.distance)
-            leader_t.buffs = 
-                isMobPlayer(leader_t) and
-                    actionStateManager:getMemberBuffsFor(leader_t) or
-                    actionStateManager:getBuffsForMob(leader_t)
+            leader_t.buffs = actionStateManager:getBuffsForEntity(leader_t,context.player)
             if leader.is_engaged then            
                 if leader_t.claim_id and leader_t.claim_id > 0 and context.party1_by_id[leader_t.claim_id] then
                     context.party_leader_bt = leader_t
@@ -4347,7 +4333,11 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context.syncBuffs = function(wait)
         if context.me then
             context.wait(math.max(tonumber(wait) or 0.5, 0.0))
-            context.me.buffs = actionStateManager:getMemberBuffsFor(context.me)
+            local player = windower.ffxi.get_player()
+            if not player then return false end
+            context.me.buffs = actionStateManager:getBuffsForEntity(context.me,player)
+            context.player.buffs = context.me.buffs
+            if context.p0 and context.p0.id == player.id then context.p0.buffs = context.me.buffs end
             return true
         end
     end
@@ -6053,7 +6043,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                                     local candidate = {}
                                     for field, value in pairs(mob) do candidate[field] = value end
                                     candidate.distance = math.sqrt(mob.distance)
-                                    candidate.buffs = actionStateManager:getBuffsForMob(mob.id)
+                                    candidate.buffs = actionStateManager:getBuffsForEntity(mob,context.player)
                                     local environment = setmetatable({mob = candidate}, {
                                         __index = function(_, key)
                                             if candidate[key] ~= nil then return candidate[key] end
@@ -6075,7 +6065,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                 nearest.distance = math.sqrt(nearest.distance)
 
                 -- Store any managed buffs
-                nearest.buffs = actionStateManager:getBuffsForMob(nearest.id)
+                nearest.buffs = actionStateManager:getBuffsForEntity(nearest,context.player)
 
                 if settings.verbosity >= VERBOSITY_DEBUG then
                     writeDebug('Nearest mob match: %s (%s) (distance: %s)':format(
@@ -6291,7 +6281,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                         names[1] == nil or (hasBounds and #identifiers == 0) or
                         matchesMobIdentifier(mob, identifiers)
                     then
-                        mob.buffs = actionStateManager:getBuffsForMob(mob)
+                        mob.buffs = actionStateManager:getBuffsForEntity(mob,context.player)
                         arrayAppend(results, mob)
                         count = count + 1
                     end
@@ -6520,20 +6510,16 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             start_index = 1
         end
 
-        -- local buffs = target.buffs
-        -- if target.id == context.me.id then
-        --     local player = windower.ffxi.get_player()
-        --     buffs = player.buffs
-        -- end
+        local buffs = target.buffs or actionStateManager:getBuffsForEntity(target,context.player)
 
         for i = start_index, #names do
             local name = names[i]
 
-            local buff = hasBuffInArray(target.buffs, name, use_strict)
+            local buff = hasBuffInArray(buffs, name, use_strict)
 
             if buff then
                 context.effect = buff
-                context.effect_count = arrayCountOccurences(target.buffs, buff.id)
+                context.effect_count = arrayCountOccurences(buffs, buff.id)
 
                 -- if target.spawn_type ~= SPAWN_TYPE_MOB then
                 --     context.member = target
@@ -6570,8 +6556,9 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             start_index = 1
         end
         if type(target) ~= 'table' then return false end
+        local buffs = target.buffs or actionStateManager:getBuffsForEntity(target,context.player)
         for i = start_index, #names do
-            if not hasBuffInArray(target.buffs, names[i], strict) then return false end
+            if not hasBuffInArray(buffs, names[i], strict) then return false end
         end
         return true
     end
@@ -6588,7 +6575,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         effect = effect or context.effect
         with = with or context.spell or context.ability or context.item
 
-        effect = hasBuffInArray(target.buffs, effect)
+        effect = hasBuffInArray(target.buffs or actionStateManager:getBuffsForEntity(target,context.player), effect)
         if effect and with then
             if context.canUse(with) then
                 context.use(target)
@@ -6657,6 +6644,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             start_index = 1
         end
 
+        local buffs = target.buffs or actionStateManager:getBuffsForEntity(target,context.player)
         for i = start_index, #names do
             local name = names[i]
 
@@ -6671,10 +6659,10 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             local buffId = res and res.status
 
             if buffId then
-                local buff = hasBuffInArray(target.buffs, buffId, use_strict)
+                local buff = hasBuffInArray(buffs, buffId, use_strict)
                 if buff then
                     context.effect = buff    
-                    context.effect_count = arrayCountOccurences(target.buffs, buff.id)
+                    context.effect_count = arrayCountOccurences(buffs, buff.id)
                     return buff
                 end
             end
@@ -7758,12 +7746,11 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         if mob and mob.valid_target then
             mob.distance = math.sqrt(mob.distance)
             
+            mob.buffs = actionStateManager:getBuffsForEntity(mob,context.player)
             if isMobPlayer(mob) then
-                mob.buffs   = actionStateManager:getMemberBuffsFor(mob)
                 mob.symbol  = mob.name
                 mob.symbol2 = target
             else
-                mob.buffs   = actionStateManager:getBuffsForMob(mob.id)
                 mob.symbol  = target
             end
 
@@ -7896,6 +7883,13 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     context.setPanelTracking = function(entries, append)
         assert(globals.status_panel, 'Status panel is not available')
         return globals.status_panel:setTemporaryTracking(entries, append)
+    end
+
+    -- A role default yields to explicit tracking, regardless of import order.
+    context.setPanelTrackingDefault = function(name)
+        local panel = assert(globals.status_panel, 'Status panel is not available')
+        if panel.trackingOverride ~= nil then return false end
+        return panel:setTemporaryTracking({{references=name}})
     end
 
     -- Add or remove named rows without replacing the configured or temporary
@@ -8076,6 +8070,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     -- Final setup
     setEnumerators(context, findMobMatching)
     require('./lib/luopan').attach(context)
+    require('./lib/bard-context').attach(context)
 
     return context
 end

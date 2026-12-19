@@ -5,7 +5,9 @@ local buff={id=6}
 local resource={id=59,name='Silence',status=6}
 local context={me={buffs={buff}},mob={id=123,index=45}}
 local checked, strict
+local observed={}
 local env=setmetatable({context=context,
+    actionStateManager={getBuffsForEntity=function(_,mob) assert(mob.id==123) return observed end},
     hasBuffInArray=function(buffs,name,useStrict)
         checked=buffs;strict=useStrict
         if type(buffs)=='table' then return buffs[1] end
@@ -19,8 +21,11 @@ for _, name in ipairs({'hasBuff','hasEffectOf'}) do
     local chunk=assert(loadstring(helper..'\n'..body));setfenv(chunk,env);chunk()
     local fn=context[name]
     assert(fn('Silence')==buff and checked==context.me.buffs)
-    assert(not fn(context.mob,'Silence') and checked==nil)
-    assert(not fn('mob','Silence') and checked==nil)
+    assert(not fn(context.mob,'Silence') and checked==observed)
+    assert(not fn('mob','Silence') and checked==observed)
+    observed[1]=buff
+    assert(fn(context.mob,'Silence')==buff)
+    observed[1]=nil
     context.mob.buffs={}
     assert(not fn(context.mob,'Silence') and checked==context.mob.buffs)
     context.mob.buffs={buff}
@@ -30,6 +35,6 @@ for _, name in ipairs({'hasBuff','hasEffectOf'}) do
     context.mob.buffs=nil
 end
 assert(context.hasEffectOf(resource)==buff and checked==context.me.buffs)
-assert(not context.hasEffectOf(context.mob,resource) and checked==nil)
+assert(not context.hasEffectOf(context.mob,resource) and checked==observed)
 assert(context.hasEffectOf({'Silence'})==buff)
 print('PASS: raw and named mobs without buffs, no self fallback, empty/known buffs, strictness, arrays, legacy targets, resource arguments')

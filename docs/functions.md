@@ -4,6 +4,24 @@ The following functions are available for use in your actions. They are broken d
 
 
 
+## Bard songs
+
+These queries read the [song tracker](bard.md#tracking-songs-and-tiers).
+Names and families are case insensitive. Unknown tiers count toward the
+family total. Queries for a specific spell require an observed or inferred name.
+
+| Expression | Result |
+| --- | --- |
+| `activeSongs(me)` | Snapshot array with family, status ID, name, tier, caster ID, confidence, remaining seconds and estimated flag. The `display_only` flag marks fallback predictions from an instrument or other songs. Unknown fields are nil. |
+| `hasSong(member, 'Valor Minuet V')` | Whether the specific song is tracked |
+| `songCount(member, 'Minuet')` | Number of Minuets. Omit the family to count all songs. |
+| `songTier(member, 'March')` | Highest known tier in Gambit's spell ordering, or nil |
+| `songRemaining(me, 'Victory March')` | Shortest matching timer in seconds, or nil if missing or unknown |
+| `songNeedsUpgrade(me, 'best:Minuet')` | Whether the highest known tier falls below the resolved choice |
+| `songSlotsAvailable(me)` | Free slots estimated from max_songs and Clarion Call |
+| `songWillReplace(me)` | Song record with the shortest timer at capacity, or nil for a free slot, unknown timers or a tie |
+| `needsSong(me, name, songs)` | Stock selection decision for one spell from a resolved list of names |
+
 ## Time of day
 
 `is_day` is true from 06:00 through 17:59 Vana'diel time. `is_night` is true
@@ -813,6 +831,28 @@ In plain English, this says:
 
 
 ## Buffs, Debuffs, and Effects
+
+Action targets expose `buffs` as an array of known status IDs. Use the same
+checks for yourself, a party member, a Trust, a pet or another visible mob.
+For example, `hasEffect(member, 'Minuet') and effect_count >= 2` checks for
+two Minuets. An empty array means Gambit knows of no effects on that target.
+
+Gambit uses live player buffs for self and party snapshots when available.
+An empty snapshot clears older observations. For other targets, the list
+depends on observed packets, so an effect can be missing if its application
+was out of view. Trusts also use [individual song observations](bard.md#tracking-songs-and-tiers).
+Raw mobs passed to effect checks without a `buffs` array use the same lookup.
+
+For packet-tracked effects, a completed attack, spell or ability clears inferred
+Sleep, Lullaby, Terror, Petrification and Stun on the actor. A spell with a known
+status that reports no effect can temporarily suggest that status is present
+for up to 60 seconds. A resisted Sleep or Lullaby clears the sleep assumption
+so the action can retry.
+
+On a no-effect result, individual cleansing spells clear their own candidates.
+Erase uses a limited list of removable debuffs, and Dispel checks the source of
+observed benefits. A failed Cursna attempt leaves Doom tracked. These inferences
+do not override live player buffs or party snapshots.
 
 - `hasEffect(effect1, effect2, ... , effectN)` - Determine which (if any) effects are currently applied to you. The match will be saved to the context as a variable named `effect`.
   - This is aliased as `hasBuff`, and the two can be used interchangeably. 

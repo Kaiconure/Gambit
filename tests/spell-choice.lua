@@ -47,7 +47,7 @@ local env = {
     ipairs=ipairs, type=type,
     resolveSpellChoice=function(name, excluded) return choices.select(name, lookup, check, excluded) end
 }
-local selected = require('./lib/execution-factory').execute(bardic.resolve_songs, env,
+local selected = require('./lib/execution-factory').executeLua(bardic.resolve_songs, env,
     {'best:Ballad', 'best:Ballad', {'Valor Minuet V', 'Valor Minuet IV'}}, 3)
 assert(table.concat(selected, '/') == "Mage's Ballad III/Mage's Ballad II/Valor Minuet IV")
 print('PASS: ranked spell families, recast policy, literal colons, and distinct Bard songs')

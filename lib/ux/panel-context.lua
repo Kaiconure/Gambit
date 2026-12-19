@@ -143,6 +143,12 @@ function PanelContext.attach(context,canShareClaim,aggroEntries)
         end
         return color(name,unpack(Theme.colors[role]))
     end
+    context.color_party_member=function(name)
+        return color(name,unpack(Theme.colors.target_player))
+    end
+    context.song_lines=function()
+        return require('./lib/bard-songs').lines(windower.ffxi.get_party() or {},context)
+    end
     context.aggro_lines=function()
         local entries, enhanced, shared
         if aggroEntries then entries, enhanced, shared = aggroEntries() end
