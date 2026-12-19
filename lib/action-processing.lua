@@ -374,10 +374,11 @@ function sendObservedAction(category, resource, target, context, policy, pauseFo
     local targetMob=type(target)=='string' and windower.ffxi.get_mob_by_target(target)
     local targetId=type(target)=='number' and target or (targetMob and targetMob.id)
     if not targetId then return false,actionWait.result({outcome='failed'}) end
-    local followJob
+    local followJob,hookJob
+    local managed=pauseFollow and category==actionCategories.SPELL and globals and globals.event_system~=nil
     if pauseFollow then
         local scope=require('./lib/target-selectors').waypointScopeForThread()
-        local hookJob=scope and scope.movementJob
+        hookJob=scope and scope.movementJob
         if hookJob then
             if smartMove.cancel or smartMove.shutting_down or smartMove.current~=hookJob then
                 return false,actionWait.result({outcome='failed'})
@@ -393,26 +394,50 @@ function sendObservedAction(category, resource, target, context, policy, pauseFo
                 end
                 if actionStateManager:isActing() then return false,actionWait.result({outcome='busy'}) end
             end
-        else
+        elseif not managed then
             followJob=smartMove:cancelJob()
         end
     else
         smartMove:resetJitter()
     end
     local record={validate=policy and policy.validate,require_landed=policy and policy.require_landed}
+    if policy and policy.timing then
+        record.timing=policy.timing
+        record.timing.name=resource.name
+    end
+    if managed then
+        local mob=windower.ffxi.get_mob_by_id(targetId)
+        if not mob or not mob.valid_target then return false,actionWait.result({outcome='failed'}) end
+        local index=mob.index
+        local function valid()
+            if hookJob and (smartMove.cancel or smartMove.current~=hookJob) then return false end
+            if actionStateManager:isActing() or smartMove.shutting_down then return false end
+            local live=windower.ffxi.get_mob_by_id(targetId)
+            if not live or not live.valid_target or live.index~=index then return false end
+            if live.hpp==0 and not (resource.targets and resource.targets.Corpse) then return false end
+            return not require('./lib/reactions').blocksAction('spell',resource,targetId)
+        end
+        if not require('./lib/dispatch-readiness').begin(record,valid,hookJob) then
+            return false,actionWait.result({outcome='busy'})
+        end
+        followJob=record.followJob
+    end
     local ok,err=pcall(targetedAction.send,category,resource,targetId,record)
     if not ok or not err then
         record.abandoned=true
         record.outcome=record.outcome or 'failed'
         actionWait.release(record)
-        if followJob then smartMove:reschedule(followJob) end
+        if followJob and not record.preempted then smartMove:reschedule(followJob) end
         if context and context.action then context.action.complete=false; context.action.incomplete=true end
         if not ok then error(err) end
         return false,actionWait.result(record)
     end
     local success,result=actionWait.run(record,policy,os.clock,coroutine.sleep)
     if ignoreIncomplete and record.outcome=='interrupted' then success=true end
-    if followJob then smartMove:reschedule(followJob) else smartMove:resetJitter() end
+    if record.preempted then
+        if context then context._dispatchPreempted=true end
+    elseif followJob then smartMove:reschedule(followJob)
+    else smartMove:resetJitter() end
     if context and context.action then
         context.action.complete=success
         context.action.incomplete=not success
@@ -420,11 +445,11 @@ function sendObservedAction(category, resource, target, context, policy, pauseFo
     return success and (not record.require_landed or result.landed),result
 end
 
-function sendSpellCastingCommand(spell, target, context, ignoreIncomplete, validate)
+function sendSpellCastingCommand(spell, target, context, ignoreIncomplete, validate, timing)
     if not spell or not target then return false,actionWait.result({outcome='failed'}) end
     if actionStateManager:isActing() then return false,actionWait.result({outcome='busy'}) end
     return sendObservedAction(actionCategories.SPELL,spell,target,context,{
-        start=true,result_timeout=math.max(spell.cast_time,1)*1.5+2,padding=2,validate=validate,
+        start=true,result_timeout=math.max(spell.cast_time,1)*1.5+2,padding=2,validate=validate,timing=timing,
     },true,ignoreIncomplete)
 end
 

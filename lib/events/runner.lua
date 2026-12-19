@@ -164,6 +164,9 @@ function Runner:run(request,phase)
     elseif session then
         if loading then profiling.start('loading equipment commit') end
         local committed,message=pcall(session.commit,session)
+        if phase=='pre' and request.observation and request.observation.timing and committed then
+            request.observation.timing.swaps=tonumber(message)
+        end
         if loading then profiling.stop('loading equipment commit') end
         if not committed then
             discard()

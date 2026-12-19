@@ -43,6 +43,13 @@ maintains their own Ballad through the area-song list.
 }
 ```
 
+Profiles can overlap. For each recipient, Gambit combines the resolved songs
+from matching profiles in configuration order, skips duplicate spell names,
+and stops at the song limit (including Clarion Call). For example, Ballad for
+`mages` and Sage Etude for `nukers` give a GEO both songs and a WHM only
+Ballad. Put repeated `best:Ballad` entries in one profile to request separate
+tiers. A targeted cast protects the other songs in that recipient's list.
+
 `vars.bardic.pianissimo_fill_missing` is an optional experiment that defaults
 to false. When enabled, the Bard can use Pianissimo to fill missing area songs
 on unassigned party members after the living recipients of configured profiles
@@ -164,6 +171,13 @@ song from the same 30-minute window. These two fallback estimates are for
 display only. They cannot trigger early refreshes or determine which song
 will be replaced. If the timer runs out while the buff remains, the song
 stays listed without a countdown.
+
+For Pianissimo, cast order can independently identify an older shared song
+when a newer requested song has only a display timer. This requires observed
+casts by the local Bard with Miracle Cheer under the same duration conditions.
+The oldest cast must have a measured timer, be outside the recipient's list,
+and expire before the other timed songs. Ties, expired estimates and mixed
+profiles leave the replacement uncertain.
 
 A loss without enough evidence leaves the
 surviving tier unknown. Buff updates determine when a song disappears.

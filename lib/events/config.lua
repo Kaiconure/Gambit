@@ -225,7 +225,7 @@ function Config.load(paths,read,warn,matchesRequired,entryName,sourceRank)
     result.faceAwayStockSource=result.vars.reactions and result.vars.reactions.stock_face_away
     result.faceAwayStockEnabled=not result.vars.reactions or result.vars.reactions.stock_face_away_enabled~=false
     profiling.start('reaction rule compile')
-    result.faceAwayRules=require('./lib/reaction-rules').compile(result.faceAwaySource,
+    result.faceAwayRules,result.targetRules=require('./lib/reaction-rules').compile(result.faceAwaySource,
         result.faceAwayStockEnabled and result.faceAwayStockSource or nil)
     profiling.stop('reaction rule compile')
     return result

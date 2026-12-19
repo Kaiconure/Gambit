@@ -35,11 +35,16 @@ function Runtime:compileReactions()
     self.faceAwaySource=self.config.vars.reactions and self.config.vars.reactions.face_away
     self.faceAwayStockSource=self.config.vars.reactions and self.config.vars.reactions.stock_face_away
     self.faceAwayStockEnabled=not self.config.vars.reactions or self.config.vars.reactions.stock_face_away_enabled~=false
-    self.faceAwayRules=self.config.faceAwaySource==self.faceAwaySource
+    local cached=self.config.faceAwaySource==self.faceAwaySource
         and self.config.faceAwayStockSource==self.faceAwayStockSource
         and self.config.faceAwayStockEnabled==self.faceAwayStockEnabled and self.config.faceAwayRules
-        or require('./lib/reaction-rules').compile(self.faceAwaySource,
+    if cached then
+        self.faceAwayRules,self.targetRules=cached,self.config.targetRules
+    else
+        self.faceAwayRules,self.targetRules=require('./lib/reaction-rules').compile(self.faceAwaySource,
             self.faceAwayStockEnabled and self.faceAwayStockSource or nil)
+    end
+    require('./lib/reactions').setTargetRules(self.targetRules)
     require('./lib/reactions').setDebug(self.config.vars.reactions and self.config.vars.reactions.debug==true)
 end
 function Runtime:eventVariables()
@@ -226,6 +231,9 @@ function Runtime:submit(event,dispatch,observation)
     self.pending[#self.pending+1]=request
     local function release(ready)
             if request.finished then return end
+            if observation and (observation.abandoned or observation.outcome) then
+                self:finish(request,'cancelled'); return
+            end
             if ready==false then self:finish(request,'failed'); return end
             request.sent_at=self.deps.clock()
             if observation then observation.sent_at=request.sent_at end
@@ -243,7 +251,9 @@ function Runtime:submit(event,dispatch,observation)
     -- Reserve pre's dispatch boundary synchronously with its phase commit.
     -- There is no timer gap in which another caller can insert gear before it.
     local scheduled,err
-    if self.deps.barrier then scheduled,err=pcall(self.deps.barrier,release)
+    if self.deps.barrier then
+        if observation and observation.timing then observation.timing.barrier_at=self.deps.clock() end
+        scheduled,err=pcall(self.deps.barrier,release,observation and observation.ready)
     else scheduled,err=pcall(self.deps.schedule,function() release(true) end,0.1) end
     if not scheduled then
         self.deps.report('Could not schedule event dispatch: '..tostring(err))
@@ -302,7 +312,9 @@ function Runtime:tick()
             if request.started_at then since=request.started_at
             else limit=3 end
         end
-        if self.deps.clock()-since>=limit then
+        if not request.sent_at and request.observation and request.observation.preempted then
+            self:finish(request,'cancelled')
+        elseif self.deps.clock()-since>=limit then
             if request.event.kind=='spell' and request.sent_at then
                 self:diagnostic(request,request.started_at and 'spell completion missing'
                     or 'spell start never confirmed')

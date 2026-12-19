@@ -53,9 +53,9 @@ function Queue:submit(ops)
     self:tick()
     return #planned
 end
-function Queue:barrier(callback)
+function Queue:barrier(callback,ready)
     if self.clearing then callback(false); return end
-    self.batches[#self.batches+1]={callback=callback}
+    self.batches[#self.batches+1]={callback=callback,ready=ready}
     self:tick()
 end
 function Queue:ack(slot,item,defer)
@@ -83,10 +83,21 @@ function Queue:tick()
     while self.batches[1] do
         local batch=self.batches[1]
         if batch.callback then
+            -- Keep subsequent equipment behind this dispatch without yielding
+            -- inside the queue or delaying movement and reaction callbacks.
+            local allowed=true
+            if batch.ready then
+                local ok,value=pcall(batch.ready)
+                if ok and not value then break end
+                if not ok then
+                    allowed=false
+                    self.deps.report('Dispatch readiness: '..tostring(value))
+                end
+            end
             table.remove(self.batches,1)
-            local success=not self.failed
+            local success=allowed and not self.failed
             self.failed=nil
-            local ok,err=pcall(batch.callback,success,not success and 'swap_failed' or nil)
+            local ok,err=pcall(batch.callback,success,not allowed and 'cancelled' or not success and 'swap_failed' or nil)
             if not ok then self.deps.report('Equipment barrier: '..tostring(err)) end
         else
             local complete,failed=true,false

@@ -272,12 +272,12 @@ local function sm_movement_exp(self, job)
     
     -- Unlock the target
     local player = windower.ffxi.get_player()
-    if player.target_locked then
+    if player.target_locked and not job.emergency then
         windower.send_command('input /lockon')
         coroutine.sleep(0.25)
     end
 
-    if self.shutting_down then return end
+    if self.shutting_down or self.cancel or not self:canMove(job.owner) then return end
 
     local originalStatus = player.status
 
@@ -573,7 +573,7 @@ local function sm_movement_exp(self, job)
     -- If there's a completion function, call it
     if self.shutting_down then return end
     if self.cancel or not self:canMove(job.owner) then
-        windower.ffxi.run(false)
+        if not (self.queue[1] and self.queue[1].emergency) then windower.ffxi.run(false) end
         return
     end
     if type(job.oncomplete) == 'function' then
@@ -620,7 +620,7 @@ function sm_coroutine(self)
         self.current = nil
         self.resettingJitter = false
 
-        coroutine.sleep(0.25)
+        if not (self.queue[1] and self.queue[1].emergency) then coroutine.sleep(0.25) end
     end
 end
 
@@ -723,7 +723,19 @@ end
 -- A token grants exclusive movement access until explicitly released. Immediate
 -- execution controls yielding only; it never grants ownership privileges.
 function smartMove:canMove(owner)
+    if self.castPause and not owner then return false end
     return self.movementOwner==nil or self.movementOwner==owner
+end
+-- An ordinary cast can pause normal follow jobs, never a reaction owner.
+function smartMove:pauseForCast(token)
+    if self.shutting_down or self.castPause then return false end
+    local job
+    if not self.movementOwner then job=self:cancelJob(nil,true) end
+    self.castPause=token
+    return true,job
+end
+function smartMove:releaseCast(token)
+    if self.castPause==token then self.castPause=nil end
 end
 function smartMove:acquireMovement(owner)
     assert(type(owner)=='table','Movement ownership requires a token')
@@ -743,6 +755,7 @@ function smartMove:releaseMovement(owner)
 end
 -- Lifecycle cleanup always wins over ownership, without resuming saved jobs.
 function smartMove:stop()
+    if self.onStop then self.onStop() end
     self.stopGeneration = self.stopGeneration + 1
     self:cancelJob(nil,true,self.movementOwner)
     self.movementOwner=nil
@@ -792,6 +805,7 @@ end
 
 -- Terminal, non-yielding cleanup: movement state outlives Lua coroutines.
 function smartMove:shutdown()
+    if self.onStop then self.onStop() end
     self.movementOwner = nil
     self.shutting_down = true
     self.cancel = true
@@ -810,7 +824,10 @@ function smartMove:cancelJob(jobId, immediate, owner)
     -- Pending jobs have not become current yet, but must not start after the
     -- reaction or reservation that requested them has been cancelled.
     for i=#self.queue,1,-1 do
-        if jobId==nil or self.queue[i].jobId==jobId then table.remove(self.queue,i) end
+        if jobId==nil or self.queue[i].jobId==jobId then
+            if self.queue[i].emergency then windower.ffxi.run(false) end
+            table.remove(self.queue,i)
+        end
     end
     local job = self.current
     local canCancel = job and (
@@ -871,6 +888,7 @@ function smartMove:moveTo(x, y, immediate, owner, options)
     -- Fill in the new job details
     job.position = V({x, y})
     job.canJitter = not options or options.jitter ~= false
+    job.emergency=owner and options and options.emergency
 
     -- Position is always based on the originally provided point
     job.pos = function (self) return self.position end
@@ -887,6 +905,16 @@ function smartMove:moveTo(x, y, immediate, owner, options)
     -- Enqueue the new job. For now we only allow one item.
     if not self:canMove(job.owner) then return end
     self.queue = { job }
+
+    -- A waypoint hook or a sleeping worker may still own the previous
+    -- coroutine. Start the escape now; the regular job takes over steering.
+    if job.emergency then
+        local me=windower.ffxi.get_mob_by_target('me')
+        if me and me.x and me.y and (x~=me.x or y~=me.y) then
+            windower.ffxi.follow(-1)
+            windower.ffxi.run(-math.atan2(y-me.y,x-me.x))
+        end
+    end
 
     self.verbose('Requested: %s':format(job.description))
 

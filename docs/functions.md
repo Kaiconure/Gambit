@@ -20,7 +20,7 @@ family total. Queries for a specific spell require an observed or inferred name.
 | `songNeedsUpgrade(me, 'best:Minuet')` | Whether the highest known tier falls below the resolved choice |
 | `songSlotsAvailable(me)` | Free slots estimated from max_songs and Clarion Call |
 | `songWillReplace(me)` | Song record with the shortest timer at capacity, or nil for a free slot, unknown timers or a tie |
-| `needsSong(me, name, songs)` | Stock selection decision for one spell from a resolved list of names |
+| `needsSong(me, name, songs[, mode])` | Stock selection decision for a resolved song list. Use `'pianissimo'` for the targeted Miracle Cheer cast-order check described in [Bard](bard.md). |
 
 ## Time of day
 
@@ -888,8 +888,11 @@ In plain English, this says:
 
 Set `vars.frontline_engagement.angle_period` to the number of seconds the
 character must remain outside the configured angle before repositioning.
-Returning to the angle resets the timer. It defaults to `0`. Distance
-corrections and facing can continue while the angle timer runs.
+Returning to the angle or completing an angular correction resets the timer,
+even if the enemy turns again before the next check. The library default is
+`2` seconds. Set it to `0` for immediate corrections. Distance corrections
+and facing can continue while the angle timer runs. Unfinished moves can
+retry without waiting another full period.
 
 `executeLua(source, ...)` accepts a Lua source string or an array of Lua
 source lines. It runs them as one chunk with shared locals and returns the

@@ -11,6 +11,7 @@
       "skillchaining(vars.black_magic_burst.skillchains)"
     ],
     "exec_magic_burst": [
+      "vars.black_magic_burst.debug_timing and beginSpellTiming()",
       "log('Magic bursting', skillchain.name, 'with', spell.name)",
       "not vars.black_magic_burst.abilities_blacklist[bt.name] and canUseAbility(vars.black_magic_burst.abilities) and useAbility(me)",
       "useSpell(bt)",
@@ -48,6 +49,7 @@
   ],
   "vars": {
     "^black_magic_burst": {
+      "debug_timing": false,
       "max_age_by_tier": {
         "1": 7,
         "2": 7,

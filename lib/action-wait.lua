@@ -10,6 +10,7 @@ function Wait.register(record,kind,id,target,now)
 end
 function Wait.release(record)
     pending[record]=nil
+    if record.ready then require('./lib/dispatch-readiness').release(record) end
 end
 function Wait.hasPending(kind)
     for record in pairs(pending) do
@@ -73,6 +74,29 @@ function Wait.reject(kind,now,targetId)
         candidate.outcome='failed'; candidate.completed_at=now
     end
 end
+-- Report from the waiting coroutine, never from an incoming packet callback.
+-- The equipment queue can include earlier work as well as this spell's swaps.
+local function reportSpellTiming(record)
+    local t=record.timing
+    local function elapsed(a,b)
+        if a and b then return string.format('%.0f',1000*(b-a)) end
+        return '-'
+    end
+    local barrier=t.barrier_at or record.sent_at
+    local motion=''
+    if record.pause_at then
+        local overlap=record.still_at and record.gear_at and t.barrier_at and
+            math.max(0,math.min(record.still_at,record.gear_at)-t.barrier_at)
+        motion=string.format(' | movement %s | overlap %s | job %s | stationary %s',
+            elapsed(record.pause_at,record.still_at),elapsed(0,overlap),record.followJob and 'yes' or 'no',
+            elapsed(0,record.stationary))
+    end
+    t.log(string.format('Spell timing %s (ms) | prep %s | setup %s | events %s | gear %s (swaps %s)%s | confirm %s | total %s%s',
+        t.name,elapsed(t.chosen_at,t.use_at),elapsed(t.use_at,record.created_at),
+        elapsed(record.created_at,barrier),elapsed(t.barrier_at,record.gear_at or record.sent_at),tostring(t.swaps or '-'),motion,
+        elapsed(record.sent_at,record.started_at),elapsed(t.chosen_at,record.started_at),
+        record.started_at and '' or ' | '..tostring(record.outcome)))
+end
 function Wait.run(record,policy,clock,sleep)
     local began=clock()
     while true do
@@ -93,6 +117,7 @@ function Wait.run(record,policy,clock,sleep)
     end
     record.abandoned=record.outcome~='completed' and record.outcome~='interrupted'
     Wait.release(record)
+    if record.timing then pcall(reportSpellTiming,record) end
     local success=record.outcome=='completed'
     -- Readiness policy is separate from observation: retain spell recovery,
     -- ability-specific minimum pacing, and a small JA/WS result safety margin.

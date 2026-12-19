@@ -23,6 +23,7 @@ local outgoing={ [3]={'spell','spells'},[7]={'weapon_skill','weapon_skills'},[9]
 local function messageId(value) return (tonumber(value) or 0)%32768 end
 local function dispatchAllowed(observation)
     if not observation then return true end
+    if observation.outcome then return false end
     if observation.abandoned or (observation.validate and not observation.validate()) then
         observation.outcome='cancelled'
         return false
@@ -254,6 +255,7 @@ function Service:loadingTick()
     runtime:loading()
 end
 function Service:clear(outcome)
+    require('./lib/dispatch-readiness').reset()
     if self.deps.reactions then require('./lib/reactions').clear(outcome) end
     actionWait.clear(outcome,(self.deps.clock or os.clock)())
     if outcome=='reloaded' or outcome=='logout' or outcome=='unloaded' then self.loadingPending=nil end
@@ -317,10 +319,12 @@ function Service:outgoing(id,original,modified,injected,blocked,observation)
     local packet=deps.packets.parse('outgoing',modified or original)
     if (packet.Category==2 or packet.Category==3 or packet.Category==5 or packet.Category==7 or packet.Category==9)
         and require('./lib/reactions').blocksActionsWhileMoving() then
-        if injected then self:consumeInjection(original,modified) end
+        if injected and not observation then self:consumeInjection(original,modified) end
         return true
     end
-    if injected and self:consumeInjection(original,modified) then return end
+    -- An explicit new submission may have the same payload as a delayed
+    -- echo. Only the actual chunk listener should consume an echo permit.
+    if injected and not observation and self:consumeInjection(original,modified) then return end
     local mapping=outgoing[packet.Category]
     if not mapping then return end
     local resource=deps.resources[mapping[2]] and deps.resources[mapping[2]][packet.Param]
@@ -333,6 +337,7 @@ function Service:outgoing(id,original,modified,injected,blocked,observation)
         -- when this action type has no event rules.
         if self.deps.equipmentPending and self.deps.equipmentPending() then
             if observation then observation.queued=true end
+            if observation and observation.timing then observation.timing.barrier_at=(deps.clock or os.clock)() end
             self.deps.barrier(function(ready)
                 if not dispatchAllowed(observation) then return end
                 if ready then
@@ -341,7 +346,7 @@ function Service:outgoing(id,original,modified,injected,blocked,observation)
                         observation.sent_at=nil;observation.outcome='cancelled'
                     end
                 elseif observation then observation.outcome='failed' end
-            end)
+            end,observation and observation.ready)
             return true
         end
         return
@@ -422,6 +427,7 @@ function Service:send(packet,observation)
         return true
     end
     if self.deps.barrier then
+        if observation and observation.timing then observation.timing.barrier_at=(self.deps.clock or os.clock)() end
         self.deps.barrier(function(ready)
             if not dispatchAllowed(observation) then return end
             if ready then
@@ -432,7 +438,7 @@ function Service:send(packet,observation)
             else
                 if observation then observation.outcome='failed' end
             end
-        end)
+        end,observation and observation.ready)
         return true
     end
     if observation then observation.sent_at=(self.deps.clock or os.clock)() end

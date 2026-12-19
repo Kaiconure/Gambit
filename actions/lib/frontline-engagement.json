@@ -195,7 +195,7 @@
         "not aligned(bt, frontline_angle, vars.frontline_engagement._distance, vars.frontline_engagement.tolerance, vars.frontline_engagement)"
       ],
       "commands": [
-        "alignWithRetry(bt, frontline_angle, vars.frontline_engagement._distance, vars.frontline_engagement, false) and not frontline_angle_waiting and setVar('frontline_engagement.arrived', true)"
+        "alignWithRetry(bt, frontline_angle, vars.frontline_engagement._distance, vars.frontline_engagement, false) and not frontline_angle_waiting and setVar('frontline_engagement.arrived', true) and setVar('frontline_engagement.angle_misalignment', nil)"
       ],
       "comment": [
         "Angle supports an exact number, frontside/backside/left/right/side, or a range such as 180+/-30.",

@@ -71,9 +71,31 @@ function M.attach(ctx, clock)
         return tier ~= nil and tier < info.tier
     end
 
+    -- A newly targeted Miracle Cheer song has no self timer. Use cast order
+    -- only when older shared casts establish the same order by measured time.
+    local function olderSharedSong(active, wanted)
+        local oldest
+        for _, s in ipairs(active) do
+            if s.caster~=ctx.me.id or s.confidence~='observed' or not s.miracle_profile
+                or not s.remaining or s.remaining<=0 then return end
+            if not oldest or s.cast_time<oldest.cast_time then oldest=s end
+        end
+        if not oldest or not oldest.measured or wanted[oldest.name] then return end
+        local targeted=false
+        for _, s in ipairs(active) do
+            if s.miracle_profile~=oldest.miracle_profile then return end
+            if s~=oldest and s.cast_time==oldest.cast_time then return end
+            if s.display_only then
+                if not wanted[s.name] then return end
+                targeted=true
+            elseif s~=oldest and s.remaining<=oldest.remaining then return end
+        end
+        if targeted then return oldest end
+    end
+
     -- Compare the complete resolved list. A second best:Minuet requests IV
     -- when V is already present, even if the action iterator starts at V.
-    ctx.needsSong = function(member, name, desired)
+    ctx.needsSong = function(member, name, desired, mode)
         local info = songs.lookup(name)
         if not info then return false end
         local opts = config().tracking or {}
@@ -109,6 +131,9 @@ function M.attach(ctx, clock)
         end
         if #active < capacity() then return true end
         local victim = ctx.songWillReplace(member)
+        if not victim and mode=='pianissimo' and member.id~=ctx.me.id and #active==capacity() then
+            victim=olderSharedSong(active,wanted)
+        end
         if victim and wanted[victim.name] then return false end
         if victim and victim.caster and victim.caster ~= ctx.me.id
             and opts.respect_existing_songs ~= false then return false end

@@ -19,6 +19,40 @@
         "return songs"
       ],
       "pianissimo": [],
+      "pianissimo_songs": [
+        "local recipient = ...",
+        "local desired, seen, assigned = {}, {}, false",
+        "local limit = vars.bardic.max_songs",
+        "if type(limit) ~= 'number' then limit = 2 end",
+        "limit = limit - limit % 1",
+        "if hasEffect('Clarion Call') then limit = limit + 1 end",
+        "for _, profile in ipairs(vars.bardic.pianissimo or {}) do",
+        "    if profile.targets and profile.songs and partyMatches(profile.targets, recipient) then",
+        "        assigned = true",
+        "        for _, song in ipairs(executeLua(vars.bardic.resolve_songs, profile.songs)) do",
+        "            if not seen[song] and #desired < limit then",
+        "                desired[#desired+1] = song",
+        "                seen[song] = true",
+        "            end",
+        "        end",
+        "    end",
+        "end",
+        "if assigned then return desired end"
+      ],
+      "select_pianissimo": [
+        "local recipients, profile, song = ...",
+        "for _, recipient in ipairs(recipients) do",
+        "    if partyMatches(profile.targets, recipient) then",
+        "        local desired = executeLua(vars.bardic.pianissimo_songs, recipient)",
+        "        for _, name in ipairs(desired or {}) do",
+        "            if name == song and execute(vars.bardic.needs_song, recipient, song, desired, 'pianissimo') then",
+        "                member = recipient",
+        "                return true",
+        "            end",
+        "        end",
+        "    end",
+        "end"
+      ],
       "pianissimo_reserved": "hasEffect('Pianissimo') or unixTime() < (vars.bardic.pianissimo_pending_until or 0)",
       "sing_pianissimo": [
         "local recipient, song = ...",
@@ -54,7 +88,7 @@
         "iterate(targeted_key, targeted_songs) and canUseSpell(targeted_songs[indices[targeted_key]])",
         "hasEffect('Pianissimo') or (not execute(vars.bardic.pianissimo_reserved) and canUseAbility('Pianissimo'))",
         "partyAny([[not is_dead and id ~= %d and distance and distance <= %g]], me.id, constants.spell_distance)",
-        "execute([[for _, recipient in ipairs(members) do if partyMatches(results.song_profile.targets, recipient) and execute(vars.bardic.needs_song, recipient, spell.name, targeted_songs) then member = recipient; return true end end]])"
+        "executeLua(vars.bardic.select_pianissimo, members, results.song_profile, spell.name)"
       ],
       "commands": ["executeLua(vars.bardic.sing_pianissimo, member, spell)"],
       "frequency": 1,

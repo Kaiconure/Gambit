@@ -60,6 +60,7 @@ function M.compile(rules,stock)
             local actors=rule.actor==nil and {false} or list(rule.actor)
             for _,actor in ipairs(actors) do assert(actor==false or type(actor)=='string','Reaction actors must be names') end
             local options=copy(rule.options or {})
+            require('./lib/reaction-options').validateEnemyMagic(options)
             options.key=rule.key or options.key
             require('./lib/reaction-options').timeout(options.timeout)
             require('./lib/reaction-options').angle(options)
@@ -70,13 +71,19 @@ function M.compile(rules,stock)
                     'Reaction distance must be a finite nonnegative center distance')
             end
             local bracket=rule.start~=nil or rule.release~=nil
+            if rule.kind=='enemy_target' then
+                assert(not bracket and rule.names==nil,'enemy_target uses actor instead of names, start or release')
+                assert(#actors>0,'enemy_target requires a nonempty actor list when specified')
+                options.key=options.key or ('configured-target:'..order)
+                options.wait=0
+            end
             if bracket then
                 assert(type(rule.start)=='table' and type(rule.release)=='table','Bracketed reactions require start and release objects')
                 options.key=rule.key or options.key or ('configured-face-away:'..order)
                 options.bracket=true
             end
             local function add(kind,phase,names,operation)
-                assert(kind=='enemy_spell' or kind=='enemy_ability','Invalid reaction kind')
+                assert(kind=='enemy_spell' or kind=='enemy_ability' or kind=='enemy_target','Invalid reaction kind')
                 assert(phase=='pre' or phase=='post','Reaction trigger phase must be pre or post')
                 index[kind]=index[kind] or {};local phases=index[kind]
                 phases[phase]=phases[phase] or {};local byActor=phases[phase]
@@ -90,7 +97,9 @@ function M.compile(rules,stock)
                     end
                 end
             end
-            if bracket then
+            if rule.kind=='enemy_target' then
+                add('enemy_target','pre','*','start')
+            elseif bracket then
                 for _,operation in ipairs({'start','release'}) do
                     local trigger=rule[operation]
                     local phase=trigger.phase or 'post'
@@ -107,7 +116,7 @@ function M.compile(rules,stock)
     end
     -- A function is an immutable handle: event-variable snapshots share it
     -- without copying the source array or the compiled index per notification.
-    return function(event)
+    local function query(event)
         local phases=index[event.kind]
         local byActor=phases and phases[event.phase]
         if not byActor or not event.actor or (event.phase=='post' and not event.completed) then return {} end
@@ -144,5 +153,6 @@ function M.compile(rules,stock)
         table.sort(result,function(a,b)return a.order<b.order end)
         return result
     end
+    return query,index.enemy_target and query
 end
 return M

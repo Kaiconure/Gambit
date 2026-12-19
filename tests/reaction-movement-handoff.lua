@@ -4,9 +4,11 @@ source=source:gsub("('[^'\r\n]*'):format",'(%1):format') -- Windower string synt
 local now=0
 local actor={id=2,index=2,x=0,y=0,heading=0,hpp=100,valid_target=true}
 local me={x=1,y=0}
+local running
 local env=setmetatable({V=function(value)return value end,
  require=function(name)if name=='resources' then return {zones={[1]={}}} end;return require(name)end,
- windower={ffxi={get_info=function()return {zone=1}end,follow=function()end,run=function()end}},
+ windower={ffxi={get_info=function()return {zone=1}end,get_mob_by_target=function()return me end,
+ follow=function()end,run=function(heading)running=heading end}},
  coroutine={schedule=function()end,sleep=coroutine.yield}}, {__index=_G})
 local chunk=assert(loadstring(source));setfenv(chunk,env)
 local move=chunk();move:setLogger()
@@ -14,13 +16,19 @@ local move=chunk();move:setLogger()
 move.current={jobId=100,description='existing action movement',is_valid=function()return true end,
  pos=function()return {0,0}end}
 local reactions=require('./lib/reactions')
+local readiness=require('./lib/dispatch-readiness')
+readiness.attach({clock=function()return now end,enabled=function()return true end,position=function()return me end,
+ pause=function(t)return move:pauseForCast(t)end,release=function(t)move:releaseCast(t)end})
+local cast={}
+assert(readiness.begin(cast,function()return true end))
+assert(cast.followJob==100 and not move:canMove() and not move:moveTo(1,2,true))
 local owner={}
 local movement={available=function()return true end,mob=function()return actor end,
  me=function()return me end,clock=function()return now end,
- start=function(x,y)return move:moveTo(x,y,true,owner)end,
+ start=function(x,y)return move:moveTo(x,y,true,owner,{emergency=true})end,
  cancel=function(id)move:cancelJob(id,true,owner)end,
  job=function(id)return move:getJobInfo(id,true)end}
-reactions.attach({movement=movement,enabled=function()return true end,
+reactions.attach({movement=movement,enabled=function()return true end,preempt=readiness.preempt,
  acquireMovement=function()return move:acquireMovement(owner)end,
  releaseMovement=function()move:releaseMovement(owner)end,
  clock=function()return now end,zone=function()return 1 end,
@@ -38,6 +46,8 @@ local runtime=Runtime.new(config,{clock=function()return now end,
  report=function(message)reports[#reports+1]=message end})
 runtime:observe({actor=actor,id=10,name='Thar She Blows',kind='enemy_ability',phase='pre'},'pre')
 assert(#reports==0,table.concat(reports,'\n'))
+assert(cast.outcome=='cancelled' and cast.preempted and not move.castPause)
+assert(type(running)=='number' and math.cos(running)<-0.99) -- No worker tick or gear acknowledgment.
 assert(#move.queue==1 and move.queue[1].position[1]<-20)
 local jobId=move.queue[1].jobId
 assert(not move:canMove() and move:canMove(owner))
@@ -62,4 +72,19 @@ reactions.faceAway({actor=actor,id=12,kind='enemy_ability'},{distance=30})
 assert(not move:canMove())
 reactions.clear();assert(move.cancel and #move.queue==0)
 assert(move:canMove() and move.previousJob==nil)
+-- The stock Shockmaw rule explicitly allows magic and skips the turn.
+-- Its side step still has priority while a spell waits for equipment.
+local file=assert(io.open('events/lib/reactions/face-away.json'))
+local stock=require('./lib/jsonlua').parse(file:read('*a')).vars.reactions.stock_face_away
+file:close()
+me.x=4;actor.name='Shockmaw'
+cast={}
+assert(readiness.begin(cast,function()return true end))
+local event={actor=actor,id=13,name='Thar She Blows',kind='enemy_ability',phase='pre'}
+assert(reactions.handle(event,stock,true))
+assert(cast.preempted and cast.outcome=='cancelled' and not move.castPause)
+assert(#move.queue==1 and math.abs(move.queue[1].position[2])>4)
+assert(type(running)=='number' and math.abs(math.sin(running))>0.5)
+reactions.clear()
+assert(running==false and #move.queue==0)
 print('PASS: real event runner submits and owns immediate smart-move jobs without yielding, including queued/current jobs')
