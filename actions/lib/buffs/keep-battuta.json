@@ -1,0 +1,15 @@
+{
+  "vars": {
+    "^keep_battuta": { "disabled": false }
+  },
+  "actions": [
+    {
+      "when": [
+        "not vars.keep_battuta.disabled",
+        "not hasBuff('Battuta') and canUseAbility('Battuta')"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequency": 5
+    }
+  ]
+}

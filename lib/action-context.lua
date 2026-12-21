@@ -8081,6 +8081,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     setEnumerators(context, findMobMatching)
     require('./lib/luopan').attach(context)
     require('./lib/bard-context').attach(context)
+    require('./lib/runes').attach(context)
 
     return context
 end

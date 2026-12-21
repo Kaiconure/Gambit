@@ -4,6 +4,39 @@ The following functions are available for use in your actions. They are broken d
 
 
 
+## Rune Fencer
+
+The `runes` helpers read your current buff IDs, including repeated runes.
+They leave `effect` and `effect_count` unchanged.
+
+| Expression | Result |
+| --- | --- |
+| `runes.active()` | Fresh list of rune names in observed buff order, including duplicates |
+| `runes.count()` | Total active runes |
+| `runes.count('Lux')` | Number of active Lux runes |
+| `runes.capacity()` | One, two, or three slots starting at RUN levels 5, 35, and 65. Uses the subjob level for /RUN and returns zero without access. |
+| `runes.full()` | True when the character has rune slots and all are occupied |
+| `runes.next({'Lux', 'Lux', 'Tenebrae'})` | First missing rune, also saved as `next_rune`. Clears the selection and returns nil if satisfied, invalid or unavailable. |
+| `runes.forResistance('Fire')` | `'Unda'`, the rune that resists fire. Unknown elements return nil. |
+
+Rune and element names are case insensitive. A string or one-element list
+requests a full stack of that rune. Longer lists specify counts in preference
+order, truncated to capacity. For example, at two slots the list above asks
+for two Lux. At three slots, `{'Lux', 'Tenebrae'}` maintains one of each and
+leaves the third slot unspecified. Matching ignores buff order. Each check
+uses the observed stack again after a rune is consumed, replaced or expires.
+
+The stock `buffs/keep-runes` import selects a rune and checks ability readiness
+before use. For a custom rule, use the same guard.
+
+```lua
+runes.next(vars.keep_runes.runes) and canUseAbility(next_rune)
+```
+
+See [RUN maintenance settings](extending-base-cheatsheet.md#configure-rune-fencer-buffs)
+for examples. The [Rune Fencer guide](https://www.ffxiah.com/forum/topic/37086/endeavoring-to-awaken-a-guide-to-rune-fencer/189/)
+describes rune capacity and elemental resistances.
+
 ## Bard songs
 
 These queries read the [song tracker](bard.md#tracking-songs-and-tiers).

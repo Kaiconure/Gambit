@@ -425,8 +425,17 @@ inventory.equip_many = function(pieces, all_items, simulate, changes, session)
                         localId=selected.localId,bagId=selected.bagId},lock_when=selectedChoice.lock_when,
                         buff_gear_key=selectedChoice.buff_gear_key}
                 end
-                if selected~=equipped then
-                    swaps[#swaps+1]={slot_id=info.id,slot=slot,item=selected,augments=selected.matched_augments}
+                -- A main-hand swap can clear a grip without a separate sub update.
+                -- Require both live signals before retrying the cached copy. Never
+                -- override an in-flight request or a plan in this event phase.
+                local retryGrip=info.id==1 and selected==equipped and selected.item.skill==0
+                    and selected.status==0 and live_items.equipment and live_items.equipment.sub==0
+                    and (not session or not session.planned[1])
+                    and inventory.equipment_manager and inventory.equipment_manager.queue
+                    and #inventory.equipment_manager.queue.batches==0
+                if selected~=equipped or retryGrip then
+                    swaps[#swaps+1]={slot_id=info.id,slot=slot,item=selected,augments=selected.matched_augments,
+                        force=retryGrip or nil}
                 end
             end
         end
@@ -483,7 +492,7 @@ inventory.equip_many = function(pieces, all_items, simulate, changes, session)
             --     end
             -- end
 
-            operations[#operations+1]={slot=swap.slot_id,item={id=swap.item.id,
+            operations[#operations+1]={slot=swap.slot_id,force=swap.force,item={id=swap.item.id,
                 localId=swap.item.localId,bagId=swap.item.bagId},
                 after=swap.slot_id==1 and 0 or swap.slot_id==3 and 2 or nil}
         end

@@ -288,6 +288,13 @@ new baseline; later changes again come exclusively from equipment packets.
 Normal settings reloads do not recreate or resnapshot the manager.
 Automation being disabled does not stop the queue or equipment acknowledgments.
 
+`//gbt equipment check sub` compares the live and planned slot, shows the
+loaded idle and battle choices, and simulates simple named requests without
+changing gear. Other slot names work too. If a weapon change clears a grip,
+Gambit can retry the requested grip when the live sub slot is empty, the
+grip is marked unequipped, and the queue is idle. Omitting `main` preserves
+your current weapon.
+
 `gbt equipment resync` explicitly clears pending equipment requests, fails held
 dispatch barriers, and bootstraps current slots from inventory. It is a recovery
 operation for missed state, not part of ordinary gear changes. Already dispatched

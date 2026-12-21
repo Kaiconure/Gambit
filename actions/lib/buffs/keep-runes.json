@@ -1,0 +1,18 @@
+{
+  "vars": {
+    "^keep_runes": {
+      "disabled": false,
+      "runes": ["Lux"]
+    }
+  },
+  "actions": [
+    {
+      "when": [
+        "not vars.keep_runes.disabled",
+        "runes.next(vars.keep_runes.runes) and canUseAbility(next_rune)"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequency": 5
+    }
+  ]
+}

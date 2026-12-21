@@ -29,7 +29,29 @@ end
 for _,job in ipairs({'WHM','BLM','RDM','GEO','COR'})do
  for _,group in ipairs(selectors.entryPointGroups(job,false))do assert(group~='melee',job) end
 end
-for _,job in ipairs({'(fighters)','pld','war','blm','cor','geo','rdm','whm'})do
+local root='settings/namespaces/_base/actions'
+local entries=require('./lib/action-entry-points')
+local function exists(path)
+ local file=io.open(path)
+ if file then file:close();return true end
+ return false
+end
+for _,job in ipairs({'WAR','SAM','PLD','RUN','COR'})do
+ local entry=assert(entries.find({root},job,'DNC',selectors.entryPointGroups(job,false),exists))
+ local expected=(job=='WAR' or job=='SAM') and '(fighters)' or job:lower()
+ assert(entry==root..'/'..expected..'.json',job)
+ if expected=='(fighters)' then
+  local doc=read(entry)
+  local engine=slots.new(doc,function(source)return source=='entry' and 0 or 1 end,error,nil,'entry')
+  engine.collect(doc,'entry')
+  local commonPath=root..'/lib/common/'..job:lower()..'.json'
+  if exists(commonPath) then engine.collect(read(commonPath),commonPath) end
+  engine.expand({'battle'})
+  assert(countImport(doc.idle,'use-xp-cp-rings')==1)
+  assert(countImport(doc.battle,'buffs/keep-berserk')==(job=='WAR' and 1 or 0))
+ end
+end
+for _,job in ipairs({'(fighters)','pld','run','blm','cor','geo','rdm','whm'})do
  local doc=read('settings/namespaces/_base/actions/'..job..'.json')
  for _,kind in ipairs({'pull','battle'})do
   local found=0
@@ -70,9 +92,10 @@ for _,model in ipairs({'frontline','member'})do
  local selected={}
  for _,action in ipairs(dynamic.actions)do
   local fn=assert(loadstring('return '..action.precondition[1]))
-  setfenv(fn,{vars={dynamic_engagement={model=model}}})
+  setfenv(fn,{vars={dynamic_engagement={model=model,exclude_action_types={}}},
+   actionType='battle',any=function(_,excluded) assert(#excluded==0);return false end})
   if fn() then selected[#selected+1]=action.import end
  end
  assert(#selected==1 and selected[1]==model..'-engagement')
 end
-print('PASS: all eight base entries, common engagement definition, melee setup import selection, additive/clear/replacement contributions and dynamic model selection')
+print('PASS: base entries, common engagement definition, melee setup import selection, additive/clear/replacement contributions and dynamic model selection')

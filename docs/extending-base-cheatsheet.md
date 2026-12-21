@@ -393,6 +393,69 @@ stop and turn around at their endpoints. See `waypointRoute` in the function
 reference for the complete configuration. When its policy becomes ineligible,
 a route finishes the active segment and waits at the next waypoint.
 
+### Configure Rune Fencer buffs
+
+The base RUN entry maintains Lux in every available slot. Override this
+in a child namespace's `actions/lib/common/run.json`. For example, this
+requests two Lux and one Tenebrae and leaves Battuta under manual control.
+
+```json
+{
+  "vars": {
+    "keep_runes": { "runes": ["Lux", "Lux", "Tenebrae"] },
+    "keep_battuta": { "disabled": true }
+  }
+}
+```
+
+Use `"runes": ["Unda"]` to fill every slot with Unda. To manage runes
+manually, set `"keep_runes": { "disabled": true }`. These settings replace
+the original `rune_fencer.rune` option. See [rune helpers](functions.md#rune-fencer)
+for mixed stacks and level limits.
+
+Each stock import accepts its own `disabled` switch. The base entry points
+apply the role and idle conditions shown below.
+
+| Import | Settings key | Base behavior |
+| --- | --- | --- |
+| `buffs/keep-runes` | `keep_runes` | RUN preparation in battle and when idle buffs are permitted |
+| `buffs/keep-crusade` | `keep_crusade` | RUN primary tank and PLD, in battle and when idle buffs are permitted |
+| `buffs/keep-vallation` | `keep_vallation` | With a rune active, try Vallation then Valiance when neither ward is active |
+| `buffs/keep-pflug` | `keep_pflug` | Maintain Pflug with at least one active rune |
+| `buffs/keep-swordplay` | `keep_swordplay` | Maintain Swordplay in battle |
+| `buffs/keep-battuta` | `keep_battuta` | Maintain Battuta in battle for the primary tank |
+
+Disabling rune maintenance leaves ward automation available for manually
+selected runes. Custom entry points can import these actions independently.
+
+### Configure battle enmity
+
+The shared `abilities/use-provoke` import enables Provoke, Animated Flourish,
+Flash, Foil, Stun and Blank Gaze when available. RUN uses this import only as
+primary tank. Foil targets the caster and can refresh while its effect is active.
+Blue Magic must be set. Pulling uses the separate `provoke_pull` settings.
+
+For example, to reserve Stun for interrupts and opt into two area spells,
+put this in a job or namespace common file.
+
+```json
+{
+  "vars": {
+    "use_provoke": {
+      "allow_stun": false,
+      "allow_aoe": true,
+      "aoe_enmity_spells": ["Jettatura", "Geist Wall"]
+    }
+  }
+}
+```
+
+Area spells are off by default. The default list also includes Sheep Song,
+Soporific and Stinking Gas. Keep cones and area spells in `aoe_enmity_spells`.
+The `enmity_spells` list runs independently of the AoE switch and defaults
+to Blank Gaze. Set it to `[]` to disable that list. Individual switches are
+`allow_provoke`, `allow_flourish`, `allow_flash`, `allow_foil` and `allow_stun`.
+
 ## Configure weapon skills and skillchains
 
 Useful base switches:

@@ -469,9 +469,42 @@ handlers['slots'] = function(args)
     end
 end
 
-handlers['equipment'] = function(args)
+local function equipmentCommand(args)
+    if #args==2 and args[1]:lower()=='check' then
+        local slot=args[2]:lower()
+        local id=inventory.get_slot_id_by_name(slot)
+        if not id then writeMessage('Unknown equipment slot: '..slot); return end
+        local manager=globals.equipment_manager
+        local runtime=globals.event_system and globals.event_system.runtime
+        local items=windower.ffxi.get_items()
+        if not manager or not runtime or not items or not items.equipment then
+            writeMessage('Equipment or event data unavailable.'); return
+        end
+        local field=inventory.get_slot_field_by_id(id)
+        local index=items.equipment[field]
+        local live=inventory.get_item_from_bag(items,items.equipment[field..'_bag'] or 0,index)
+        local projected=inventory.find_equipment_in_slot(slot,items)
+        writeMessage(('%s: live=%s, planned=%s, batches=%d, locked=%s, encumbered=%s'):format(
+            slot,live and live.name or (index==0 and 'empty' or 'unknown'),
+            projected and projected.name or 'empty/unknown',#manager.queue.batches,
+            tostring(manager.locks.slots[id]~=nil),tostring(manager.encumbered==true)))
+        local gear=runtime:eventVariables().gear or {}
+        for _,category in ipairs({'idle','battle'}) do
+            local spec=gear[category] and gear[category][slot]
+            local name=type(spec)=='table' and spec.name or spec
+            if type(name)=='string' then
+                local found=inventory.find_item(name,{equippable=true},items)
+                local swaps=inventory.equip_many({[slot]=spec},items,true)
+                writeMessage(('%s %s: %s, location=%s, proposed swaps=%d'):format(
+                    category,slot,name,found and (found.bagName..'/'..found.localId) or 'unavailable',swaps))
+            else
+                writeMessage(category..' '..slot..(spec and ': complex gear specification' or ': unset'))
+            end
+        end
+        return
+    end
     if #args~=1 or args[1]:lower()~='resync' then
-        writeMessage('Usage: gbt equipment resync')
+        writeMessage('Usage: gbt equipment resync | check <slot> | -slot <slot> [-v]')
         return
     end
     local manager=globals.equipment_manager
@@ -2672,6 +2705,7 @@ handlers['mb'] = handlers['mobbuffs']
 
 handlers['equipment'] = function(args)
     local slot = arrayIndexOfStrI(args, '-slot') or arrayIndexOfStrI(args, '-s')
+    if not slot then return equipmentCommand(args) end
     slot = type(slot) == 'number' and args[slot + 1] or nil
 
     local verbose = arrayIndexOfStrI(args, '-verbose') or arrayIndexOfStrI(args, '-v')

@@ -690,8 +690,12 @@ for _,policy in ipairs({'_base','boss/_normal','battle','sortie/a','sortie/b','s
   local isMage=realSelectors.matchesPlayer(selectedPlayer,{'mages'})
   local isFighter=realSelectors.matchesPlayer(selectedPlayer,{'fighters'})
   env.settingsPaths.commonFiles=function() return isMage and {magePath,policyPath} or {policyPath} end
-  local entryName=(job=='SAM' or job=='BLU') and '(fighters)' or job:lower()
-  local layout=diskDocument('settings/namespaces/_base/actions/'..entryName..'.json')
+  local entryPath,entryName=require('./lib/action-entry-points').find(
+   {'settings/namespaces/_base/actions'},job,nil,realSelectors.entryPointGroups(job,false),function(path)
+    local file=io.open(path)
+    if file then file:close();return true end
+   end)
+  local layout=diskDocument(assert(entryPath,job))
   local recoveryIndex
   for index,action in ipairs(layout.battle) do
    if action.slot=='ws-mp-recovery' then recoveryIndex=index end
@@ -716,7 +720,10 @@ for _,policy in ipairs({'_base','boss/_normal','battle','sortie/a','sortie/b','s
   local expected={}
   local suppressMP=policy=='sortie/leshonn'
   if isMage and not suppressMP then expected[#expected+1]='ws/mp-recovery' end
-  if policy=='sortie/ghatjot' then
+  if policy=='battle' then
+   -- Battle replaces ws-main for every job while preserving MP recovery.
+   expected[#expected+1]='ws/staged/four-part-light'
+  elseif policy=='sortie/ghatjot' then
    if isFighter or job=='RDM' then expected[#expected+1]='all_out_ws()' end
   elseif policy=='sortie/leshonn' then
    if isFighter then
@@ -729,10 +736,6 @@ for _,policy in ipairs({'_base','boss/_normal','battle','sortie/a','sortie/b','s
     expected[#expected+1]='finisher_ws()';expected[#expected+1]='all_out_ws()'
     if policy=='boss/_normal' then expected[#expected+1]='ws/staged/four-part-light' end
    end
-  end
-  if policy=='battle' then
-   expected[#expected+1]='ws/staged/four-part-light'
-   expected[#expected+1]='ws/staged/wind-earth-forever'
   end
   assert(table.concat(actual,',')==table.concat(expected,','),policy..'/'..job..': '..table.concat(actual,','))
  end
