@@ -104,3 +104,33 @@ assert(not inventory.get_item_from_bag(items,8,nil))
 items={equipment={range=1,range_bag=8},wardrobe={}}
 assert(not inventory.get_ranged_equipment())
 print('PASS: inventory/ranged lookups tolerate absent zoning snapshots, equipment fields and bags')
+
+-- A manual weapon change can leave the old grip in the projected sub slot.
+resources.items[21027]={id=21027,name='Ichigohitofuri',category='Weapon',skill=10,
+    flags={Equippable=true},slots={[0]=true}}
+resources.items[22218]={id=22218,name='Khonsu',category='Weapon',skill=0,
+    level=99,jobs={[12]=true},flags={Equippable=true},slots={[1]=true}}
+windower.ffxi.get_player=function() return {main_job_id=12,main_job_level=99} end
+items={equipment={main=1,main_bag=8,sub=2,sub_bag=8},wardrobe={
+    [1]={id=21027,slot=1,count=1,status=5},
+    [2]={id=22218,slot=2,count=1,status=5}}}
+sent={}
+local service=Service.new({windower=windower,inventory=inventory,report=error})
+inventory.equipment_manager=service
+local gear={sub={name='Khonsu'}}
+assert(inventory.equip_many(gear)==0)
+items.equipment.sub=0
+assert(inventory.equip_many(gear)==0) -- Inconsistent bag status alone is insufficient.
+items.wardrobe[2].status=0
+local phase=service:session()
+assert(phase.inventory.equip_many(gear)==1)
+assert(phase.inventory.equip_many(gear)==0)
+assert(phase:commit()==1 and #sent==1 and sent[1][1]==2 and sent[1][2]==1)
+assert(inventory.equip_many(gear)==0 and #sent==1)
+items.equipment.sub=2
+items.wardrobe[2].status=5
+service.queue:ack(1,{id=22218,localId=2,bagId=8})
+assert(inventory.equip_many(gear)==0 and #sent==1)
+service:destroy()
+inventory.equipment_manager=nil
+print('PASS: recover an implicitly cleared grip once without replacing the main weapon')

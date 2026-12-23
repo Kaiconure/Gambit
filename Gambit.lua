@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.9.8'
+__version = '1.0.10.0'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -554,7 +554,13 @@ windower.register_event('load', function()
     })
     smartMove.onStop=dispatchReadiness.reset
     local reactionMovementOwner={}
+    globals.blue_magic=require('./lib/blue-magic/service').new({
+        ffxi=windower.ffxi,resources=resources,
+        available=function() return globals.equipment_manager:isReady() end,
+        report=function(message) writeMessage('[BLU] '..message) end,
+    })
     globals.event_system = require('./lib/events/init').new({
+        blueMagic=globals.blue_magic,
         reactions={
             preempt=dispatchReadiness.preempt,
             acquireMovement=function() return smartMove:acquireMovement(reactionMovementOwner) end,
@@ -959,6 +965,7 @@ end)
 ---------------------------------------------------------------------
 -- Job change
 windower.register_event('job change', function()
+    if globals.blue_magic then globals.blue_magic:reset() end
     bardSongs.reset()
     luopan.reset()
     if 

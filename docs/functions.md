@@ -4,6 +4,58 @@ The following functions are available for use in your actions. They are broken d
 
 
 
+## Blue Magic
+
+These helpers read the current BLU or /BLU set. See [Blue Magic preparation](blue-magic.md)
+for configuration and cooldown behavior.
+
+| Function | Result |
+|---|---|
+| `blueMagic.active()` | Spell names in slot order, or an empty list if unavailable |
+| `blueMagic.isSet('Cocoon')` | Whether the spell is currently assigned |
+| `blueMagic.canSet('Cocoon')` | Whether the spell is eligible and already set or fits without removing anything |
+| `blueMagic.pointCost('Cocoon')` | Point cost of a settable spell |
+| `blueMagic.pointsRequired({'Cocoon', 'Blank Gaze'})` | Sum of unique spell costs, independent of level and learned status |
+| `blueMagic.pointsUsed()`, `blueMagic.pointsMax()`, `blueMagic.pointsRemaining()` | Spent, maximum and free points |
+| `blueMagic.slotsUsed()`, `blueMagic.slotsMax()`, `blueMagic.slotsRemaining()` | Occupied, maximum and free slots |
+| `blueMagic.ready()` | Current data is available, preparation is idle and Gambit's cooldown has expired |
+
+Numeric queries return nil when the required data is unavailable. Use
+`canUseSpell` for casting conditions such as MP and recast.
+
+## Rune Fencer
+
+The `runes` helpers read your current buff IDs, including repeated runes.
+They leave `effect` and `effect_count` unchanged.
+
+| Expression | Result |
+| --- | --- |
+| `runes.active()` | Fresh list of rune names in observed buff order, including duplicates |
+| `runes.count()` | Total active runes |
+| `runes.count('Lux')` | Number of active Lux runes |
+| `runes.capacity()` | One, two, or three slots starting at RUN levels 5, 35, and 65. Uses the subjob level for /RUN and returns zero without access. |
+| `runes.full()` | True when the character has rune slots and all are occupied |
+| `runes.next({'Lux', 'Lux', 'Tenebrae'})` | First missing rune, also saved as `next_rune`. Clears the selection and returns nil if satisfied, invalid or unavailable. |
+| `runes.forResistance('Fire')` | `'Unda'`, the rune that resists fire. Unknown elements return nil. |
+
+Rune and element names are case insensitive. A string or one-element list
+requests a full stack of that rune. Longer lists specify counts in preference
+order, truncated to capacity. For example, at two slots the list above asks
+for two Lux. At three slots, `{'Lux', 'Tenebrae'}` maintains one of each and
+leaves the third slot unspecified. Matching ignores buff order. Each check
+uses the observed stack again after a rune is consumed, replaced or expires.
+
+The stock `buffs/keep-runes` import selects a rune and checks ability readiness
+before use. For a custom rule, use the same guard.
+
+```lua
+runes.next(vars.keep_runes.runes) and canUseAbility(next_rune)
+```
+
+See [RUN maintenance settings](extending-base-cheatsheet.md#configure-rune-fencer-buffs)
+for examples. The [Rune Fencer guide](https://www.ffxiah.com/forum/topic/37086/endeavoring-to-awaken-a-guide-to-rune-fencer/189/)
+describes rune capacity and elemental resistances.
+
 ## Bard songs
 
 These queries read the [song tracker](bard.md#tracking-songs-and-tiers).

@@ -7,8 +7,14 @@
       "disabled": null,
       "except_members": ["Valaineral", "ArkEV", "August"],
       "min_hpp": 25,
+      "allow_provoke": true,
       "allow_flourish": true,
       "allow_flash": true,
+      "allow_foil": true,
+      "allow_stun": true,
+      "enmity_spells": ["Blank Gaze"],
+      "allow_aoe": false,
+      "aoe_enmity_spells": ["Jettatura", "Geist Wall", "Sheep Song", "Soporific", "Stinking Gas"],
       "min_finishing_moves": 1,
       "leader_only": null
     }
@@ -16,7 +22,8 @@
   "actions": [
     {
       "when": [
-        "not vars.use_provoke.disabled",
+        "bt and not vars.use_provoke.disabled",
+        "vars.use_provoke.allow_provoke",
         "me.is_party_leader or not vars.use_provoke.leader_only",
         "bt.distance <= 15 and bt.hpp >= vars.use_provoke.min_hpp",
         "canUse('Provoke')",
@@ -30,12 +37,11 @@
     },
     {
       "when": [
-        "not vars.use_provoke.disabled",
+        "bt and not vars.use_provoke.disabled",
         "me.is_party_leader or not vars.use_provoke.leader_only",
         "vars.use_provoke.allow_flourish",
         "bt.distance <= 15 and bt.hpp >= vars.use_provoke.min_hpp",
-        "not canUse('Provoke') and not ability_recast",
-        "finishingMoves() > 1 and canUse('Animated Flourish')",
+        "finishingMoves() >= vars.use_provoke.min_finishing_moves and canUse('Animated Flourish')",
         "arrayLength(vars.use_provoke.except_members) == 0 or not partyByName(vars.use_provoke.except_members)"
       ],
       "commands": [
@@ -46,7 +52,7 @@
     },
     {
       "when": [
-        "not vars.use_provoke.disabled",
+        "bt and not vars.use_provoke.disabled",
         "vars.use_provoke.allow_flash",
         "bt.distance <= 20 and bt.hpp >= vars.use_provoke.min_hpp",
         "not partyUsingWeaponSkill()",
@@ -56,6 +62,53 @@
       "frequency": 10,
       "delay": 8,
       "scope": "battle"
+    },
+    {
+      "comment": "Recast for enmity even when the defensive effect is still active.",
+      "when": [
+        "bt and not vars.use_provoke.disabled and vars.use_provoke.allow_foil",
+        "me.is_party_leader or not vars.use_provoke.leader_only",
+        "bt.distance <= 20 and bt.hpp >= vars.use_provoke.min_hpp",
+        "arrayLength(vars.use_provoke.except_members) == 0 or not partyByName(vars.use_provoke.except_members)",
+        "canUseSpell('Foil')"
+      ],
+      "commands": ["useSpell(me)"],
+      "frequency": 2
+    },
+    {
+      "when": [
+        "bt and not vars.use_provoke.disabled and vars.use_provoke.allow_stun",
+        "me.is_party_leader or not vars.use_provoke.leader_only",
+        "bt.distance <= 20 and bt.hpp >= vars.use_provoke.min_hpp",
+        "arrayLength(vars.use_provoke.except_members) == 0 or not partyByName(vars.use_provoke.except_members)",
+        "not partyUsingWeaponSkill() and canUseSpell('Stun')"
+      ],
+      "commands": ["useSpell(bt)"],
+      "frequency": 2
+    },
+    {
+      "when": [
+        "bt and not vars.use_provoke.disabled",
+        "me.is_party_leader or not vars.use_provoke.leader_only",
+        "bt.distance <= 10 and bt.hpp >= vars.use_provoke.min_hpp",
+        "arrayLength(vars.use_provoke.enmity_spells) > 0",
+        "arrayLength(vars.use_provoke.except_members) == 0 or not partyByName(vars.use_provoke.except_members)",
+        "not partyUsingWeaponSkill() and canUseSpell(vars.use_provoke.enmity_spells)"
+      ],
+      "commands": ["useSpell(bt)"],
+      "frequency": 2
+    },
+    {
+      "when": [
+        "bt and not vars.use_provoke.disabled and vars.use_provoke.allow_aoe == true",
+        "me.is_party_leader or not vars.use_provoke.leader_only",
+        "bt.distance <= 5 and bt.hpp >= vars.use_provoke.min_hpp",
+        "arrayLength(vars.use_provoke.aoe_enmity_spells) > 0",
+        "arrayLength(vars.use_provoke.except_members) == 0 or not partyByName(vars.use_provoke.except_members)",
+        "not partyUsingWeaponSkill() and canUseSpell(vars.use_provoke.aoe_enmity_spells)"
+      ],
+      "commands": ["useSpell(bt)"],
+      "frequency": 2
     }
   ]
 }

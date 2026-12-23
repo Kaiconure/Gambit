@@ -1,0 +1,15 @@
+{
+  "vars": {
+    "^keep_swordplay": { "disabled": false }
+  },
+  "actions": [
+    {
+      "when": [
+        "not vars.keep_swordplay.disabled",
+        "not hasBuff('Swordplay') and canUseAbility('Swordplay')"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequency": 5
+    }
+  ]
+}

@@ -471,8 +471,9 @@ function canUseSpell(player, spell, recasts, spellsLearned)
     end
 
     -- Bail if it's a blue magic spell and it is not assigned
-    if spell.type == 'BlueMagic' and not hasBluSpellAssigned(player, spell) then
-        return
+    if spell.type == 'BlueMagic' then
+        if globals and globals.blue_magic and globals.blue_magic:castingBlocked() then return end
+        if not hasBluSpellAssigned(player, spell) then return end
     end
 
     -- Don't allow trusts in non-trust zones

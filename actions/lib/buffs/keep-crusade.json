@@ -1,0 +1,15 @@
+{
+  "vars": {
+    "^keep_crusade": { "disabled": false }
+  },
+  "actions": [
+    {
+      "when": [
+        "not vars.keep_crusade.disabled",
+        "canUseSpell('Crusade') and not hasEffectOf(spell)"
+      ],
+      "commands": ["useSpell(me)"],
+      "frequency": 10
+    }
+  ]
+}

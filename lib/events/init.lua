@@ -85,6 +85,7 @@ function Service.new(deps)
         if self.weaknessTick then self.weaknessTick() end
         if verify.active() then verify.tick() end
         self:loadingTick()
+        if deps.blueMagic and not self.loadingPending then deps.blueMagic:tick() end
         pets.tick(self)
         self:validatePendingTargets()
         if self.runtime then self.runtime:tick() end
@@ -143,6 +144,7 @@ function Service:reload(outputProcessed,entryName)
         return math.floor(require('./lib/action-slots').priority(source or '',
             paths.getLoadedPrecedence(),player.name,player.main_job)/10)
     end)
+    if deps.blueMagic then deps.blueMagic:validate(config.vars.blue_magic) end
     if outputProcessed and config.path and deps.writeProcessed then
         profiling.start('event output generation/write')
         local name=config.path:match('([^/]+)%.json$') or player.main_job:lower()
@@ -253,8 +255,12 @@ function Service:loadingTick()
     if deps.zoneReady and not deps.zoneReady() then return end
     self.loadingPending=nil
     runtime:loading()
+    if deps.blueMagic then deps.blueMagic:request(player,runtime.config.vars.blue_magic) end
 end
 function Service:clear(outcome)
+    if self.deps.blueMagic and (outcome=='reloaded' or outcome=='logout' or outcome=='unloaded') then
+        self.deps.blueMagic:reset(outcome~='reloaded')
+    end
     require('./lib/dispatch-readiness').reset()
     if self.deps.reactions then require('./lib/reactions').clear(outcome) end
     actionWait.clear(outcome,(self.deps.clock or os.clock)())

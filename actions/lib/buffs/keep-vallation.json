@@ -1,0 +1,17 @@
+{
+  "vars": {
+    "^keep_vallation": { "disabled": false }
+  },
+  "actions": [
+    {
+      "when": [
+        "not vars.keep_vallation.disabled",
+        "runes.count() > 0",
+        "not hasBuff('Vallation', 'Valiance')",
+        "canUseAbility('Vallation', 'Valiance')"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequency": 5
+    }
+  ]
+}

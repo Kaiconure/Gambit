@@ -1,0 +1,16 @@
+{
+  "vars": {
+    "^keep_pflug": { "disabled": false }
+  },
+  "actions": [
+    {
+      "when": [
+        "not vars.keep_pflug.disabled",
+        "runes.count() > 0",
+        "not hasBuff('Pflug') and canUseAbility('Pflug')"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequency": 5
+    }
+  ]
+}
