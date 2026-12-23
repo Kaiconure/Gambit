@@ -16,6 +16,7 @@ characters running the addon locally.
 | [Variables](docs/variables.md) | Definitions, references, merging, CSV keys, and runtime state |
 | [Event rules](docs/events.md) | Event types, rules, context, ordering, and troubleshooting |
 | [Stock events](docs/stock-events.md) | Configure shipped gear rules with variables and contributions |
+| [Blue Magic](docs/blue-magic.md) | Export and prepare prioritized spell lists for BLU and /BLU |
 | [Equipment queue](docs/equipment.md) | Ordered swaps, pending/confirmed queries, retries, and action barriers |
 | [Action properties](docs/properties.md) | Values available in action contexts |
 | [Action functions](docs/functions.md) | Lua helpers used by actions |

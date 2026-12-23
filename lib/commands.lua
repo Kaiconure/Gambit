@@ -514,27 +514,61 @@ local function equipmentCommand(args)
     else writeMessage('Equipment state resynced; pending equipment requests cleared.') end
 end
 
+local function saveEventVariables(spellsOnly)
+    local player=windower.ffxi.get_player()
+    assert(player and player.name and player.main_job,'Log in before exporting variables')
+    local manager=globals.equipment_manager
+    assert(not manager or manager:isReady(),'Wait for equipment readiness before exporting')
+    local blue=globals.blue_magic
+    local includeSpells=blue and (player.main_job=='BLU' or player.sub_job=='BLU')
+    assert(not spellsOnly or includeSpells,'BLU must be your main job or support job')
+    local gear
+    if not spellsOnly then
+        assert(not manager or #manager.queue.batches==0,'Wait for pending equipment swaps before exporting')
+        gear=gearExport.capture(inventory,windower.ffxi.get_items())
+    end
+    local directory=require('./lib/settings-paths').globalPlayerRoot(player.name)..'/data'
+    local base=directory..'/'..player.main_job:lower()..'-'..os.date('%Y%m%d-%H%M%S')
+    local function save(spells)
+        local path=base..'.vars.json'
+        local suffix=1
+        while files.new(path):exists() do path=base..'-'..suffix..'.vars.json'; suffix=suffix+1 end
+        writeStringToFile(path,gearExport.variables(gear,spells))
+        local count=spells and (' (%d Blue Magic spells)'):format(#spells) or ''
+        writeMessage((spellsOnly and 'Blue Magic' or 'Event')..' variables saved'..count..': '..path)
+    end
+    if not includeSpells then return save() end
+    blue:exportSettled(player,save,function(err) writeError('Could not save variables: '..tostring(err)) end)
+end
+
+handlers['blu'] = function(args)
+    local command=(args[1] or 'status'):lower()
+    local service=globals.blue_magic
+    if not service then writeMessage('Blue Magic service unavailable.'); return end
+    local ok,err=pcall(function()
+        local runtime=globals.event_system and globals.event_system.runtime
+        local config=runtime and runtime.config.vars.blue_magic
+        if #args>1 then command='' end
+        if command=='save' then
+            saveEventVariables(true)
+        elseif command=='status' or command=='check' then
+            service:status(command=='check',config)
+        elseif command=='apply' then
+            local _,message=service:request(windower.ffxi.get_player(),config)
+            writeMessage(message)
+        else
+            writeMessage('Usage: gbt blu [status|check|apply|save]')
+        end
+    end)
+    if not ok then writeError('[BLU] '..tostring(err)) end
+end
+
 handlers['events'] = function(args)
     local command=(args[1] or 'status'):lower()
     if command=='save-gear' or command=='sg' then
         if #args~=1 then writeMessage('Usage: gbt events save-gear (alias: sg)'); return end
-        local ok,result=pcall(function()
-            local player=windower.ffxi.get_player()
-            assert(player and player.name and player.main_job,'Log in before exporting equipment')
-            local manager=globals.equipment_manager
-            assert(not manager or manager:isReady(),'Wait for equipment readiness before exporting')
-            assert(not manager or #manager.queue.batches==0,'Wait for pending equipment swaps before exporting')
-            local contents=gearExport.render(inventory,windower.ffxi.get_items())
-            local directory=require('./lib/settings-paths').globalPlayerRoot(player.name)..'/data'
-            local base=directory..'/'..player.main_job:lower()..'-'..os.date('%Y%m%d-%H%M%S')
-            local path=base..'.vars.json'
-            local suffix=1
-            while files.new(path):exists() do path=base..'-'..suffix..'.vars.json'; suffix=suffix+1 end
-            writeStringToFile(path,contents)
-            return path
-        end)
-        if ok then writeMessage('Equipment variables saved: '..result)
-        else writeError('Could not save equipment: '..tostring(result)) end
+        local ok,result=pcall(saveEventVariables,false)
+        if not ok then writeError('Could not save event variables: '..tostring(result)) end
         return
     end
     if command=='trace' or command=='verify' or command=='discover' then

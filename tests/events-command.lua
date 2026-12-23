@@ -1,5 +1,5 @@
 local file=assert(io.open('lib/commands.lua')); local source=file:read('*a'); file:close()
-local body=assert(source:match("(handlers%['events'%] = function.-)\nhandlers%['eval'%]"))
+local body=assert(source:match("(local function saveEventVariables.-)\nhandlers%['eval'%]"))
 local output,errors={},{}
 local count=0
 local service={runtime={config={path='selected.json'}},reload=function() count=count+1; return {files={'selected.json'}} end}
@@ -16,7 +16,7 @@ env.windower={ffxi={get_player=function() return {name='Tester',main_job='BLM'} 
     dir_exists=function(path) return directories[path] or false end,
     get_dir=function(path) if path=='settings/Tester/' then return {'main.json'} end end}
 windower=env.windower
-env.gearExport={render=function() return 'formatted gear\n' end}
+env.gearExport={capture=function() return {} end,variables=function() return 'formatted gear\n' end}
 env.files={new=function() return {exists=function() return false end} end}
 env.writeStringToFile=function(path,text) exported={path,text} end
 env.handlers.events({'sg'})

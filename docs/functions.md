@@ -4,6 +4,25 @@ The following functions are available for use in your actions. They are broken d
 
 
 
+## Blue Magic
+
+These helpers read the current BLU or /BLU set. See [Blue Magic preparation](blue-magic.md)
+for configuration and cooldown behavior.
+
+| Function | Result |
+|---|---|
+| `blueMagic.active()` | Spell names in slot order, or an empty list if unavailable |
+| `blueMagic.isSet('Cocoon')` | Whether the spell is currently assigned |
+| `blueMagic.canSet('Cocoon')` | Whether the spell is eligible and already set or fits without removing anything |
+| `blueMagic.pointCost('Cocoon')` | Point cost of a settable spell |
+| `blueMagic.pointsRequired({'Cocoon', 'Blank Gaze'})` | Sum of unique spell costs, independent of level and learned status |
+| `blueMagic.pointsUsed()`, `blueMagic.pointsMax()`, `blueMagic.pointsRemaining()` | Spent, maximum and free points |
+| `blueMagic.slotsUsed()`, `blueMagic.slotsMax()`, `blueMagic.slotsRemaining()` | Occupied, maximum and free slots |
+| `blueMagic.ready()` | Current data is available, preparation is idle and Gambit's cooldown has expired |
+
+Numeric queries return nil when the required data is unavailable. Use
+`canUseSpell` for casting conditions such as MP and recast.
+
 ## Rune Fencer
 
 The `runes` helpers read your current buff IDs, including repeated runes.

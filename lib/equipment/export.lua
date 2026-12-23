@@ -26,12 +26,20 @@ local function pretty(value,depth,inline)
     local lines={array and '[' or '{'}
     for index,key in ipairs(keys) do
         lines[#lines+1]=string.rep('  ',depth+1)..(array and '' or json.stringify(key)..': ')..
-            pretty(value[key],depth+1,slotOrder[key]~=nil)..(index<#keys and ',' or '')
+            (key=='spells' and #value[key]==0 and '[]' or pretty(value[key],depth+1,slotOrder[key]~=nil))..
+            (index<#keys and ',' or '')
     end
     lines[#lines+1]=string.rep('  ',depth)..(array and ']' or '}')
     return table.concat(lines,'\n')
 end
-function Export.render(inventory,items)
+function Export.variables(gear,spells)
+    local vars={}
+    if gear and next(gear) then vars.gear={['csv(battle, idle)']=gear} end
+    if spells then vars.blue_magic={spells=spells} end
+    assert(next(vars),'No equipped items were found')
+    return pretty({vars=vars},0)..'\n'
+end
+function Export.capture(inventory,items)
     assert(items and items.equipment,'Equipment state is unavailable')
     local gear={}
     local fields={ear1='left_ear',ear2='right_ear',ring1='left_ring',ring2='right_ring'}
@@ -50,7 +58,9 @@ function Export.render(inventory,items)
             gear[slot]=piece
         end
     end
-    assert(next(gear),'No equipped items were found')
-    return pretty({vars={gear={['csv(battle, idle)']=gear}}},0)..'\n'
+    return gear
+end
+function Export.render(inventory,items,spells)
+    return Export.variables(Export.capture(inventory,items),spells)
 end
 return Export

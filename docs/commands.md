@@ -1,5 +1,10 @@
 # Gambit command reference
 
+`gbt events sg` saves equipped gear and, on BLU or /BLU, current Blue Magic
+assignments. Use `gbt blu save` for spells alone. `gbt blu status` lists spells,
+points and slots. `gbt blu check` previews the loaded list and `gbt blu apply`
+queues it for idle. See [Blue Magic preparation](blue-magic.md).
+
 `gbt songs` shows tracked party songs, tiers and timers. Use
 `gbt panel tracking -set bard_songs` for the [live Bard display](bard.md#tracking-songs-and-tiers).
 

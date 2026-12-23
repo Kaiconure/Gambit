@@ -8082,6 +8082,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     require('./lib/luopan').attach(context)
     require('./lib/bard-context').attach(context)
     require('./lib/runes').attach(context)
+    if globals.blue_magic then context.blueMagic=globals.blue_magic.helpers end
 
     return context
 end

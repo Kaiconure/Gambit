@@ -7,6 +7,14 @@
       ],
       "commands": ["useAbility(me)"],
       "frequency": 10
+    },
+    {
+      "when": [
+        "hasBuff('Seigan') and not hasBuff('Third Eye')",
+        "canUseAbility('Third Eye')"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequency": 5
     }
   ]
 }
