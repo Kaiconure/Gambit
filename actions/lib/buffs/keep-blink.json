@@ -1,0 +1,16 @@
+{
+  "vars": {
+    "^keep_blink": { "disabled": false }
+  },
+  "actions": [
+    {
+      "when": [
+        "not vars.keep_blink.disabled",
+        "not hasBuff('Blink', 'Copy Image', 'Copy Image (2)', 'Copy Image (3)', 'Copy Image (4+)')",
+        "canUseSpell('Blink')"
+      ],
+      "commands": ["useSpell(me)"],
+      "frequency": 10
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "vars": {
+    "^keep_refueling": { "disabled": false }
+  },
+  "actions": [
+    {
+      "when": [
+        "not vars.keep_refueling.disabled",
+        "canUseSpell('Refueling') and not hasEffectOf(spell)"
+      ],
+      "commands": ["useSpell(me)"],
+      "frequency": 10
+    }
+  ]
+}

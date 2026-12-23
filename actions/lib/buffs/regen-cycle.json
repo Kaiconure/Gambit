@@ -5,6 +5,7 @@
   },
   "vars": {
     "^regen_cycle": {
+      "disabled": false,
       "targets": ["me"],
       "spells": ["Regen V", "Regen IV", "Regen III", "Regen II", "Regen"]
     }
@@ -12,6 +13,7 @@
   "actions": [
     {
       "when": [
+        "not vars.regen_cycle.disabled",
         "hasSpell(vars.regen_cycle.spells) and canUse(spell)",
         "partyByName(vars.regen_cycle.targets) and member.in_spell_range and not hasEffectOf(member, spell)"
       ],

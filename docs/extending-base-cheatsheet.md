@@ -419,7 +419,14 @@ apply the role and idle conditions shown below.
 | Import | Settings key | Base behavior |
 | --- | --- | --- |
 | `buffs/keep-runes` | `keep_runes` | RUN preparation in battle and when idle buffs are permitted |
+| `buffs/keep-aquaveil` | `keep_aquaveil` | Maintain Aquaveil before the other preparation spells |
+| `buffs/keep-blink` | `keep_blink` | RUN without /NIN, when neither Blink nor Copy Image is active |
+| `ninjutsu/buffs/keep-utsusemi` | `ninjutsu.buffs.utsusemi` | RUN/NIN with Shihei, preferring Ni then Ichi at zero or one shadow |
+| `buffs/keep-stoneskin` | `keep_stoneskin` | Idle only on RUN unless `allow_battle` is true |
+| `buffs/regen-cycle` | `regen_cycle` | Self Regen up to IV on RUN without WHM or SCH, unless `allow_with_healer` is true |
 | `buffs/keep-crusade` | `keep_crusade` | RUN primary tank and PLD, in battle and when idle buffs are permitted |
+| `buffs/keep-cocoon` | `keep_cocoon` | RUN/BLU during preparation when Defense Boost is absent |
+| `buffs/keep-refueling` | `keep_refueling` | Disabled for RUN by default. When enabled, waits for Haste to wear off |
 | `buffs/keep-vallation` | `keep_vallation` | With a rune active, try Vallation then Valiance when neither ward is active |
 | `buffs/keep-pflug` | `keep_pflug` | Maintain Pflug with at least one active rune |
 | `buffs/keep-swordplay` | `keep_swordplay` | Maintain Swordplay in battle |
@@ -428,10 +435,22 @@ apply the role and idle conditions shown below.
 Disabling rune maintenance leaves ward automation available for manually
 selected runes. Custom entry points can import these actions independently.
 
+The RUN healer check uses party jobs. If your WHM or SCH does not supply
+Regen, set `"regen_cycle": { "allow_with_healer": true }` in RUN action
+`vars`. The cycle still waits for an existing Regen effect to wear off.
+
+The base RUN [Blue Magic list](blue-magic.md) starts with Cocoon, Blank Gaze
+and five area spells at /BLU49. It adds Frightful Roar at /BLU50, Filamented
+Hold at /BLU52 and Light of Penance at /BLU58. At /BLU59 the full list uses
+29 of 35 points and 10 of 16 slots. It preserves extras that fit.
+To opt into Refueling, set `"keep_refueling": { "disabled": false }` under
+action `vars` and add `"array.append(spells)": ["Refueling"]` under
+`vars.blue_magic` in a child namespace's `events/run.vars.json`.
+
 ### Configure battle enmity
 
 The shared `abilities/use-provoke` import enables Provoke, Animated Flourish,
-Flash, Foil, Stun and Blank Gaze when available. RUN uses this import only as
+Flash, Foil, Stun, Blank Gaze and Light of Penance when available. RUN uses this import only as
 primary tank. Foil targets the caster and can refresh while its effect is active.
 Blue Magic must be set. Pulling uses the separate `provoke_pull` settings.
 
@@ -451,9 +470,10 @@ put this in a job or namespace common file.
 ```
 
 Area spells are off by default. The default list also includes Sheep Song,
-Soporific and Stinking Gas. Keep cones and area spells in `aoe_enmity_spells`.
+Soporific, Stinking Gas, Frightful Roar and Filamented Hold.
+Keep cones and area spells in `aoe_enmity_spells`.
 The `enmity_spells` list runs independently of the AoE switch and defaults
-to Blank Gaze. Set it to `[]` to disable that list. Individual switches are
+to Blank Gaze followed by Light of Penance. Set it to `[]` to disable that list. Individual switches are
 `allow_provoke`, `allow_flourish`, `allow_flash`, `allow_foil` and `allow_stun`.
 
 ## Configure weapon skills and skillchains
