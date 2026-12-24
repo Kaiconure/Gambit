@@ -42,7 +42,7 @@ function M.read(definitions,matches,warn,supportsWhen)
             assert(type(name)=='string','contributions must be a dense array')
             local entry={slot=name}
             if type(value)=='table' and (value.actions~=nil or value.optional~=nil or value.required_for~=nil
-                or value['for']~=nil or supportsWhen and value.when~=nil) then
+                or value['for']~=nil or supportsWhen and value.when~=nil or not supportsWhen and value.precondition~=nil) then
                 for key,child in pairs(value) do
                     assert(key~='slot' and key~='slots','Legacy contributions use the object key as their slot')
                     entry[key]=child
@@ -56,19 +56,25 @@ function M.read(definitions,matches,warn,supportsWhen)
         assert(type(entry)=='table','Contribution entries must be objects')
         for key in pairs(entry) do
             local known=key=='slot' or key=='slots' or key=='actions' or key=='for' or key=='optional' or key=='required_for'
-                or supportsWhen and key=='when'
+                or supportsWhen and key=='when' or not supportsWhen and key=='precondition'
             local documentation=key=='comment' or key=='note' or key == 'comments' or key == 'notes'
             if not known and not documentation and warn then warn('Unknown contribution field: '..tostring(key)) end
         end
         local names=slotNames(entry)
         array(entry.actions,'Contribution actions')
+        if not supportsWhen and entry.precondition~=nil then
+            assert(type(entry.precondition)=='string' or type(entry.precondition)=='table',
+                'Contribution precondition must be an expression or array')
+            if type(entry.precondition)=='table' then array(entry.precondition,'Contribution precondition') end
+        end
         assert(entry.optional==nil or type(entry.optional)=='boolean','Contribution optional must be boolean')
         if entry.required_for~=nil then selectors(entry.required_for,'Contribution required_for') end
         if entry['for']~=nil then selectors(entry['for'],'Contribution for') end
         if entry['for']==nil or (matches and matches(entry['for'])) then
             result[#result+1]={slot=names,actions=entry.actions,['for']=entry['for'],
                 optional=entry.optional,required_for=entry.required_for,
-                when=supportsWhen and entry.when or nil}
+                when=supportsWhen and entry.when or nil,
+                precondition=not supportsWhen and entry.precondition or nil}
         end
     end
     return result,ordered

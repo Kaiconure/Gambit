@@ -17,6 +17,9 @@ assert(spell.name == 'Fire VI' and not ready and recast == 8)
 assert(choices.select('ready:fire', lookup, check).name == 'Fire V')
 assert(choices.select('Fire', lookup, check).name == 'Fire')
 assert(choices.select('best:Utsusemi', lookup, check).name == 'Utsusemi: Ni')
+assert(choices.select('ready:Utsusemi', lookup, check).name == 'Utsusemi: Ichi')
+known['Utsusemi: Ni'].recast=0
+assert(choices.select('ready:Utsusemi', lookup, check).name == 'Utsusemi: Ni')
 assert(choices.select('Utsusemi: Ichi', lookup, check).name == 'Utsusemi: Ichi')
 assert(not choices.isFamily('Utsusemi: Ichi') and not choices.select('best:unknown', lookup, check))
 known['Fire V'].recast, known.Fire.recast = 5, 3

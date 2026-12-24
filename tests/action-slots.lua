@@ -793,3 +793,88 @@ local defaults={battle={{slot='default'}},contributions={
 load('Tester',defaults,player,'entry')
 assert(#defaults.battle==2 and defaults.battle[2].commands[1]=='fallback second()')
 print('PASS: ordered contributions, repeated slots, load-time selector filtering, filtered cycles/vars/warnings, sibling replacements and validation')
+
+-- Drive the real flat selector. A closed branch must not even read leaf scopes.
+do
+ local path='./settings/namespaces/base/actions/lib/common/(healers).json'
+ env.settingsPaths.commonFiles=function()return {path}end
+ documents[path]={vars={always_loaded=true},precondition='fileReady()',contributions={
+    {slot='checks',precondition='enabled()',actions={{import='nested-check',precondition='parentReady()',
+        with_vars={marker='outer'}}}},
+    {slot='later',actions={{when='visit()',commands={'run()'}}}},
+ },functions={{name='own',commands={'run()'}}},loading={{commands={'init()'}}}}
+ documents['nested-check']={precondition='vars.marker=="outer"',actions={
+    {when='visit()',commands={'run()'},precondition='leaf()',with_vars={marker='inner'}},
+    {when='visit()',commands={'run()'},precondition='leaf()'}
+ }}
+ local function build()
+    local layout={battle={{slot='checks'},{slot='later'}}}
+    load('Tester',layout,player,'entry')
+    assert(layout.vars.always_loaded and #layout.battle==3)
+    assert(#preconditions.collect(layout.functions[1])==0 and #preconditions.collect(layout.loading[1])==0)
+    for _,action in ipairs(layout.battle) do
+        assert(preconditions.compile(action,guard))
+        action._whenFn=assert(loadstring('return '..action.when))
+        action.availableAt,action.delay,action.miss_frequency=0,0,10
+        action.scopes={iteration={},execution={}}
+    end
+    return layout
+ end
+ local layout=build()
+ local processor=assert(io.open('lib/action-processing.lua'))
+ local body=processor:read('*a'):match('(local function getNextBattleAction.-)local function executeBattleAction')
+ processor:close()
+ local chunk=assert(loadstring(body:gsub("('[^'\r\n]*'):format",'(%1):format')..'return getNextBattleAction'))
+ local counts={}
+ local function hit(key) counts[key]=(counts[key] or 0)+1 end
+ local manager={actions=layout,isActionSnoozing=function()return false end,
+    setActionType=function()end,elapsedTimeInType=function()return 10 end}
+ setfenv(chunk,setmetatable({actionErrors=guard,actionStateManager=manager,globals={actionsEnabled=true},
+    variableActionScope={capture=function()hit('capture')end,ready=function()return true end}},{__index=_G}))
+ local selectNext=chunk()
+ local open,enabled=false,false
+ local ctx={actionType='battle',scopes={},time=1,
+    isHealer=function() hit('role');return open end,fileReady=function() hit('file');return true end,
+    enabled=function() hit('group');return enabled end,parentReady=function() hit('parent');return true end,
+    leaf=function()hit('leaf');return true end,visit=function()hit('visit');return false end}
+ setmetatable(ctx,{__index=function(t,key)
+    if key=='vars' then return manager.actions._variableScopes[t.action._variableScope].overrides end
+ end})
+ assert(not selectNext(ctx) and counts.role==1 and not counts.file and not counts.capture)
+ open=true
+ assert(not selectNext(ctx) and counts.role==2 and counts.file==1 and counts.group==1)
+ assert(not counts.parent and counts.capture==1 and counts.visit==1)
+ enabled=true;ctx.time=20
+ assert(not selectNext(ctx) and counts.role==3 and counts.file==2 and counts.group==2)
+ assert(counts.parent==1 and counts.capture==4 and counts.visit==4 and counts.leaf==2)
+ documents[path].implicit_role=false
+ manager.actions=build();open=false
+ assert(not selectNext(ctx) and counts.role==3 and counts.file==3 and counts.visit==7)
+ -- Two imports into one section must never share a result by expression text.
+ env.settingsPaths.commonFiles=function()return {}end
+ documents['independent']={precondition='marker(vars.marker)',actions={
+    {when='visit()',commands={'run()'}},{when='visit()',commands={'run()'}}
+ }}
+ local repeated={battle={
+    {import='independent',with_vars={marker='closed'}},
+    {import='independent',with_vars={marker='open'}}
+ }}
+ load('Tester',repeated,player,'entry')
+ manager.actions=repeated
+ ctx.marker=function(value) hit(value);return value=='open' end
+ local cache={}
+ for i,action in ipairs(repeated.battle) do
+    assert(preconditions.compile(action,guard))
+    assert(guard.eligible(action,ctx,cache)==(i>2))
+ end
+ assert(counts.closed==1 and counts.open==1)
+ assert(guard.eligible(repeated.battle[4],ctx) and counts.open==2)
+ assert(not pcall(preconditions.library,{}, {implicit_role='false'},path))
+ assert(not pcall(preconditions.library,{}, {precondition={key='bad'}},path))
+ for _,name in ipairs({'nuker','nukers','healer','healers','mages','tanks'}) do
+    local branch=preconditions.library({}, {}, 'lib/common/('..name..').json')
+    local expected=({nuker='isNuker()',nukers='isNuker()',healer='isHealer()',healers='isHealer()'})[name]
+    assert((branch._inheritedPreconditions[1] or {}).expression==expected)
+ end
+end
+print('PASS: role, file, contribution and import conditions once per pass, child scope isolation and opt-out')

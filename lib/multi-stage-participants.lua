@@ -88,9 +88,11 @@ local function rosterKey(context)
         end
     end
     table.sort(rows)
-    -- A manual tank override can change primary_tank without changing the roster.
+    -- Overrides and Scholar Arts can change roles without a roster change.
     local tank = selectors.primaryTank(context)
     rows[#rows+1] = tank and tank.name or ''
+    local healer = selectors.primaryHealer(context)
+    rows[#rows+1] = healer and healer.name or ''
     return table.concat(rows, '\n')
 end
 

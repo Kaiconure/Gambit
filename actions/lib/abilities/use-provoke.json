@@ -12,9 +12,17 @@
       "allow_flash": true,
       "allow_foil": true,
       "allow_stun": true,
-      "enmity_spells": ["Blank Gaze"],
+      "enmity_spells": ["Blank Gaze", "Light of Penance"],
       "allow_aoe": false,
-      "aoe_enmity_spells": ["Jettatura", "Geist Wall", "Sheep Song", "Soporific", "Stinking Gas"],
+      "aoe_enmity_spells": [
+        "Jettatura",
+        "Geist Wall",
+        "Sheep Song",
+        "Soporific",
+        "Stinking Gas",
+        "Frightful Roar",
+        "Filamented Hold"
+      ],
       "min_finishing_moves": 1,
       "leader_only": null
     }

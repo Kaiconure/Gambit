@@ -171,6 +171,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
                 optional=not (matchesRequired and matchesRequired(requiredFor))
             end
             assert(type(actions) == 'table', 'Slot contributions must be arrays')
+            local provider=preconditions.contribution(parent,entry,source..' (contribution '..names..')')
             for _, action in ipairs(actions) do
                 assert(type(action) == 'table', 'Slot actions must be objects')
                 actionPriority(action.priority)
@@ -194,7 +195,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
             if requiredAliases then requiredAliases[#requiredAliases+1] = name end
             groups[name] = groups[name] or {}
             groups[name][#groups[name]+1] = {
-                actions=values.copy(actions), parent=values.copy(parent or {}),
+                actions=values.copy(actions), parent=provider,
                 source=source, priority=priority(source), order=#groups[name]+1, replace=replace, fallback=fallback, optional=optional,
                 requiredAliases=requiredAliases, ordered=ordered,
             }
@@ -262,6 +263,30 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
                 {_contributionPath=action._contributionPath},'nested-inline-'..occurrence)
         end
     end
+    -- A contribution inherits the placeholder's scope and then a private
+    -- copy of the provider's scopes. Rebind ancestor checks to those copies.
+    local function bindProvider(group,placeholder)
+        local parent=values.copy(group.parent)
+        local remap={}
+        local function cloneScope(id)
+            if not id then return placeholder._variableScope end
+            local definition=container._variableScopes[id]
+            local proxy={with_vars=values.copy(definition.overrides),_variableScope=cloneScope(definition.parent)}
+            scopes.prepare(container,proxy)
+            remap[id]=proxy._variableScope
+            return proxy._variableScope
+        end
+        local inherited=preconditions.collect(placeholder,true)
+        local conditions=preconditions.collect(parent,true)
+        parent._variableScope=cloneScope(parent._variableScope)
+        for _,condition in ipairs(conditions) do
+            condition.scope=remap[condition.scope] or placeholder._variableScope
+            inherited[#inherited+1]=condition
+        end
+        parent.precondition=nil
+        parent._inheritedPreconditions=inherited
+        return parent
+    end
     function result.discover(types,visit)
         collectInline(types)
         local hooks={}
@@ -300,19 +325,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
                 return a.scope<b.scope
             end)
             for _,item in ipairs(pending) do
-                local parent=values.copy(item.group.parent)
-                local function cloneScope(id)
-                    if not id then return item.placeholder._variableScope end
-                    local definition=container._variableScopes[id]
-                    local proxy={with_vars=values.copy(definition.overrides),_variableScope=cloneScope(definition.parent)}
-                    scopes.prepare(container,proxy)
-                    return proxy._variableScope
-                end
-                parent._variableScope=cloneScope(parent._variableScope)
-                local inherited=preconditions.collect(item.placeholder)
-                for _,condition in ipairs(preconditions.collect(parent)) do inherited[#inherited+1]=condition end
-                parent.precondition=nil
-                parent._inheritedPreconditions=inherited
+                local parent=bindProvider(item.group,item.placeholder)
                 parent._contributionPath=values.copy(parent._contributionPath or {})
                 parent._contributionPath[#parent._contributionPath+1]=item.name
                 visit(item.group.actions,parent,item.group.source)
@@ -357,21 +370,8 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
                     end
                     local contributed = {}
                     for _, group in ipairs((name and groups[name]) or {}) do
-                        -- Each occurrence owns a copy of the contribution's scope chain.
-                        local parent = values.copy(group.parent)
-                        local function cloneScope(id)
-                            if not id then return placeholder._variableScope end
-                            local definition = container._variableScopes[id]
-                            local ancestor = cloneScope(definition.parent)
-                            local proxy = {with_vars=values.copy(definition.overrides), _variableScope=ancestor}
-                            scopes.prepare(container, proxy)
-                            return proxy._variableScope
-                        end
-                        parent._variableScope = cloneScope(parent._variableScope)
-                        local inherited = preconditions.collect(placeholder)
-                        for _, condition in ipairs(preconditions.collect(parent)) do
-                            inherited[#inherited+1] = condition
-                        end
+                        local parent=bindProvider(group,placeholder)
+                        local inherited=parent._inheritedPreconditions
                         for _, definition in ipairs(group.actions) do
                             assert(type(definition) == 'table', 'Slot actions must be objects')
                             local action = values.copy(definition)

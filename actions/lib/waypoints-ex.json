@@ -41,6 +41,7 @@
       "when": [
         "isWaypointRunner()",
         "vars.waypoints_ex._current and not vars.waypoints_ex._current.scoped",
+        "state_time >= number(vars.waypoints_ex._current.delay, 0)",
         "mobsInRange(vars.waypoints_ex._current.max_aggro_range or 0, true) < (vars.waypoints_ex._current.max_aggro or 0) or (actionType == 'idle' and not bt)"
       ],
       "commands": [
@@ -56,6 +57,7 @@
       "when": [
         "isWaypointRunner()",
         "vars.waypoints_ex._current and vars.waypoints_ex._current.scoped",
+        "state_time >= number(vars.waypoints_ex._current.delay, 0)",
         "mobsInRange(vars.waypoints_ex._current.max_aggro_range or 0, true) < (vars.waypoints_ex._current.max_aggro or 0) or (actionType == 'idle' and not bt)"
       ],
       "commands": [

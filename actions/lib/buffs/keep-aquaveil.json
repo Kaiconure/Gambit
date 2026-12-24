@@ -4,13 +4,17 @@
   },
   "vars": {
     "^keep_aquaveil": {
+      "disabled": false,
       "spells": ["Aquaveil"]
     }
   },
   "actions": [
     {
-      "when": "canUse(vars.keep_aquaveil.spells) and not hasEffectOf(vars.keep_aquaveil.spells)",
-      "commands": ["use(me)"],
+      "when": [
+        "not vars.keep_aquaveil.disabled",
+        "canUseSpell(vars.keep_aquaveil.spells) and not hasEffectOf(spell)"
+      ],
+      "commands": ["useSpell(me)"],
       "frequency": 10
     }
   ]

@@ -2,12 +2,17 @@
   "about": {
     "author": "@Kaiconure"
   },
+  "vars": {
+    "^keep_stoneskin": { "disabled": false, "allow_battle": true }
+  },
   "actions": [
     {
       "when": [
-        "hasSpell('Stoneskin') and not hasEffectOf(spell) and canUse(spell)"
+        "not vars.keep_stoneskin.disabled",
+        "actionType == 'idle' or vars.keep_stoneskin.allow_battle",
+        "canUseSpell('Stoneskin') and not hasEffectOf(spell)"
       ],
-      "commands": ["use(me)", "postpone((spellRecast(spell.name) or 0) + 10)"],
+      "commands": ["useSpell(me)", "postpone((spellRecast(spell.name) or 0) + 10)"],
       "frequency": 10
     }
   ]

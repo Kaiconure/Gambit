@@ -1,0 +1,47 @@
+{
+  "vars": {
+    "^keep_arts": {
+      "disabled": false,
+      "arts": "Light",
+      "addendum": true
+    }
+  },
+  "actions": [
+    {
+      "when": [
+        "not vars.keep_arts.disabled and any(vars.keep_arts.arts, 'Light', 'Light Arts')",
+        "not hasLightArts() and canUseAbility('Light Arts')"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequency": 3
+    },
+    {
+      "when": [
+        "not vars.keep_arts.disabled and any(vars.keep_arts.arts, 'Dark', 'Dark Arts')",
+        "not hasDarkArts() and canUseAbility('Dark Arts')"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequency": 3
+    },
+    {
+      "when": [
+        "not vars.keep_arts.disabled and vars.keep_arts.addendum",
+        "any(vars.keep_arts.arts, 'Light', 'Light Arts')",
+        "hasLightArts() and not hasBuff('Addendum: White')",
+        "canUseAbility('Addendum: White')"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequency": 3
+    },
+    {
+      "when": [
+        "not vars.keep_arts.disabled and vars.keep_arts.addendum",
+        "any(vars.keep_arts.arts, 'Dark', 'Dark Arts')",
+        "hasDarkArts() and not hasBuff('Addendum: Black')",
+        "canUseAbility('Addendum: Black')"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequency": 3
+    }
+  ]
+}

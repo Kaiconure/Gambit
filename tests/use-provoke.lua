@@ -38,10 +38,10 @@ local function run(name,expected)
     end
     assert(target==expected and (not expected or selected==name),name)
 end
-for _,name in ipairs({'Provoke','Animated Flourish','Flash','Blank Gaze','Stun'}) do run(name,env.bt) end
+for _,name in ipairs({'Provoke','Animated Flourish','Flash','Blank Gaze','Light of Penance','Stun'}) do run(name,env.bt) end
 run('Foil',env.me)
 for _,name in ipairs({'Gambit','Rayke','Liement'}) do run(name) end
-for _,name in ipairs({'Jettatura','Geist Wall','Sheep Song','Soporific','Stinking Gas'}) do
+for _,name in ipairs({'Jettatura','Geist Wall','Sheep Song','Soporific','Stinking Gas','Frightful Roar','Filamented Hold'}) do
     run(name)
     config.allow_aoe=true
     run(name,env.bt)

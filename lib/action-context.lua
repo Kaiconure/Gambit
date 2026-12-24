@@ -1134,6 +1134,34 @@ local function setPartyEnumerators(context)
         return tank==context.me or (tank and tank.id~=nil and context.me.id~=nil
             and tank.id==context.me.id) or false
     end
+    context.hasLightArts = function(member)
+        return targetSelectors.hasLightArts(member or context.me)
+    end
+    context.hasDarkArts = function(member)
+        return targetSelectors.hasDarkArts(member or context.me)
+    end
+    context.isHealer = function(member)
+        return targetSelectors.isHealer(member or context.me)
+    end
+    context.isNuker = function(member)
+        return targetSelectors.isNuker(member or context.me)
+    end
+    context.isBackupHealer = function(member)
+        return targetSelectors.isBackupHealer(context,member or context.me)
+    end
+    context.findPrimaryHealer = function()
+        context.primary_healer = targetSelectors.primaryHealer(context)
+        return context.primary_healer
+    end
+    context.setPrimaryHealer = function(member)
+        if not targetSelectors.setPrimaryHealer(member) then return false end
+        return context.findPrimaryHealer()
+    end
+    context.isPrimaryHealer = function()
+        local healer=context.findPrimaryHealer()
+        return healer~=nil and context.me~=nil and (healer==context.me
+            or (healer.id~=nil and healer.id==context.me.id))
+    end
     -- Selector queries leave the member enumerator and selected target alone.
     local function resolvePartyMatches(targets)
         local matches = targetSelectors.orderedMembers(context, targets)
@@ -8082,6 +8110,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     require('./lib/luopan').attach(context)
     require('./lib/bard-context').attach(context)
     require('./lib/runes').attach(context)
+    require('./lib/storms').attach(context)
     if globals.blue_magic then context.blueMagic=globals.blue_magic.helpers end
 
     return context

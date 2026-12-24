@@ -381,6 +381,14 @@ function hasBuffOrig(player, buff, skiprecursion)
 end
 
 --------------------------------------------------------------------------------------
+-- Windower marks spells that require an Addendum on SCH with bit 4.
+-- A second job can still grant the same spell independently.
+local function meetsAddendum(player,job,spell)
+    if job~=20 or (spell.requirements or 0)%8<4 then return true end
+    return hasBuff(player,spell.type=='WhiteMagic' and 401 or 402,true)
+        or hasBuff(player,416,true) -- Enlightenment
+end
+
 -- Check main and sub job levels against the spell requirements, and
 -- determine if the specified spell could be available for use
 function canJobUseSpell(player, spell)
@@ -393,7 +401,8 @@ function canJobUseSpell(player, spell)
 
         -- NOTE: Some spells unlocked with job points have a spell level of 100+ for those jobs. This
         -- check ensures we perform a proper job level comparison.
-        if spellLevel and (spellLevel <= jobLevel or (spellLevel > 99 and jobLevel == 99)) then
+        if spellLevel and (spellLevel <= jobLevel or (spellLevel > 99 and jobLevel == 99))
+            and meetsAddendum(player,player.main_job_id,spell) then
             return true
         end
     end
@@ -402,7 +411,7 @@ function canJobUseSpell(player, spell)
     jobLevel = player.sub_job_level
     if jobLevel then
         local spellLevel = spell.levels[player.sub_job_id]
-        if spellLevel and spellLevel <= jobLevel then
+        if spellLevel and spellLevel <= jobLevel and meetsAddendum(player,player.sub_job_id,spell) then
             return true
         end
     end    
@@ -571,15 +580,6 @@ function canUseAbility(player, ability, recasts)
     then
         recasts = recasts or windower.ffxi.get_ability_recasts()
 
-        if 
-            ability.recast_id == 231 and    -- Strategems
-            getMaxStratagems(player) > 0
-        then
-            if getAvailableStratagems(player, recasts) > 0 then
-                return 0
-            end
-        end
-
         local abilities = windower.ffxi.get_abilities()
         local jobAbilities = abilities and abilities.job_abilities or {}
         local petCommands = abilities and abilities.pet_commands or {}
@@ -594,6 +594,9 @@ function canUseAbility(player, ability, recasts)
         then
             local recast = recasts and recasts[ability.recast_id]
             if type(recast) == 'number' then
+                if ability.recast_id==231 and getAvailableStratagems(player,recasts)>0 then
+                    return true,0
+                end
                 -- Recast will be a number in ticks, which is seconds * 60
                 recast = recast / 60
                 return recast <= 0, recast
@@ -736,7 +739,7 @@ function getMaxStratagems(player)
     --  https://github.com/lorand-ffxi/addons/blob/master/StratagemCounter/StratagemCounter.lua
     --
     player = player or windower.ffxi.get_player()
-	if S{player.main_job, player.sub_job}:contains('SCH') then
+	if player.main_job=='SCH' or player.sub_job=='SCH' then
 		local lvl = (player.main_job == 'SCH') and player.main_job_level or player.sub_job_level
 		return math.floor(((lvl  - 10) / 20) + 1)
 	else
@@ -750,11 +753,16 @@ function getAvailableStratagems(player, recasts)
     --
     player = player or windower.ffxi.get_player()
 
-	local recastTime = (recasts or windower.ffxi.get_ability_recasts())[231] or 0
-	local maxStrats = getMaxStratagems()
-	if (maxStrats == 0) then return 0 end
-	local stratsUsed = (recastTime / stratagem_charge_time[maxStrats]):ceil()
-	return maxStrats - stratsUsed
+    local timers=recasts or windower.ffxi.get_ability_recasts()
+    local recastTime=timers and timers[231]
+    local maxStrats=getMaxStratagems(player)
+    local seconds=stratagem_charge_time[maxStrats]
+    if not seconds or type(recastTime)~='number' then return 0 end
+    local jp=player.job_points and player.job_points.sch
+    if player.main_job=='SCH' and player.main_job_level==99 and jp and (jp.jp_spent or 0)>=550 then
+        seconds=33
+    end
+    return math.max(0,maxStrats-math.ceil(recastTime/seconds))
 end
 
 -------------------------------------------------------------------------------
