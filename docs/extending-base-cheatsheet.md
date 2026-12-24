@@ -366,6 +366,84 @@ plural aliases for mage/healer/nuker/tank. Group definitions are in
 Filename `(~mages).json` applies to main jobs outside that group. Filename
 `(^mages).json` is not supported. Inverse leader filenames are not supported.
 Filename selection occurs at load time; it is not a live target filter.
+Actions contributed by healer and nuker common files also check their
+[current role](actions.md#role-based-common-files) each pass. Use
+`"implicit_role": false` in a file to manage its eligibility yourself.
+
+## Configure Scholar and party healing
+
+The base WHM, SCH and RDM entries use the [primary healer](functions.md#primary-healer-and-scholar-arts)
+for main cures and Regen. Other active healers use the backup sequence.
+SCH under Dark Arts or without a stance keeps emergency cures available
+through the job entry point. Setting
+`setup.use_main_cure` to true forces that character's main cures without
+changing the party selection. RDM's `setup.healer_priority` controls whether
+backup cures run early or late in battle. Default Regen targets are
+`["primary_tank", "me"]`.
+
+SCH defaults to Light Arts with Addendum: White. To switch to Dark Arts and
+Addendum: Black, put this in a child namespace's `actions/lib/common/sch.json`.
+
+```json
+{
+  "vars": {
+    "keep_arts": {
+      "arts": "Dark",
+      "addendum": true
+    }
+  }
+}
+```
+
+The stock `buffs/keep-arts` import accepts `Light`, `Light Arts`, `Dark`
+and `Dark Arts` case insensitively. It waits for the chosen stance before
+using the matching Addendum. Set `addendum` to false to conserve charges
+or `disabled` to true for manual control. Neither option cancels active buffs.
+Maintenance runs in battle and when idle preparation is permitted.
+
+The base SCH loads `buffs/keep-storm` in `priority-buffs` and assigns Light
+to WHMs. The stock import alone has no assignments. In `battle/cleave`,
+SCH uses Light Arts with Addendum: White, gives Light to self and WHM,
+Fire to melee and Thunder to BLM and GEO. Child arrays
+replace inherited arrays, so the namespace repeats the WHM rule under `vars`.
+
+```json
+{
+  "idle_precondition": ["isBattleZone()"],
+  "keep_arts": { "arts": "Light", "addendum": true },
+  "keep_storm": {
+    "element": "Thunder",
+    "targets": ["BLM", "GEO"],
+    "assignments": [
+      { "element": "Light", "targets": ["me", "WHM"] },
+      { "element": "Fire", "targets": ["melee"] }
+    ]
+  }
+}
+```
+
+In `battle/cleave`, backup SCH maintains Regen V on the primary tank.
+WHM sets `regen_cycle.defer_tank_to_sch` to true to skip just that target
+while a level 99 SCH in Light Arts or Addendum: White is alive and in
+WHM's spell range. This assumes SCH has learned Regen V and can reach
+the tank. Existing Regen wears off before the cycle casts again.
+
+The first matching assignment wins, even if its Storm is active or on
+cooldown. Put named exceptions before job rules. The top-level element
+applies only to remaining members in the top-level targets. For self
+only, set `targets` to `["me"]` and `assignments` to `"$array.empty"`.
+Targets accept party selectors, including jobs
+and player names. Elements are case insensitive and include Fire, Ice,
+Wind, Earth, Thunder (or Lightning), Water, Light and Dark. The import
+prefers Storm II and accepts either tier of the requested weather as active.
+Set `keep_storm.disabled` to true to pause maintenance. The idle condition
+applies to all SCH idle preparation, including Arts and Addendum.
+
+Observed Arts drive behavior even during a switch. Light enables Erase and
+healer eligibility. Dark enables Aspir, magic bursts and normal nukes.
+The burst and nuke slots stay off while this character is the primary healer
+or forced to use main cures. Configure `black_magic_burst` and
+`black_magic_nuke` in the same common file to change tiers or frequency.
 
 ## Configure positioning and camp behavior
 
@@ -423,7 +501,7 @@ apply the role and idle conditions shown below.
 | `buffs/keep-blink` | `keep_blink` | RUN without /NIN, when neither Blink nor Copy Image is active |
 | `ninjutsu/buffs/keep-utsusemi` | `ninjutsu.buffs.utsusemi` | RUN/NIN with Shihei, preferring Ni then Ichi at zero or one shadow |
 | `buffs/keep-stoneskin` | `keep_stoneskin` | Idle only on RUN unless `allow_battle` is true |
-| `buffs/regen-cycle` | `regen_cycle` | Self Regen up to IV on RUN without WHM or SCH, unless `allow_with_healer` is true |
+| `buffs/regen-cycle` | `regen_cycle` | RUN uses self Regen up to IV when no other primary healer is selected or `allow_with_healer` is true |
 | `buffs/keep-crusade` | `keep_crusade` | RUN primary tank and PLD, in battle and when idle buffs are permitted |
 | `buffs/keep-cocoon` | `keep_cocoon` | RUN/BLU during preparation when Defense Boost is absent |
 | `buffs/keep-refueling` | `keep_refueling` | Disabled for RUN by default. When enabled, waits for Haste to wear off |
@@ -435,7 +513,7 @@ apply the role and idle conditions shown below.
 Disabling rune maintenance leaves ward automation available for manually
 selected runes. Custom entry points can import these actions independently.
 
-The RUN healer check uses party jobs. If your WHM or SCH does not supply
+If your selected healer does not supply
 Regen, set `"regen_cycle": { "allow_with_healer": true }` in RUN action
 `vars`. The cycle still waits for an existing Regen effect to wear off.
 

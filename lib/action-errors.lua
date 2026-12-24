@@ -72,8 +72,30 @@ function guard.evaluate(action, context, fn, stage, expression)
     return true, value
 end
 
-function guard.when(action, context)
-    for _, condition in ipairs(action._preconditions or {}) do
+-- Evaluate outermost first, in the scope of each declaration. A pass owns
+-- its cache, so neither false nor true survives into the next selection.
+function guard.eligible(action,context,results)
+    for i=1,action._gateCount or 0 do
+        local condition=action._preconditions[i]
+        local allowed=results and results[condition.key]
+        if allowed==nil then
+            local previous=context.action
+            context.action=condition
+            local ok,value=guard.evaluate(action,context,condition.fn,condition.stage,condition.expression)
+            context.action=previous
+            allowed=ok and not not value
+            if results then results[condition.key]=allowed end
+        end
+        if not allowed then return false end
+    end
+    return true
+end
+
+function guard.when(action, context, checked)
+    if not checked and not guard.eligible(action,context) then return false end
+    local conditions=action._preconditions or {}
+    for i=(action._gateCount or 0)+1,#conditions do
+        local condition=conditions[i]
         local ok, value = guard.evaluate(action, context, condition.fn,
             condition.stage, condition.expression)
         if not ok or not value then return false end
@@ -82,8 +104,8 @@ function guard.when(action, context)
     return ok and value, ok
 end
 
-function guard.selectBranch(action, context)
-    local value, evaluated = guard.when(action, context)
+function guard.selectBranch(action, context, checked)
+    local value, evaluated = guard.when(action, context, checked)
     if value then return 'commands' end
     if evaluated and action._elseCommands and #action._elseCommands > 0 then return 'else' end
 end

@@ -1,5 +1,5 @@
 local selectors = {}
-local primaryTankOverride
+local roleOverrides={}
 local mainThread = {}
 local waypointScopes = setmetatable({}, {__mode='k'})
 
@@ -240,8 +240,9 @@ local function resolvePositive(context, targets, allowIndex, sendGroups, ignoreW
             for _, name in ipairs(names) do
                 if not excludeSelf or not me or me:lower() ~= name:lower() then add(name) end
             end
-        elseif key == 'PRIMARY_TANK' then
-            local member = selectors.primaryTank(context)
+        elseif key == 'PRIMARY_TANK' or key == 'PRIMARY_HEALER' then
+            local selectRole = key == 'PRIMARY_TANK' and selectors.primaryTank or selectors.primaryHealer
+            local member = selectRole(context)
             if member and (not excludeSelf or not isSelf(context, member)) then
                 add(member.name or (member.mob and member.mob.name))
             end
@@ -458,12 +459,12 @@ function selectors.isTankCandidate(member)
     return main=='PLD' or main=='RUN' or selectors.hasProvoke(member)
 end
 
--- Retain only stable identity for an explicitly selected tank. Party member
+-- Retain only stable identity for an explicitly selected role. Party member
 -- objects are rebuilt as the roster changes, so callers must never rely on the
 -- object that happened to be current when the override was assigned.
-function selectors.setPrimaryTank(member)
+local function setOverride(role,member)
     if member==nil or member==false then
-        primaryTankOverride=nil
+        roleOverrides[role]=nil
         return true
     end
     if type(member)=='table' and type(member.mob)=='table' then member=member.mob end
@@ -476,12 +477,15 @@ function selectors.setPrimaryTank(member)
         identity={name=member}
     end
     if not identity or identity.id==nil and identity.name==nil then return false end
-    primaryTankOverride=identity
+    roleOverrides[role]=identity
     return true
 end
 
-local function overriddenPrimaryTank(context)
-    local override=primaryTankOverride
+function selectors.setPrimaryTank(member) return setOverride('tank',member) end
+function selectors.setPrimaryHealer(member) return setOverride('healer',member) end
+
+local function overriddenMember(context,role)
+    local override=roleOverrides[role]
     if not override then return nil end
     if override.id~=nil then
         for i=0,5 do
@@ -502,37 +506,72 @@ local function overriddenPrimaryTank(context)
     end
 end
 
--- Choose a tank deterministically from the local participant group. An
--- eligible party leader always wins; otherwise prefer conventional tank jobs
--- and use the character name to break ties and rank all remaining jobs.
-function selectors.primaryTank(context)
-    local override=overriddenPrimaryTank(context)
+local function hasArt(member,art,addendum)
+    for _,id in pairs(member and member.buffs or {}) do
+        if id==art or id==addendum then return true end
+    end
+    return false
+end
+
+function selectors.hasLightArts(member) return hasArt(member,358,401) end
+function selectors.hasDarkArts(member) return hasArt(member,359,402) end
+
+local tankRanks={PLD=1,RUN=2,NIN=3,WAR=4}
+local function tankRank(member,job)
+    if selectors.isTankCandidate(member) then return tankRanks[job] or 5 end
+end
+local function healerRank(member,job)
+    if job=='WHM' then return 1 end
+    if job=='SCH' and selectors.hasLightArts(member) then return 2 end
+    if job=='RDM' then return 3 end
+end
+
+local function memberJob(member)
+    return member and type(member.main_job)=='string' and member.main_job:upper()
+end
+
+function selectors.isHealer(member)
+    return healerRank(member,memberJob(member))~=nil
+end
+
+function selectors.isNuker(member)
+    local job=memberJob(member)
+    return groups.NUKER[job]==true and (job~='SCH' or selectors.hasDarkArts(member))
+end
+
+function selectors.isBackupHealer(context,member)
+    if not member or not member.is_participant or not selectors.isHealer(member) then return false end
+    local primary=selectors.primaryHealer(context)
+    return primary~=nil and member~=primary and (member.id==nil or primary.id~=member.id)
+end
+
+-- Tanks give the leader first priority. Healers only use leadership to
+-- break ties within the best available job tier.
+local function primaryRole(context,role,rank,leaderFirst)
+    local override=overriddenMember(context,role)
     if override then return override end
-    local candidates={}
     local leader=context.party_leader
+    local best,bestRank,bestLeader
     for i=0,5 do
         local member=context['p'..i]
-        if member and member.is_participant==true and selectors.isTankCandidate(member) then
-            candidates[#candidates+1]=member
+        if member and member.is_participant==true then
+            local job=memberJob(member)
+            local priority=rank(member,job)
+            if priority then
+                local leads=member.is_party_leader==true or (leader~=nil and member.id~=nil and member.id==leader.id)
+                if leaderFirst and leads then return member end
+                if not best or priority<bestRank or (priority==bestRank and
+                    ((leads and not bestLeader) or (leads==bestLeader and selectors.alphabetical(member,best)))) then
+                    best,bestRank,bestLeader=member,priority,leads
+                end
+            end
         end
     end
-    local priorities={PLD=1,RUN=2,NIN=3,WAR=4}
-    local function isLeader(member)
-        return member.is_party_leader==true
-            or leader and member.id~=nil and member.id==leader.id
-    end
-    table.sort(candidates,function(a,b)
-        local al,bl=isLeader(a),isLeader(b)
-        if al~=bl then return al end
-        local ar=priorities[type(a.main_job)=='string' and a.main_job:upper()] or 5
-        local br=priorities[type(b.main_job)=='string' and b.main_job:upper()] or 5
-        if ar~=br then return ar<br end
-        local an,bn=(a.name or ''):lower(),(b.name or ''):lower()
-        if an~=bn then return an<bn end
-        return (tonumber(a.id) or math.huge)<(tonumber(b.id) or math.huge)
-    end)
-    return candidates[1]
+    return best
 end
+
+function selectors.primaryTank(context) return primaryRole(context,'tank',tankRank,true) end
+function selectors.primaryHealer(context) return primaryRole(context,'healer',healerRank,false) end
 
 local function qualifies(levels, job, level)
     local minimum = type(job) == 'string' and levels[job:upper()]

@@ -64,6 +64,61 @@ A library's top-level `actions` array continues to replace its import at the cal
 
 A direct string in top-level `imports` is shorthand for `{"import": "a"}`. Use the object form for options such as `with_vars`, `precondition`, or `silent`. Grouped objects such as `{"imports": ["a", "b"]}` remain supported.
 
+### Branch preconditions
+
+Use `precondition` to check whether Gambit should consider an import, imported
+library, slot, contribution or individual action. A string or an array of Lua
+expressions is accepted. All expressions must pass, in order.
+
+During one pass through an action list, Gambit checks each branch when first
+reached and reuses the result for its descendants. If an outer check fails,
+Gambit skips the inner checks, action scopes, `when`, commands and `else`.
+The next pass starts fresh. Manual calls evaluate their own conditions.
+
+**Keep preconditions free of side effects.** Older versions repeated import
+checks for each child. Move target selection, spell selection and enumeration
+into the individual action's `when`. Put state changes in `commands`.
+Two imports of the same file are independent. An import's check sees its
+own `with_vars` scope even when a child overrides the same variable.
+
+For example, an imported library can restrict its whole branch to Dark Arts
+and add a second check just for the nuke contribution.
+
+```json
+{
+  "precondition": ["hasDarkArts()"],
+  "contributions": [
+    {
+      "slot": "black-magic-nuke",
+      "precondition": ["me.mpp >= 50"],
+      "actions": [
+        { "import": "nukes/black-magic-nuke" }
+      ]
+    }
+  ]
+}
+```
+
+Preconditions control execution. Variables and macros still load, and slot
+replacement and fallback selection still happen at load time. A failed check
+does not restore a replaced contribution. Explicit `loading` steps ignore
+file and contribution checks and retain existing caller import checks.
+Entries in `functions` retain their own conditions. Processed action output
+lists inherited expressions and sources in `_inheritedPreconditions`.
+
+### Role-based common files
+
+Gambit loads matching job groups as usual. It automatically applies
+`isHealer()` to executable branches from `lib/common/(healers).json` and
+`isNuker()` to those from `lib/common/(nukers).json`. Singular filenames
+work too. The checks follow nested imports and contributions. An independent
+import of the same action from a job file remains independent.
+
+Set `"implicit_role": false` at the top of a common file to skip its automatic
+check. Explicit preconditions still apply. Other groups, inverse filenames,
+entry point selection and event rules keep their existing behavior.
+See [role helpers](functions.md#primary-healer-and-scholar-arts).
+
 Spell, job ability, and weapon skill commands wait on matching packet observations, even when no event handlers are configured. Equipment preparation has a separate bounded wait; action deadlines begin at dispatch. Missing notifications and rejections return control rather than leaving automation waiting indefinitely.
 
 Spells allow up to two seconds for casting to start, then wait for completion or interruption and apply two seconds of recovery padding. Job abilities retain their ability-specific minimum spacing from dispatch. Weapon skills wait for their result plus a one-second safety margin; deliberate skillchain spacing remains separate. Items and pet commands retain their existing timing.

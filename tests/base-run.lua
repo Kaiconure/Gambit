@@ -135,9 +135,12 @@ assert(not eligible(shadows))
 buffs['Copy Image (2)']=nil
 local regen=find(prep,'import','buffs/regen-cycle')
 local healer
-function env.partyHasJob(a,b) return healer==a or healer==b end
+function env.findPrimaryHealer() return healer end
+function env.isPrimaryHealer() return healer==env.me end
 assert(eligible(regen))
-for _,jobName in ipairs({'WHM','SCH'}) do
+healer=env.me
+assert(eligible(regen))
+for _,jobName in ipairs({'WHM','SCH','RDM'}) do
     healer=jobName
     assert(not eligible(regen))
 end

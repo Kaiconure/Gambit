@@ -499,6 +499,7 @@ local function compileActions(actionType, parent, rawActions)
         local _temp = {}
         for i, action in ipairs(actions) do
             local shouldAdd = false
+            if actionType=='loading' then action.on_load=true end
             action._runtimeError = nil
             action._errorLabel = actionType .. '[' .. i .. ']'
             local explicitFrequency = action.frequency
@@ -709,8 +710,10 @@ local function getNextBattleAction(context)
     -- end
 
     if actions then
+        local eligibility={}
         for i, action in ipairs(actions) do
-            if not action.as_function and not action._runtimeError then
+            if not action.as_function and not action._runtimeError and
+                (not action._gateCount or actionErrors.eligible(action,context,eligibility)) then
                 -- Bind before reading watched paths so with_vars resolves for
                 -- this action rather than the previously inspected action.
                 context.action = action
@@ -796,7 +799,7 @@ local function getNextBattleAction(context)
                     context.action = action
 
                     -- Make the context visible to the action function
-                    local branch = actionErrors.selectBranch(action, context)
+                    local branch = actionErrors.selectBranch(action, context, true)
                     if branch then
                         context._actionBranch = branch
                         -- If this action will get run, we'll need to schedule the next run time. We'll actually
@@ -1150,13 +1153,14 @@ function cr_actionProcessor()
                     local loading_actions = actionStateManager.actions and actionStateManager.actions.loading or {}
 
                     if #loading_actions > 0 then
+                        local eligibility={}
                         for i, action in ipairs(loading_actions) do
                             if not action.as_function then
                                 actionStateManager:setActionType(context.actionType)
                                 
-                                if type(action._whenFn) == 'function' then
+                                if type(action._whenFn) == 'function' and actionErrors.eligible(action,context,eligibility) then
                                     context.action = action
-                                    local branch = actionErrors.selectBranch(action, context)
+                                    local branch = actionErrors.selectBranch(action, context, true)
                                     if branch then
                                         actionErrors.commands(action, context, branch)
                                     end

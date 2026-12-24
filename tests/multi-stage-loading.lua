@@ -78,10 +78,17 @@ for _,name in ipairs({'four-part-light','wind-earth-forever','tier2-forever','li
     assert(private.multi_stage.stages[1].open_for and private.multi_stage.participants[1])
     assert(private.multi_stage.restart_delay==configuredDelay and private.multi_stage.blocked_weapon_skills[1])
 end
-local battle=readJson('settings/namespaces/battle/actions/lib/common/common.json')
+-- The two presets now live in separate namespaces. Exercise them as
+-- sibling branches without letting either !ws-main replace the other.
 local layout={battle={{slot='ws-main'}},contributions={}}
-for _,slot in ipairs(battle.contributions) do
-    if slot.slot=='ws-main' then table.insert(layout.contributions,slot) end
+for _,namespace in ipairs({'battle','battle/ep'}) do
+    local battle=readJson('settings/namespaces/'..namespace..'/actions/lib/common/common.json')
+    for _,slot in ipairs(battle.contributions) do
+        if slot.slot=='!ws-main' then
+            table.insert(layout.contributions,{slot='ws-main',actions=slot.actions,
+                precondition=namespace=='battle' and 'not vars.ep' or 'vars.ep'})
+        end
+    end
 end
 player.main_job='SAM'
 load('Tester',layout,player,'entry')
@@ -91,6 +98,7 @@ for _,action in ipairs(layout.battle) do
     local private=get(action)
     local stage=private.multi_stage
     local opener=stage.stages[1].open_for
+    assert(preconditions.collect(action)[1].expression==(opener=='Fusion' and 'not vars.ep' or 'vars.ep'))
     local prefs=table.concat(stage.preferred_weapon_skills,',')
     local preset=private.multi_stage_settings.default
     if opener=='Gravitation' then

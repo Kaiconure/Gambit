@@ -206,12 +206,15 @@ function ipc.send(windower, domain, command, targets, findPrimaryTank, predicate
         end
         local exclusion, slot = key:match('^(~?)(p[0-5])$')
         local member = slot and party[slot]
-        local tankExclusion, otherOnly = key:match('^(~?)(%^?)primary_tank$')
-        if tankExclusion and findPrimaryTank then
-            local tank = findPrimaryTank()
-            if tank and (otherOnly == '' or tank.id ~= player.id) then
-                member = tank
-                exclusion = tankExclusion
+        local roleExclusion, otherOnly, role = key:match('^(~?)(%^?)primary_(%a+)$')
+        local findRole
+        if role=='tank' then findRole=findPrimaryTank
+        elseif role=='healer' and context then findRole=context.findPrimaryHealer end
+        if findRole then
+            local chosen = findRole()
+            if chosen and (otherOnly == '' or chosen.id ~= player.id) then
+                member = chosen
+                exclusion = roleExclusion
             end
         end
         if member and member.name then selected[index] = exclusion..member.name end

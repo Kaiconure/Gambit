@@ -1,0 +1,30 @@
+{
+  "vars": {
+    "^keep_storm": {
+      "disabled": false,
+      "element": "",
+      "targets": ["me"],
+      "assignments": []
+    },
+    "^storm_spells": {
+      "fire": "best:Firestorm",
+      "ice": "best:Hailstorm",
+      "wind": "best:Windstorm",
+      "earth": "best:Sandstorm",
+      "thunder": "best:Thunderstorm",
+      "lightning": "best:Thunderstorm",
+      "water": "best:Rainstorm",
+      "light": "best:Aurorastorm",
+      "dark": "best:Voidstorm"
+    }
+  },
+  "actions": [
+    {
+      "when": [
+        "selectStorm(vars.keep_storm)"
+      ],
+      "commands": ["useSpell(member)"],
+      "frequency": 5
+    }
+  ]
+}

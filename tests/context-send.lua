@@ -144,6 +144,14 @@ assert(not ipc.send(sender,'zone','stale position','Neighbor',nil,function(recip
     return false
 end))
 globals=nil
+local roleContext={findPrimaryHealer=function() return {id=200,name='Healer'} end}
+local here,there=#localCommands,#partyCommands
+assert(ipc.send(sender,'party','healer only','primary_healer',findTank,nil,roleContext))
+deliver()
+assert(#localCommands==here and partyCommands[there+1]=='healer only')
+assert(ipc.send(sender,'party','other jobs',{'party','~primary_healer'},findTank,nil,roleContext))
+deliver()
+assert(localCommands[here+1]=='other jobs' and #partyCommands==there+1)
 announce({name='Healer',offline=true})
 assert(not ipc.send(sender,'party','absent','~me',nil,function() return true end))
 ipc.tick(sender,os.clock()+36)

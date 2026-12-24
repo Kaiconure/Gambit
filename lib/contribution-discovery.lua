@@ -45,9 +45,14 @@ function M.new(container,player,read)
                             if doc then
                                 assert(not stack[path],'Recursive contribution import: '..path)
                                 stack[path]=true
-                                container._slots.collect(doc,path,action)
+                                local branch=conditions.library(action,doc,path)
+                                container._slots.collect(doc,path,branch)
                                 for _,area in ipairs({'actions','imports','loading','functions'}) do
-                                    scan(doc[area],action,path,stack,depth+1,area)
+                                    local parent=branch
+                                    if area=='loading' then parent=action end
+                                    if area=='functions' then parent={_variableScope=action._variableScope,
+                                        _contributionPath=action._contributionPath} end
+                                    scan(doc[area],parent,path,stack,depth+1,area)
                                 end
                                 stack[path]=nil
                             end

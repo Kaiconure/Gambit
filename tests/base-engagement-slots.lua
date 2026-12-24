@@ -51,7 +51,7 @@ for _,job in ipairs({'WAR','SAM','PLD','RUN','COR'})do
   assert(countImport(doc.battle,'buffs/keep-berserk')==(job=='WAR' and 1 or 0))
  end
 end
-for _,job in ipairs({'(fighters)','pld','run','blm','cor','geo','rdm','whm'})do
+for _,job in ipairs({'(fighters)','pld','run','blm','cor','geo','rdm','whm','sch'})do
  local doc=read('settings/namespaces/_base/actions/'..job..'.json')
  for _,kind in ipairs({'pull','battle'})do
   local found=0

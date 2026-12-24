@@ -485,7 +485,8 @@ local function _loadActionImportsInternal(playerName, baseActions, actionType, p
 
                             if import then
                                 if stock then markGambitImports(import) end
-                                baseActions._slots.collect(import, fileName, action)
+                                local branch=actionPreconditions.library(action,import,fileName)
+                                baseActions._slots.collect(import, fileName, branch)
                                 --
                                 -- Merge by explicit priority, then defining namespace.
                                 if import.vars then
@@ -511,7 +512,7 @@ local function _loadActionImportsInternal(playerName, baseActions, actionType, p
                                         assert(type(entry)=='table','Library imports must contain import objects')
                                         if stock then entry._gambitSource=true end
                                         entry._slotContribution=action._slotContribution
-                                        actionPreconditions.inherit(action,entry)
+                                        actionPreconditions.inherit(branch,entry)
                                         variableScopes.inherit(action,entry)
                                         entry.importedFrom=action_import
                                         entry._slotSource=fileName
@@ -578,7 +579,7 @@ local function _loadActionImportsInternal(playerName, baseActions, actionType, p
                                             importedAction.importedFrom = action_import
                                             importedAction._slotSource = fileName
                                             importedAction._slotContribution = action._slotContribution
-                                            actionPreconditions.inherit(action, importedAction)
+                                            actionPreconditions.inherit(branch, importedAction)
                                             variableScopes.inherit(action, importedAction)
 
                                             -- The id uniquely identifies this import action regardless of context.

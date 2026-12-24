@@ -23,6 +23,14 @@ for configuration and cooldown behavior.
 Numeric queries return nil when the required data is unavailable. Use
 `canUseSpell` for casting conditions such as MP and recast.
 
+## Scholar storms
+
+`selectStorm(vars.keep_storm)` uses the spell families in `vars.storm_spells`
+from `buffs/keep-storm`. It returns true and sets `member` and `spell` when
+an eligible party member needs a Storm that is ready to cast. Follow it
+with `useSpell(member)`. The first matching assignment takes precedence
+over later assignments and the default targets, even during recast.
+
 ## Rune Fencer
 
 The `runes` helpers read your current buff IDs, including repeated runes.
@@ -89,7 +97,8 @@ current party, and `sendZone` covers clients in your current zone.
 Targets can be a character name, a selector, or an array of names and
 selectors. Jobs, groups such as `mages`, and `leader` are evaluated on the
 receiving client. Party slots `p0` through `p5` refer to the sender's roster.
-The `primary_tank` selector uses the sender's `findPrimaryTank()` result.
+The `primary_tank` and `primary_healer` selectors use the sender's
+`findPrimaryTank()` and `findPrimaryHealer()` results.
 Use `~me` to exclude the sending character. A selector list
 containing only exclusions starts with everyone in the domain. Use a single
 command argument, or pass `nil` as the second argument, to include everyone in
@@ -344,6 +353,7 @@ same object refresh the job without restarting it.
 ```json
 {
   "mode": "bounce",
+  "delay": 3,
   "corner_radius": 1.5,
   "tolerance": 0.5,
   "turn_pause": 0.35,
@@ -354,6 +364,13 @@ same object refresh the job without restarting it.
   ]
 }
 ```
+
+For routes run by `waypoints-ex`, `delay` sets the minimum `state_time` in
+seconds before the import requests movement (default zero). With `"delay": 3`,
+other idle actions such as ring use can run during the first three seconds
+after battle. Idle and pull share a timer. The delay also applies on initial
+entry into that mode and does not restart at each point. Direct calls to
+`waypointRoute` bypass this import condition.
 
 The route begins at the nearest point, or advances immediately to the following
 point when already within the nearest point's arrival tolerance. `mode` defaults
@@ -788,6 +805,43 @@ that member has `is_participant == true`. If the member is absent or outside the
 local participant group, selection falls back to the normal deterministic
 policy. The override does not require the selected member to otherwise qualify
 as an automatic tank candidate.
+
+### Primary healer and Scholar Arts
+
+| Helper | Returns true for |
+|---|---|
+| `isHealer(member)` | WHM, RDM, or SCH with Light Arts or Addendum: White |
+| `isNuker(member)` | BLM, RDM, BLU, GEO, or SCH with Dark Arts or Addendum: Black |
+| `isBackupHealer(member)` | A participating healer with another member selected as primary |
+
+Omit `member` to check yourself. RDM qualifies for both roles. A SCH with
+neither observed stance qualifies for neither. Job selectors such as
+`selfMatches('healers')` continue to use static job membership.
+
+`findPrimaryHealer()` returns the selected party participant and sets
+`primary_healer`. Both are nil if no one qualifies. `isPrimaryHealer()`
+refreshes that selection and returns whether you were chosen.
+
+1. WHM
+2. SCH with observed Light Arts or Addendum: White
+3. RDM
+
+Only the highest eligible tier competes. Within it, the party leader wins,
+then alphabetical name (case insensitive), then lowest server ID. Selection
+uses the local client's participating members, known main jobs and buff data.
+Clients with different information or ranges can reach different results.
+
+`hasLightArts(member)` and `hasDarkArts(member)` recognize the corresponding
+Addendum. Omit the argument to check yourself. Both return false without a
+matching observed effect. Missing buff data therefore cannot establish that
+an SCH has neither stance.
+
+`setPrimaryHealer(member)` accepts the same identities as `setPrimaryTank`.
+The local override takes precedence over job and Arts while the member
+participates. Automatic selection resumes while they are unavailable.
+Clear it with `setPrimaryHealer(nil)` or `setPrimaryHealer(false)`.
+Use `primary_healer` in target lists, `^primary_healer` to omit yourself,
+or `~primary_healer` to exclude the selected member from a group.
 
 ## Member positioning
 
