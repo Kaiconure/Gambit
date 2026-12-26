@@ -4954,6 +4954,16 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         return matches
     end
 
+    -- Follow and alignment must agree on the base distance before model padding.
+    local function targetDistance(target, distance)
+        local minimums = settings and settings.minDistanceList
+        local minimum = minimums and target and minimums[target.name]
+        if type(minimum) == 'number' then
+            return math.max(minimum, tonumber(distance) or 0)
+        end
+        return distance
+    end
+
     local alignmentSpacing = 1.25
     local function stackedWithAlignmentPeer(me, plan)
         if not me or not context.pinfo then return false end
@@ -5003,18 +5013,21 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     context.aligned = function(target, angle, distance, tolerance, options)
+        distance = targetDistance(target, distance)
         local spec, _, _, spreading = preferredAlignment(target,angle,distance,options)
         return alignmentPositionMatches(target, spec, distance,
             windower.ffxi.get_mob_by_target('me'), tolerance, options, spreading)
     end
 
     context.alignedAngle = function(target, angle, distance, tolerance, options)
+        distance = targetDistance(target, distance)
         local spec, _, _, spreading = preferredAlignment(target, angle, distance, options)
         return alignmentPositionMatches(target, spec, distance,
             windower.ffxi.get_mob_by_target('me'), tolerance, options, spreading, true)
     end
 
     context.aligning = function(target, angle, distance, tolerance, options)
+        distance = targetDistance(target, distance)
         local job = smartMove:getJobInfo()
         local spec, _, _, spreading = preferredAlignment(target,angle,distance,options)
         return job and job.position and alignmentPositionMatches(target, spec, distance,
@@ -5022,6 +5035,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     context.align = function(target, angle, distance, duration, noFace, tolerance, options)
+        distance = targetDistance(target, distance)
         if not context.movementAvailable() then return nil, 'reserved' end
         if require('./lib/movement-afflictions').current(windower.ffxi) then return false,'immobilized' end
         local preferredSpec,plan,spec,spreading = preferredAlignment(target,angle,distance,options)
@@ -5485,7 +5499,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     --------------------------------------------------------------------------------------
     -- 
     context.followDistance = function(target, distance, options)
-        return smartMove:followDistance(target, distance, options)
+        return smartMove:followDistance(target, targetDistance(target, distance), options)
     end
 
     context.follow = function (target, distance, options)
@@ -5510,9 +5524,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             distance = require('./lib/follow-distance').get(settings)
         end
 
-        if settings and type(settings.minDistanceList[target.name]) == 'number' then
-            distance = math.max(settings.minDistanceList[target.name], distance)
-        end
+        distance = targetDistance(target, distance)
 
         local effectiveMultiplier=options and options._radius_multiplier
         if type(effectiveMultiplier)~='number' then effectiveMultiplier=options and options.radius_multiplier end
@@ -5678,6 +5690,38 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         return not selectors.waypointLeaderOnly(options, options._current) or context.me.is_party_leader
     end
 
+    -- Check only the departure from the first stop, before scheduling the
+    -- movement job. A held route leaves other idle actions free to run.
+    context.waypointDepartureReady = function()
+        local options=context.vars.waypoints_ex
+        local route=options._current
+        if not route.departure_precondition then
+            options._departure_hold=nil
+            return true
+        end
+        local progress=smartMove.waypointProgress['waypoints_ex:'..options.active]
+        if progress and (progress.zone~=context.zone_id or
+            (route.scoped and progress.scope~=context.scopes.battle)) then progress=nil end
+        local departing=progress and progress.pendingLeave==1
+        if not progress then
+            -- Starting on the first point skips arrival and runs onleave.
+            local first=route.points[1]
+            local me=context.me.mob
+            if not first or not me then return false end
+            local radius=math.max(first.tolerance or route.tolerance or smartMove.tolerance,
+                first.corner_radius or route.corner_radius or 0)
+            departing=(me.x-first.x)^2+(me.y-first.y)^2 <= radius^2
+        end
+        if departing and not context.evaluateAllConditions(route.departure_precondition) then
+            if not options._departure_hold then context.log('Waiting at camp for departure conditions') end
+            options._departure_hold=true
+            return false
+        end
+        if options._departure_hold then context.log('Camp departure conditions cleared') end
+        options._departure_hold=nil
+        return true
+    end
+
     -- Refresh or start a continuous waypoint route. The explicit configuration
     -- wins; otherwise use the route selected by waypoints-ex.
     context.waypointRoute = function(config)
@@ -5708,6 +5752,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             local guard=require('./lib/action-errors')
             local hook={name=('Waypoint %s (%s, %s)'):format(phase,point.x,point.y),
                 importedFrom=routeKey,commands={}}
+            local timeout=tonumber(config.hook_timeout)
+            if timeout and timeout>0 then hook.hookDeadline=os.clock()+timeout end
             if not guard.compileBlock(hook,point[phase],phase,hook.commands) then return false end
             local ffxi=windower.ffxi
             hook.waypointScope=require('./lib/target-selectors').waypointScope(

@@ -64,6 +64,51 @@ assert(actions._availableSlots['battle-setup'].battle)
 assert(actions._availableSlots['mounted-fallback'].mounted)
 assert(actions._availableSlots['battle-setup'].battle < actions._availableSlots.emergency.battle)
 assert(actions._availableSlots.emergency.battle < actions._availableSlots['battle-fallback'].battle)
+do
+    local child='./settings/namespaces/child/common.json'
+    local base='./settings/namespaces/base/common.json'
+    local savedChild,savedBase,savedWarnings=documents[child],documents[base],warnings
+    warnings={}
+    documents[child]={contributions={
+        {slot='!battle.inner',actions={}},
+        {slot='idle.inner',actions={{import='idle-provider'}}},
+        {slot='pull.inner',actions={}},
+        {slot='battle.first',actions={{commands={'first()'}}}},
+        {slot='^battle.default',actions={{commands={'specific()'}}}},
+        {slot='^default',actions={{commands={'general()'}}}},
+        {slot='both',actions={{commands={'shared()'}}}},
+        {slot='!battle.both',actions={{commands={'replacement()'}}}},
+        {slot='battle.both',actions={{commands={'sibling()'}}}},
+        {slot='strong',actions={{commands={'child()'}}}},
+    }}
+    documents[base]={contributions={
+        outer={{import='shared-hooks'}}, inner={{commands={'base()'}}},
+        ['!battle.strong']={{commands={'parent()'}}},
+        second={{commands={'second()'}}}, ['custom.key']={{commands={'literal()'}}}
+    }}
+    documents['shared-hooks']={actions={{slot='inner'}}}
+    documents['idle-provider']={contributions={['idle.earlier']={{commands={'earlier()'}}}},
+        actions={{commands={'idle()'}}}}
+    local hooks={{slot='earlier'},{slot='outer'},{slots={{'first','second'},'default','both','custom.key','strong'}}}
+    local layout={idle=copy(hooks),battle=copy(hooks)}
+    load('Tester',layout,player,'entry')
+    local function commands(list)
+        local result={}
+        for _,a in ipairs(list) do result[#result+1]=a.commands[1] end
+        return table.concat(result,',')
+    end
+    assert(commands(layout.battle)=='first(),specific(),replacement(),sibling(),literal(),child(),parent()')
+    assert(commands(layout.idle)=='earlier(),idle(),base(),second(),general(),shared(),literal(),child()')
+    assert(#warnings==1 and warnings[1]:find('pull.inner',1,true))
+    assert(layout._availableSlots.inner.battle and layout._availableSlots.inner.idle)
+    documents[child],documents[base],warnings=savedChild,savedBase,savedWarnings
+    for _,hook in ipairs({{slot='battle.weapon-skills'},{slots={{'ok','idle.weapon-skills'}}},
+            {slot='!idle_battle.weapon-skills',actions={}}}) do
+        local ok,err=pcall(load,'Tester',{battle={hook}},player,'entry')
+        assert(not ok and tostring(err):find('Invalid action slot',1,true),tostring(err))
+    end
+end
+print('PASS: qualified nested imports, section-specific replacement, ordering, fallbacks, warnings and reserved names')
 local repeated={battle={{slot='emergency'},{slot='emergency'}}}
 load('Tester',repeated,player,'entry')
 assert(#repeated.battle==4)

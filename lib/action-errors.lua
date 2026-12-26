@@ -28,6 +28,13 @@ local function appendLog(action, stage, expression, message, location, label)
     assert(closed, closeError)
 end
 
+-- Record recoverable scheduler problems without disabling the action.
+function guard.diagnostic(action, stage, message)
+    local ok, err = pcall(appendLog, action, stage, action.when or '', message,
+        action.importedFrom or action.id or '(main action file)', action.name or action._errorLabel or 'idle')
+    if not ok then report('Could not write diagnostic: '..tostring(err)) end
+end
+
 function guard.fail(action, stage, expression, message, traceback)
     if action._runtimeError then return end
     action._runtimeError = {stage=stage, expression=expression, message=tostring(message),traceback=traceback}
@@ -60,7 +67,17 @@ function guard.evaluate(action, context, fn, stage, expression)
     end)
     local result = pack(coroutine.resume(thread))
     while result[1] and coroutine.status(thread) ~= 'dead' do
+        -- One deadline covers every command in the hook. Bound long sleeps
+        -- and stop before resuming any more work after the deadline.
+        if action.hookDeadline and type(result[2])=='number' then
+            result[2]=math.min(result[2],math.max(0,action.hookDeadline-os.clock()))
+        end
         local args = pack(coroutine.yield(unpack(result, 2, result.n)))
+        if action.hookDeadline and os.clock()>=action.hookDeadline then
+            require('./lib/action-wait').cancelThread(thread)
+            guard.fail(action,stage,expression,'Waypoint hook timed out')
+            return false
+        end
         result = pack(coroutine.resume(thread, unpack(args, 1, args.n)))
     end
     local ok, value = result[1], result[2]

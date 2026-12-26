@@ -1,0 +1,27 @@
+{
+  "vars": {
+    "^raise_party": {
+      "disabled": false,
+      "spells": ["Arise", "Raise III", "Raise II", "Raise"],
+      "min_mpp": 25
+    }
+  },
+  "actions": [
+    {
+      "when": [
+        "not vars.raise_party.disabled and actionType == 'idle' and not bt",
+        "isPrimaryHealer() and me.mpp >= vars.raise_party.min_mpp",
+        "partyAny('is_player and not is_me and is_dead and can_raise and valid_target and center_distance <= 20')",
+        "partyCount('is_participant and hpp and hpp < 75') == 0",
+        "mobsInRange(30, true) == 0",
+        "canUseSpell(vars.raise_party.spells)"
+      ],
+      "commands": [
+        "logf('Offering %s to %s', spell.name, member.name)",
+        "useSpell(member)"
+      ],
+      "frequency": 5,
+      "miss_frequency": 1
+    }
+  ]
+}

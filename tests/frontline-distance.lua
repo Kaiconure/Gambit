@@ -82,6 +82,7 @@ local exact=job:pos();assert(exact[1]==mob.x and exact[2]==mob.y)
 -- Exercise alignment checks and actual destinations with the real geometry.
 f=assert(io.open('lib/action-context.lua'));source=f:read('*a');f:close()
 local block=assert(source:match('(local function alignmentPositionMatches.-)    context%.align2 ='))
+block=block..assert(source:match('(context%.followDistance = function.-)    context%.follow ='))
 local context={action={},movementAvailable=function()return true end}
 context.move=function(pos)me.x,me.y=pos.x,pos.y;return true end
 local alignEnv=setmetatable({context=context,alignment=dofile('lib/alignment.lua'),smartMove=smart,
@@ -130,10 +131,25 @@ assert(not context.aligned(mob,0,0.75,0.01,radial))
 mob.id=1
 mob.heading=0
 
+-- A no-rear target still needs radial movement. Match the follow minimum
+-- even when the saved center distance is already inside the approach range.
+alignEnv.settings={minDistanceList={['Knotted Root']=3}}
+mob.name,mob.model_size='Knotted Root',1.2
+local rootOptions={radius_multiplier=0.9}
+me.x,me.y=math.sqrt(5.592378616333),0
+local stop=context.followDistance(mob,0.5,rootOptions)
+assert(math.abs(stop-4.08)<0.00001)
+assert(not context.aligned(mob,nil,0.5,0.5,rootOptions))
+assert(context.align(mob,nil,0.5,3,false,0.5,rootOptions))
+assert(math.abs(me.x-stop)<0.00001 and math.abs(me.y)<0.00001)
+assert(context.aligned(mob,nil,0.5,0.5,rootOptions))
+assert(context.followDistance(mob,5,rootOptions)>stop)
+mob.name,mob.model_size=nil,4
+
 config._distance=0.75;config.radius_multiplier=0.25;config._radius_multiplier=0.25
 ctx.bt={distance=0,center_distance=3,model_size=4}
 ctx.following=function()return false end
-ctx.followDistance=function(t,d,o)return smart:followDistance(t,d,o)end
+ctx.followDistance=context.followDistance
 local approach=document.actions[#document.actions-1]
 assert(approach.delay==0, 'Initial approach must be eligible immediately on engagement')
 local condition=assert(loadstring('return '..approach.when));setfenv(condition,ctx)

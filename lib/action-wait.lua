@@ -6,11 +6,22 @@ Wait.result=weaponResult.summary
 local pending={}
 function Wait.register(record,kind,id,target,now)
     record.kind,record.id,record.target_id,record.created_at=kind,id,target,now
+    record.waitThread=coroutine.running()
     pending[record]=true
 end
 function Wait.release(record)
     pending[record]=nil
+    record.waitThread=nil
     if record.ready then require('./lib/dispatch-readiness').release(record) end
+end
+function Wait.cancelThread(thread)
+    for record in pairs(pending) do
+        if record.waitThread==thread then
+            record.abandoned=true
+            record.outcome=record.outcome or 'cancelled'
+            Wait.release(record)
+        end
+    end
 end
 function Wait.hasPending(kind)
     for record in pairs(pending) do

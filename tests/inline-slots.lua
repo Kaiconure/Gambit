@@ -29,7 +29,7 @@ result=expand({slot='buffs',precondition={'ready()'},actions={action('inline')}}
 assert(#require('./lib/action-preconditions').collect(result[1])==1)
 assert(result[1].actions==nil and result[1].slot==nil)
 for _,invalid in ipairs({{slots={'buffs'},actions={}}, {slot={'buffs'},actions={}},
- {slot='!^buffs',actions={}}, {slot='buffs',actions={{slot='nested'}}},
+ {slot='!^buffs',actions={}}, {slot='!battle.buffs',actions={}},
  {slot='buffs',actions={x=action('bad')}}})do assert(not pcall(expand,invalid))end
 
 local Config=require('./lib/events/config')
@@ -46,6 +46,8 @@ assert(#c.rules.spells.pre==1 and c.available_slots.buffs)
 c=config({slot='^buffs',actions={{id='default',commands='true'}}},
  {buffs={{id='custom',commands='true'}}})
 assert(#c.rules.spells.pre==1 and c.rules.spells.pre[1].id=='custom')
+c=config({slot='battle.buffs'},{['battle.buffs']={{id='literal',commands='true'}}})
+assert(#c.rules.spells.pre==1 and c.rules.spells.pre[1].id=='literal')
 assert(not pcall(config,{slot='buffs',actions={{slot='nested'}}}))
 assert(not pcall(config,{slot='buffs',actions={{commands='broken('}}}))
 print('PASS: inline action/event append, replacement, fallback, ordering, empty defaults, inheritance, slot discovery and validation')

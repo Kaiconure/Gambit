@@ -580,3 +580,36 @@ assert(context.waypointRoute(replacement))
 assert(move.queue[1]:depart())
 assert(context.vars.waypoints_ex.vars.pull_mob=='outer')
 print('PASS: route defaults and waypoint overrides apply in conditions and yielding hooks, with no cross-route leakage')
+
+-- An oversized hook wait must not leave the movement or action worker blocked.
+move:stop()
+move.current,move.queue,move.cancel=nil,{},false
+local wait=require('./lib/action-wait')
+local record={}
+context.hang=function()
+    wait.register(record,'job_ability',1,1,now)
+    coroutine.yield(90)
+    error('expired hook resumed')
+end
+local timedHook={duration=25,hook_timeout=15,points={
+    point(0,0),point(10,0,{onenter="hang()"})}}
+env.coroutine.sleep=coroutine.yield
+local requestHook=coroutine.create(function() assert(context.waypointRoute(timedHook)) end)
+assert(coroutine.resume(requestHook))
+local timedJob=assert(move.queue[1])
+move.current,move.queue=timedJob,{}
+local failure
+errors.fail=function(_,_,_,reason) failure=reason end
+local arrive=coroutine.create(function() return timedJob:advance(0,now,0.33) end)
+local realClock=os.clock
+os.clock=env.os.clock
+local ok,seconds=coroutine.resume(arrive)
+assert(ok and seconds==15 and timedJob.runningHook and wait.hasPending('job_ability'))
+now=now+seconds
+local finished,transition=coroutine.resume(arrive)
+os.clock=realClock
+errors.fail=originalFail
+assert(finished and transition.finish and failure=='Waypoint hook timed out')
+assert(record.abandoned and not wait.hasPending('job_ability'))
+assert(not timedJob.runningHook and coroutine.resume(requestHook) and coroutine.status(requestHook)=='dead')
+print('PASS: timed-out waypoint hook releases its pending action and both workers')

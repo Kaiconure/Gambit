@@ -72,7 +72,7 @@ function slots.new(rules,layouts,paths,warn,matchesRequired,compile,compileExpre
         local explicit={}
         for _,key in ipairs(types) do
             for _,item in ipairs(container[key]) do
-                for _,entry in ipairs(actionSlots.names(item)) do
+                for _,entry in ipairs(actionSlots.names(item,true)) do
                     for _,name in ipairs(type(entry)=='table' and entry or {entry}) do
                         assert(not reserved[name],'Built-in event slot cannot be redeclared: '..name)
                         assert(not explicit[name],'Duplicate event slot: '..name)

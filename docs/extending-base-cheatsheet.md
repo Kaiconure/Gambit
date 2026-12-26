@@ -172,6 +172,27 @@ Types: `loading`, `battle`, `idle_battle`, `pull`, `idle`, `resting`, `event`,
 Other hooks such as `ws-main`, `priority-buffs`, and
 `normal-debuffs` depend on the loaded entrypoint: check the listing.
 
+The shared `_base/actions/lib/common/common.json` supplies three idle imports
+for every entry point that inherits it. Avoid repeating them in job files.
+
+| Slot | Priority | Import |
+| --- | --- | --- |
+| `idle-setup` | High | `configuration` |
+| `idle-setup` | Low | `use-xp-cp-rings` |
+| `idle-fallback` | Normal | `common-consumables` |
+
+The loader moves the configuration command to `loading` because it has
+`on_load` enabled. Normal setup actions precede ring checks. Using a ring
+includes a seven-second wait before later idle actions can run, including
+`idle-priority` and job-specific cures. Replacing `!idle-setup` can remove
+both shared setup imports and other inherited setup work.
+
+The `_base` namespace disables XP, CP, and Emporox's rings by default.
+`battle` enables them for its branch, including `battle/cleave`. To opt in
+elsewhere, set `"use_xp_cp_rings": { "disabled": false }` under `vars`.
+Set `disabled` to `true` to opt out in a battle descendant. Standalone
+imports outside the `_base` hierarchy remain enabled by default.
+
 All base job entry points expose `normal-engagement` in both pull and battle,
 at their original positioning location. Both are plain placeholders. The shared
 `_base/actions/lib/common/common.json` defines the `normal-engagement`
@@ -422,6 +443,24 @@ replace inherited arrays, so the namespace repeats the WHM rule under `vars`.
 }
 ```
 
+In `battle/cleave`, WHM, SCH and RDM load `heals/raise-party`. Only the
+current primary healer offers Raise. The healer must be idle with no target,
+at least 25% MP, no detected aggro within 30 yalms and no living participant
+below 75% HP. The import tries Arise, Raise III, Raise II and Raise in that
+order for a defeated player in the party within 20 yalms. After a successful
+cast, that caster waits five minutes before offering again to the same
+defeated player. The player still needs to accept. Set `raise_party.disabled`
+to true to disable offers, or adjust `raise_party.min_mpp` and
+`raise_party.spells` in an action variables file.
+
+The frog route in this namespace waits at camp until every party slot is
+accounted for by a living participant in spell range with at least 75% HP
+and no detected Weakness. The primary healer needs at least 25% MP and
+the runner must detect no aggro within 30 yalms. These checks are under
+`waypoints_ex.data.reisenjima_frog_cleave_main.departure_precondition`
+in the cleave common settings. Removing a member from the party also
+removes them from these checks.
+
 In `battle/cleave`, backup SCH maintains Regen V on the primary tank.
 WHM sets `regen_cycle.defer_tank_to_sch` to true to skip just that target
 while a level 99 SCH in Light Arts or Addendum: White is alive and in
@@ -496,7 +535,7 @@ apply the role and idle conditions shown below.
 
 | Import | Settings key | Base behavior |
 | --- | --- | --- |
-| `buffs/keep-runes` | `keep_runes` | RUN preparation in battle and when idle buffs are permitted |
+| `buffs/keep-runes` | `keep_runes` | RUN checks runes before preparation spells in battle and when idle buffs are permitted. In `battle/cleave`, the `priority-waypoints` slot runs between runes and spells, and `!normal-waypoints` removes the later route check. |
 | `buffs/keep-aquaveil` | `keep_aquaveil` | Maintain Aquaveil before the other preparation spells |
 | `buffs/keep-blink` | `keep_blink` | RUN without /NIN, when neither Blink nor Copy Image is active |
 | `ninjutsu/buffs/keep-utsusemi` | `ninjutsu.buffs.utsusemi` | RUN/NIN with Shihei, preferring Ni then Ichi at zero or one shadow |
@@ -507,7 +546,7 @@ apply the role and idle conditions shown below.
 | `buffs/keep-refueling` | `keep_refueling` | Disabled for RUN by default. When enabled, waits for Haste to wear off |
 | `buffs/keep-vallation` | `keep_vallation` | With a rune active, try Vallation then Valiance when neither ward is active |
 | `buffs/keep-pflug` | `keep_pflug` | Maintain Pflug with at least one active rune |
-| `buffs/keep-swordplay` | `keep_swordplay` | Maintain Swordplay in battle |
+| `buffs/keep-swordplay` | `keep_swordplay` | Maintain Swordplay in battle. Set `use_idle` to true to also check it before RUN preparation when `idle_precondition` passes, as in `battle/cleave`. |
 | `buffs/keep-battuta` | `keep_battuta` | Maintain Battuta in battle for the primary tank |
 
 Disabling rune maintenance leaves ward automation available for manually

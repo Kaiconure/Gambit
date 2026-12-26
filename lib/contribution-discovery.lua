@@ -23,7 +23,7 @@ function M.new(container,player,read)
         return true
     end
     local scan
-    scan=function(actions,parent,source,stack,depth,area)
+    scan=function(actions,parent,source,stack,depth,area,fixedKind)
         assert(depth<=10,'Maximum contribution discovery import depth exceeded: '..tostring(source))
         for index,raw in ipairs(actions or {}) do
             local action=type(raw)=='string' and {import=raw} or copy(raw)
@@ -34,7 +34,7 @@ function M.new(container,player,read)
                 scopes.prepare(container,action)
                 action._contributionPath=copy(parent._contributionPath)
                 if action.slot or action.slots then
-                    container._slots.registerHook(action,source,(area or 'contribution')..':'..index..':'..table.concat(action._contributionPath or {},'/'))
+                    container._slots.registerHook(action,source,(area or 'contribution')..':'..index..':'..table.concat(action._contributionPath or {},'/'),fixedKind)
                 end
                 for _,key in ipairs({'import','imports'}) do
                     local refs=action[key]
@@ -52,7 +52,9 @@ function M.new(container,player,read)
                                     if area=='loading' then parent=action end
                                     if area=='functions' then parent={_variableScope=action._variableScope,
                                         _contributionPath=action._contributionPath} end
-                                    scan(doc[area],parent,path,stack,depth+1,area)
+                                    local kind=fixedKind
+                                    if area~='actions' then kind=area end
+                                    scan(doc[area],parent,path,stack,depth+1,area,kind)
                                 end
                                 stack[path]=nil
                             end

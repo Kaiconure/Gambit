@@ -67,7 +67,43 @@ local function stock(actions,name,expected)
     end
     return action
 end
-local maintain=stock(prep,'runes','Lux')
+local maintain=stock(job.idle,'runes','Lux')
+assert(priority[1].import=='buffs/keep-runes' and priority[2].slot=='run-preparation')
+for _,cleave in ipairs({false,true}) do
+    local layout=read('run')
+    local engine=require('./lib/action-slots').new(layout,
+        function(source) return source=='cleave' and 1 or 2 end,error,
+        function(jobs) return jobs[1]=='RUN' end,'base')
+    if cleave then
+        engine.collect(read('run','settings/namespaces/battle/cleave/actions/lib/common/'),'cleave')
+    end
+    local types={'idle','battle'}
+    layout._slots=engine
+    engine.discover(types,require('./lib/contribution-discovery').new(layout,{},function()end))
+    engine.expand(types,true)
+    engine.expand(types)
+    local casts=0
+    for _,action in ipairs(layout.battle) do
+        if action.import=='buffs/run-preparation' then
+            casts=casts+1
+            assert(#require('./lib/action-preconditions').collect(action)==0)
+        end
+    end
+    assert(casts==(cleave and 0 or 1))
+    find(layout.battle,'import','buffs/keep-runes')
+    find(layout.battle,'import','buffs/keep-vallation')
+    assert(#require('./lib/action-preconditions').collect(find(layout.idle,'import','buffs/run-preparation'))==1)
+    local order={}
+    for i,action in ipairs(layout.idle) do
+        for _,name in ipairs(action.imports or {action.import}) do
+            assert(not order[name],'Duplicate idle import '..name)
+            order[name]=i
+        end
+    end
+    assert(order['buffs/keep-swordplay']<order['buffs/keep-runes'])
+    assert(order['buffs/keep-runes']<order['waypoints-ex'])
+    assert((order['waypoints-ex']<order['buffs/run-preparation'])==cleave)
+end
 vars.keep_runes.runes={'Lux','Lux','Tenebrae'}
 env.me.buffs={529,529}
 assert(eligible(maintain) and evaluate(maintain.commands[1])=='Tenebrae')

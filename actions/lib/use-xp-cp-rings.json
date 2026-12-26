@@ -3,6 +3,7 @@
     "author": "@Kaiconure",
     "description": "Uses the best available XP (level under 99) or CP (level at 99) ring. Will not overwrite existing commitment or dedication. Set use_xp_cp_rings.drop_list to the names of finite-charge rings to drop after their final use."
   },
+  "precondition": "not vars.use_xp_cp_rings.disabled",
   "actions": [
     {
       "when": [
@@ -58,6 +59,7 @@
   ],
   "vars": {
     "^use_xp_cp_rings": {
+      "disabled": false,
       "ignore_master_levels": null,
       "ignore_xp_level_cap": null,
       "min_xp_level": 10,
