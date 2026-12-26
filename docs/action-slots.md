@@ -22,6 +22,45 @@ Use `"slot": "!priority-buffs"` to give the inline contribution replacement sema
 
 Inline contributions require one string `slot` name, rather than `slots`, comma-separated names, or fallback-selector arrays. Contributions may contain nested slots or import libraries containing slots. A separately declared slot can still use the existing multi-slot and alternative-slot forms. Expansion happens entirely while settings load; no wrapper action remains at runtime.
 
+## Targeting one action type
+
+Place the same hook in each section that needs it, using the plain name
+such as `{"slot": "run-preparation"}`. An unqualified contribution applies
+at every placement. To customize a single section, prefix the name in
+`contributions` with the action type and a dot.
+
+For example, RUN uses `run-preparation` during idle and inside the battle
+`priority-buffs` slot. The `battle/cleave` namespace skips those preparation
+spells during battle while retaining idle preparation and battle abilities.
+
+```json
+{
+  "contributions": [
+    {
+      "slot": "!battle.run-preparation",
+      "for": ["RUN"],
+      "actions": []
+    }
+  ]
+}
+```
+
+Use `battle.run-preparation` to add actions, `!battle.run-preparation` to
+replace lower-precedence actions, or `^battle.run-preparation` to provide a
+fallback. Each section resolves its own combination of shared and qualified
+contributions, including nested hooks and imports. Namespace and file
+precedence come first. At equal precedence, qualified entries come before
+shared entries. A qualified replacement at that level cuts off shared
+entries, including those from the same file. Action priorities still order
+the selected actions. An empty replacement counts as present.
+
+The reserved prefixes are `loading.`, `battle.`, `idle_battle.`, `pull.`,
+`idle.`, `resting.`, `event.`, `dead.`, and `mounted.`. They are valid only
+in action contributions. A placement such as `{"slot": "battle.weapon-skills"}`
+raises a load error, including in inline slots and fallback lists. Place
+`weapon-skills` and contribute to `battle.weapon-skills` instead. Other dotted
+names remain literal. Event slot syntax is unchanged.
+
 ## Automatic section slots
 
 Every executable action section has three native insertion points, even when the

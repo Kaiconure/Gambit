@@ -14,6 +14,27 @@ local function countImport(actions,name)
  return count
 end
 local common=read('settings/namespaces/_base/actions/lib/common/common.json')
+do
+ local path='actions/lib/use-xp-cp-rings.json'
+ local rings=read(path)
+ local battle=read('settings/namespaces/battle/actions/lib/common/common.json')
+ local defaults=rings.vars['^use_xp_cp_rings']
+ assert(defaults.disabled==false)
+ assert(common.vars.use_xp_cp_rings.disabled==true)
+ assert(battle.vars.use_xp_cp_rings.disabled==false)
+ local gates=require('./lib/action-preconditions')
+ local library=gates.library({},rings,path)
+ for _,action in ipairs(rings.actions) do
+  gates.inherit(library,action)
+  local check=assert(loadstring('return '..gates.collect(action)[1].expression))
+  setfenv(check,{vars={use_xp_cp_rings=defaults}})
+  assert(check())
+  setfenv(check,{vars=common.vars})
+  assert(not check())
+  setfenv(check,{vars=battle.vars})
+  assert(check())
+ end
+end
 local shared={contributions={}}
 for _,entry in ipairs(common.contributions) do
  if entry.slot=='normal-engagement' then shared.contributions[#shared.contributions+1]=entry end
@@ -47,12 +68,28 @@ for _,job in ipairs({'WAR','SAM','PLD','RUN','COR'})do
   local commonPath=root..'/lib/common/'..job:lower()..'.json'
   if exists(commonPath) then engine.collect(read(commonPath),commonPath) end
   engine.expand({'battle'})
-  assert(countImport(doc.idle,'use-xp-cp-rings')==1)
   assert(countImport(doc.battle,'buffs/keep-berserk')==(job=='WAR' and 1 or 0))
  end
 end
-for _,job in ipairs({'(fighters)','pld','run','blm','cor','geo','rdm','whm','sch'})do
+local idleDefaults={contributions={}}
+for _,entry in ipairs(common.contributions) do
+ if entry.slot=='idle-setup' or entry.slot=='idle-fallback' then
+  table.insert(idleDefaults.contributions,entry)
+ end
+end
+for _,job in ipairs({'(fighters)','pld','run','blm','brd','cor','geo','rdm','whm','sch'})do
  local doc=read('settings/namespaces/_base/actions/'..job..'.json')
+ local layout={idle=copy(doc.idle)}
+ local engine=slots.new(layout,function(source)return source=='child' and 0 or 1 end,error,nil,'base')
+ slots.addAutomatic(layout,{'idle'})
+ engine.collect(idleDefaults,'common')
+ engine.collect({contributions={['idle-setup']={{import='other-setup'}}}},'child')
+ engine.expand({'idle'})
+ for _,name in ipairs({'configuration','use-xp-cp-rings','common-consumables'}) do
+  assert(countImport(doc.idle,name)==0 and countImport(layout.idle,name)==1,job..' '..name)
+ end
+ assert(layout.idle[1].import=='configuration' and layout.idle[2].import=='other-setup')
+ assert(layout.idle[3].import=='use-xp-cp-rings' and layout.idle[#layout.idle].import=='common-consumables')
  for _,kind in ipairs({'pull','battle'})do
   local found=0
   for index,action in ipairs(doc[kind])do

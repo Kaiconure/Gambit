@@ -372,6 +372,30 @@ after battle. Idle and pull share a timer. The delay also applies on initial
 entry into that mode and does not restart at each point. Direct calls to
 `waypointRoute` bypass this import condition.
 
+For a timed route with camp at the first point, set `departure_precondition`
+on the route to an array of action expressions. The `waypoints-ex` import
+calls `waypointDepartureReady()` before requesting movement. Conditions
+apply at initial startup on the first point and while departure from
+that stop is pending. A false result preserves the pending departure,
+lets other idle actions run and delays the departure hook. The import
+rechecks on subsequent passes. Returning to camp remains possible.
+Use a timed first point without `passthrough` so the action loop gets a
+chance to check between legs. Direct calls to `waypointRoute` bypass
+the import checks.
+
+The idle scheduler defers an action for ten seconds after its third
+consecutive incomplete attempt in the same idle period. Further failures
+renew the delay. A completed action or a gap of more than 30 seconds
+between failures clears the count. Battle actions retain their usual retry
+timing.
+
+Gambit records the first deferral and its last observed result in
+`.data/action-errors/<player>/`. It also logs a stationary waypoint runner
+when idle checks continue without a target for 30 seconds beyond the route
+delay and the runner stays within one yalm. Reports repeat at most once
+per minute during the same stall. They include the last action, coordinates,
+route progress, pending departure and movement availability.
+
 The route begins at the nearest point, or advances immediately to the following
 point when already within the nearest point's arrival tolerance. `mode` defaults
 to `bounce`; `cycle` wraps from the final point to the first. Intermediate points change the active
@@ -417,6 +441,14 @@ takes precedence over `when`.
 ```json
 { "x": 148, "y": 537, "passthrough": true, "when": ["is_night", "not bt"] }
 ```
+
+Set `hook_timeout` on a route to limit each arrival or departure hook in
+seconds. The frog route uses 15. Omitting the setting or using zero keeps
+the existing unlimited behavior. The timer covers the full command list
+and takes effect at coroutine yields, so it can interrupt `wait()` but
+cannot interrupt Lua code that never yields. On timeout Gambit logs the
+hook, skips its remaining commands and stops that leg. The next route
+request uses the saved progress. Commands already sent remain in effect.
 
 Individual points accept `onenter` and `onleave` in the same string or array
 format as action `commands`. A hook can also be an object with

@@ -7,6 +7,7 @@ local env = {
     vars = {waypoints_ex = {_current = route}},
     actionType = 'idle',
     isWaypointRunner = function() return true end,
+    waypointDepartureReady = function() return not route.hold end,
     number = function(value, default) return tonumber(value) or default end,
     mobsInRange = function() return 0 end
 }
@@ -33,6 +34,9 @@ for _, scoped in ipairs({false, true}) do
     assert(eligible(0) == 1)
     route.delay = 3
     assert(eligible(2.99) == 0 and eligible(3) == 1 and eligible(10) == 1)
+    route.hold=true
+    assert(eligible(10)==0)
+    route.hold=nil
     assert(eligible(0) == 0)
     env.bt = {}
     assert(eligible(3) == 0)

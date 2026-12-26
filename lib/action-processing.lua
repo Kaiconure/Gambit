@@ -428,7 +428,11 @@ function sendObservedAction(category, resource, target, context, policy, pauseFo
         record.outcome=record.outcome or 'failed'
         actionWait.release(record)
         if followJob and not record.preempted then smartMove:reschedule(followJob) end
-        if context and context.action then context.action.complete=false; context.action.incomplete=true end
+        if context and context.action then
+            context.action.complete=false
+            context.action.incomplete=true
+            context.action._lastOutcome=record.outcome
+        end
         if not ok then error(err) end
         return false,actionWait.result(record)
     end
@@ -441,6 +445,7 @@ function sendObservedAction(category, resource, target, context, policy, pauseFo
     if context and context.action then
         context.action.complete=success
         context.action.incomplete=not success
+        context.action._lastOutcome=record.outcome
     end
     return success and (not record.require_landed or result.landed),result
 end
@@ -702,6 +707,9 @@ local function getNextBattleAction(context)
 
     local actions = actionStateManager.actions[context.actionType]
     local delayReference = actionStateManager:elapsedTimeInType()
+    if context.actionType=='idle' then
+        require('./lib/idle-recovery').observe(context, smartMove)
+    end
     -- local delayReference = context.mobTime
     -- if context.actionType == 'battle' then
     --     -- For battle actions, we'll trigger based on the delay since entering
@@ -713,6 +721,7 @@ local function getNextBattleAction(context)
         local eligibility={}
         for i, action in ipairs(actions) do
             if not action.as_function and not action._runtimeError and
+                (not action._retryAfter or context.time >= action._retryAfter) and
                 (not action._gateCount or actionErrors.eligible(action,context,eligibility)) then
                 -- Bind before reading watched paths so with_vars resolves for
                 -- this action rather than the previously inspected action.
@@ -851,6 +860,7 @@ local function executeBattleAction(context, action)
         context.action = action
 
         local branch = context._actionBranch or 'commands'
+        action._lastOutcome=nil
         local variableSnapshot = variableActionScope.capture(action,context)
         if action._runtimeError then return nil end
         if not actionErrors.commands(action, context, branch) then return nil end
@@ -867,17 +877,18 @@ local function executeBattleAction(context, action)
         -- case, we'll clear the scope and set it to the earlier of its current schedulable time
         -- or a small amount of time in the future. Don't forget to clear the incomplete flag!
         if action.incomplete then
-            writeDebug('Action was flagged as incomplete, allowing rapid reschedule.')
+            writeDebug('Action was flagged as incomplete.')
 
             -- We'll force a re-scoping of the action if it didn't actually fire. This ensures that
             -- we can run again promptly when we detect interruptions.
             action.scopes = newActionScopes()
             action.availableAt = math.min(os.clock() + 1, action.availableAt)
-
-            action.incomplete = nil
         end
+        if context.actionType=='idle' then
+            require('./lib/idle-recovery').record(context,action,os.clock())
+        end
+        action.incomplete = nil
     end
-
     return action
 end
 

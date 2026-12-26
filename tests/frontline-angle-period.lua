@@ -53,4 +53,9 @@ attempt(false)
 assert(tick(22)=='aside') -- Retry incomplete movement.
 attempt(true)
 assert(not options.angle_misalignment)
+target.heading=0
+env.alignedAngle=function()return false end
+assert(not tick(23) and options.angle_misalignment)
+env.canAlign=function()return false end
+assert(not tick(34) and not env.frontline_angle_waiting and not options.angle_misalignment)
 print('PASS: angular corrections reset immediately, preserving distance moves and unfinished retries')

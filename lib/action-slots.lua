@@ -81,15 +81,28 @@ local function validateArray(value)
     end
 end
 
+local executable = {loading=true, battle=true, idle_battle=true, pull=true,
+    idle=true, resting=true, event=true, dead=true, mounted=true}
+
+local function qualifier(name)
+    local kind, base = name:match('^([%w_]+)%.(.*)$')
+    if executable[kind] then return kind, base end
+end
+
 local function validateName(name)
     assert(type(name) == 'string' and name:match('%S'), 'Slot names must be nonempty strings')
 end
 
-function slots.names(action)
+function slots.names(action, eventSlots)
+    local function validateHook(name)
+        validateName(name)
+        assert(eventSlots or not qualifier(name:match('^%s*(.-)%s*$')),
+            'Invalid action slot "'..name..'": action type prefixes are reserved for contributions')
+    end
     if action.actions~=nil and (action.slot~=nil or action.slots~=nil) then
         assert(type(action.slot)=='string' and action.slots==nil,'Inline contributions require one string slot')
         local name=action.slot:gsub('^[!^]',''):match('^%s*(.-)%s*$')
-        validateName(name)
+        validateHook(name)
         assert(not name:match('^[!^]') and not name:find(',',1,true),'Inline contributions require one slot name')
         return {name}
     end
@@ -102,9 +115,9 @@ function slots.names(action)
             for _, name in ipairs(names) do
                 if type(name) == 'table' then
                     validateArray(name)
-                    for _, alternative in ipairs(name) do validateName(alternative) end
+                    for _, alternative in ipairs(name) do validateHook(alternative) end
                 else
-                    validateName(name)
+                    validateHook(name)
                 end
                 result[#result+1] = name
             end
@@ -115,10 +128,14 @@ end
 
 function slots.new(container, priority, warn, matchesRequired, defaultSource, contributionWhen)
     local groups, seen, used = {}, {}, {}
+    local selections={}
     local serial = 0
     local discovering,discoveredSources=false,{}
     local dependencies={}
-    local discoveryHooks
+    local discoveryHooks, discoveryKinds
+    local function qualified(kind, name)
+        if not contributionWhen and executable[kind] then return kind..'.'..name end
+    end
     local function reaches(from,target,visited)
         if from==target then return true end
         if visited[from] then return false end
@@ -156,6 +173,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
         local key = source .. ':' .. tostring(parent and parent._variableScope or 0)..':'..tostring(occurrence or '')
         if seen[key] then return end
         seen[key] = true
+        selections={} -- New providers can change the selection for earlier hooks.
         local declared = {}
         for _,entry in ipairs(entries) do
             if ordered then declared={} end -- Repeated entries are intentional.
@@ -186,6 +204,12 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
             local fallback = name:sub(1,1) == '^'
             if replace or fallback then name = name:sub(2):match('^%s*(.-)%s*$') end
             validateName(name)
+            local kind, base = qualifier(name)
+            if contributionWhen then kind=nil end
+            if kind then
+                assert(base:match('^%S') and not base:match('^[!^]') and not qualifier(base),
+                    source..': Invalid qualified action contribution "'..name..'"')
+            end
             for _,ancestor in ipairs(parent and parent._contributionPath or {}) do
                 assert(ancestor~=name,'Recursive contribution chain: '..table.concat(parent._contributionPath,' -> ')..' -> '..name..' ('..source..')')
             end
@@ -195,7 +219,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
             if requiredAliases then requiredAliases[#requiredAliases+1] = name end
             groups[name] = groups[name] or {}
             groups[name][#groups[name]+1] = {
-                actions=values.copy(actions), parent=provider,
+                actions=values.copy(actions), parent=provider, name=name, kind=kind,
                 source=source, priority=priority(source), order=#groups[name]+1, replace=replace, fallback=fallback, optional=optional,
                 requiredAliases=requiredAliases, ordered=ordered,
             }
@@ -206,7 +230,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
         for _,kind in ipairs(types) do
             for index,placeholder in ipairs(container[kind] or {}) do
                 if not placeholder._slotContribution and placeholder.actions~=nil and (placeholder.slot~=nil or placeholder.slots~=nil) then
-                    slots.names(placeholder)
+                    slots.names(placeholder,contributionWhen)
                     local source=placeholder._slotSource or defaultSource or placeholder.importedFrom or '(inline slot)'
                     local identity=placeholder.id or placeholder.source or (kind..':'..index)
                     local occurrence='inline-'..identity..':'..tostring(placeholder._variableScope or 0)
@@ -215,11 +239,18 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
             end
         end
     end
-    local function selected(group)
+    local function sibling(value,first)
+        return value.ordered and value.source==first.source and value.priority==first.priority
+            and value.kind==first.kind
+    end
+    local function selected(group, specific)
+        if not group and not specific then return nil end
         local result={}
-        for _,value in ipairs(group) do result[#result+1]=value end
+        for _,value in ipairs(group or {}) do result[#result+1]=value end
+        for _,value in ipairs(specific or {}) do result[#result+1]=value end
         table.sort(result,function(a,b)
             if a.priority~=b.priority then return a.priority<b.priority end
+            if a.kind~=b.kind then return a.kind~=nil end
             return a.order<b.order
         end)
         local explicit=false
@@ -227,9 +258,8 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
         local filtered={}
         local cutoff
         for _,value in ipairs(result) do
-            if cutoff and not (value.ordered and value.source==cutoff.source and value.priority==cutoff.priority) then break end
-            local sameFallback=not explicit and filtered[1] and value.ordered
-                and value.source==filtered[1].source and value.priority==filtered[1].priority
+            if cutoff and not sibling(value,cutoff) then break end
+            local sameFallback=not explicit and filtered[1] and sibling(value,filtered[1])
             if (explicit and not value.fallback) or (not explicit and (#filtered==0 or sameFallback)) then
                 filtered[#filtered+1]=value
                 if value.replace then
@@ -239,9 +269,16 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
         end
         return filtered
     end
+    local function resolve(kind,name)
+        local key=qualified(kind,name)
+        local specific=groups[key]
+        if not specific then key=name end
+        if not selections[key] then selections[key]=selected(groups[name],specific) end
+        return selections[key]
+    end
     -- Discovery walks only selected contribution branches. Register their hooks
     -- before expansion so nested providers can still populate earlier slots.
-    function result.registerHook(action, source, occurrence)
+    function result.registerHook(action, source, occurrence, fixedKind)
         assert(discoveryHooks, 'Nested hooks must be discovered before expansion')
         assert(not action.import and not action.imports and not action.when and not action.commands and action.command_lua==nil,
             'A slot must be a standalone placeholder')
@@ -255,7 +292,8 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
                     dependencies[origin][name]=true
                 end
             end
-            discoveryHooks[#discoveryHooks+1]={names=names,action=action}
+            discoveryHooks[#discoveryHooks+1]={names=names,action=action,
+                kinds=fixedKind and {[fixedKind]=true} or discoveryKinds,origin=origin}
         end
         if action.actions~=nil then
             -- The hook itself supplies conditions/scopes at each occurrence.
@@ -294,29 +332,51 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
         for _,kind in ipairs(types) do
             for _,action in ipairs(container[kind] or {}) do
                 for _,entry in ipairs(slots.names(action)) do
-                    hooks[#hooks+1]={names=type(entry)=='table' and entry or {entry},action=action}
+                    hooks[#hooks+1]={names=type(entry)=='table' and entry or {entry},action=action,kinds={[kind]=true}}
                 end
             end
         end
         local visited={}
+        local function queue(hook,kind,group,pending)
+            if hook.origin and group.kind then
+                assert(not reaches(group.name,hook.origin,{}),
+                    'Recursive contribution dependency: '..hook.origin..' -> '..group.name)
+                dependencies[hook.origin][group.name]=true
+            end
+            -- Scan shared imports once per scope. Nested hooks share this set
+            -- so they can also be reached through a later-discovered section.
+            visited[group]=visited[group] or {}
+            local scope=hook.action._variableScope or 0
+            local kinds=visited[group][scope]
+            if not kinds then
+                kinds={}
+                visited[group][scope]=kinds
+                pending[#pending+1]={name=group.name,group=group,placeholder=hook.action,scope=scope,kinds=kinds}
+            end
+            if kinds[kind] then return false end
+            kinds[kind]=true
+            return true
+        end
         discovering=true
         for round=1,11 do
             local pending={}
-            for _,hook in ipairs(hooks) do
-                for _,name in ipairs(hook.names) do
-                    if groups[name]~=nil then
-                        for _,group in ipairs(selected(groups[name])) do
-                            visited[group]=visited[group] or {}
-                            local scope=hook.action._variableScope or 0
-                            if not visited[group][scope] then
-                                visited[group][scope]=true
-                                pending[#pending+1]={name=name,group=group,placeholder=hook.action,scope=scope}
+            local changed
+            repeat
+                changed=false
+                for _,hook in ipairs(hooks) do
+                    for kind in pairs(hook.kinds) do
+                        for _,name in ipairs(hook.names) do
+                            local matches=resolve(kind,name)
+                            if matches then
+                                for _,group in ipairs(matches) do
+                                    if queue(hook,kind,group,pending) then changed=true end
+                                end
+                                break
                             end
                         end
-                        break
                     end
                 end
-            end
+            until not changed
             if #pending==0 then discovering=false;return end
             assert(round<=10,'Maximum contribution discovery depth exceeded')
             table.sort(pending,function(a,b)
@@ -328,6 +388,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
                 local parent=bindProvider(item.group,item.placeholder)
                 parent._contributionPath=values.copy(parent._contributionPath or {})
                 parent._contributionPath[#parent._contributionPath+1]=item.name
+                discoveryKinds=item.kinds
                 visit(item.group.actions,parent,item.group.source)
             end
         end
@@ -340,7 +401,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
         for _, kind in ipairs(types) do
             local position = 0
             for _, action in ipairs(container[kind] or {}) do
-                for _, entry in ipairs(slots.names(action)) do
+                for _, entry in ipairs(slots.names(action,contributionWhen)) do
                     local names = type(entry) == 'table' and entry or {entry}
                     for _, name in ipairs(names) do
                         local sections = container._availableSlots[name] or {}
@@ -353,23 +414,24 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
                 end
             end
         end
-        for name, group in pairs(groups) do groups[name]=selected(group) end
         for _, kind in ipairs(types) do
             local output = {}
             for _, placeholder in ipairs(container[kind]) do
                 if placeholder.slot == nil and placeholder.slots == nil then
                     output[#output+1] = placeholder
                 else
-                    for _, entry in ipairs(slots.names(placeholder)) do
-                    local name
+                    for _, entry in ipairs(slots.names(placeholder,contributionWhen)) do
+                    local matches
                     local alternatives = type(entry) == 'table' and entry or {entry}
                     for _, alternative in ipairs(alternatives) do
                         -- Unselected fallbacks are intentional, not unmatched slots.
                         used[alternative] = true
-                        if not name and groups[alternative] ~= nil then name = alternative end
+                        local key=qualified(kind,alternative)
+                        if key then used[key]=true end
+                        matches=matches or resolve(kind,alternative)
                     end
                     local contributed = {}
-                    for _, group in ipairs((name and groups[name]) or {}) do
+                    for _, group in ipairs(matches or {}) do
                         local parent=bindProvider(group,placeholder)
                         local inherited=parent._inheritedPreconditions
                         for _, definition in ipairs(group.actions) do
@@ -405,7 +467,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
         local names = {}
         for name, group in pairs(groups) do
             if not used[name] then
-                for _, contribution in ipairs(group) do
+                for _, contribution in ipairs(selected(group)) do
                     local satisfied = false
                     for _, alias in ipairs(contribution.requiredAliases or {}) do
                         if used[alias] then satisfied = true; break end
