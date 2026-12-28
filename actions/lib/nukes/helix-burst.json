@@ -1,0 +1,34 @@
+{
+  "vars": {
+    "^helix_burst": {
+      "disabled": false,
+      "prefer_weather": true,
+      "allow_tier_down": false,
+      "force_tier_down": false,
+      "overwrite": false,
+      "retry_unbursted_below": 0,
+      "use_ebullience": true,
+      "max_skillchain_age": 3,
+      "ebullience_max_skillchain_age": 1,
+      "min_mpp": 30,
+      "min_target_hpp": 40,
+      "min_party_hpp": 80,
+      "debug_timing": false
+    }
+  },
+  "actions": [
+    {
+      "when": [
+        "not vars.helix_burst.disabled and bt and bt.distance < 20",
+        "bt.hpp >= vars.helix_burst.min_target_hpp and me.mpp >= vars.helix_burst.min_mpp",
+        "not hasBuff('Immanence') and skillchaining(vars.helix_burst.skillchains)",
+        "skillchain_age <= vars.helix_burst.max_skillchain_age",
+        "not (isPrimaryHealer() or (vars.setup and vars.setup.use_main_cure)) or partyCount('is_participant and hpp and hpp < ' .. vars.helix_burst.min_party_hpp) == 0",
+        "selectHelixBurst(vars.helix_burst)"
+      ],
+      "commands": ["castHelixBurst(vars.helix_burst)"],
+      "frequency": 1,
+      "delay": 0
+    }
+  ]
+}

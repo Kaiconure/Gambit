@@ -65,6 +65,7 @@ function preconditions.library(action,document,path)
         path..': implicit_role must be a boolean')
     if roles[group] and document.implicit_role~=false then
         append(parent,roles[group],path..' (implicit role)')
+        parent._inheritedPreconditions[#parent._inheritedPreconditions].role=group
     end
     append(parent,document.precondition,path)
     return parent

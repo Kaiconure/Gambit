@@ -858,7 +858,7 @@ local function loadActionImports(playerName, actions, player, sourceFile)
             return actionSlots.priority(source, precedence, playerName, player.main_job)
         end, writeWarning, function(selectors)
             return targetSelectors.matchesPlayer(player, selectors, loadingLeader)
-        end, sourceFile or '(entry point)')
+        end, sourceFile or '(entry point)',false,player)
         actions._slots.collect(actions, sourceFile or '(entry point)')
         actions.contributions = nil
         local initialVars = actions.vars

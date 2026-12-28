@@ -1,5 +1,43 @@
 # Gambit command reference
 
+## Smart storage
+
+`//gbt store beitetsu` moves all unlocked copies from Inventory and sorts each
+destination to consolidate stacks. For example, moving 4 Beitetsu to a Sack
+holding 37 leaves one stack of 41. Display names and full names match
+case-insensitively. Use `*` for zero or more characters anywhere in the name.
+Without `*`, the name must match exactly.
+
+Put all switches before the item name. Once the name begins, Gambit treats
+everything that follows as part of the name, including tokens like `-preview`.
+Quotes are optional for multi-word names.
+
+- `//gbt store -mh -preview mog pell*` previews matching items in Mog House storage.
+- `//gbt store -preview abdhaljs*` lists matching Inventory items and destinations.
+- `//gbt store abdhaljs*` stores every matching item, including Dust and Thread.
+- `//gbt store -keep 12 * crystal` reserves 12 of each matching item type.
+
+Matches share a single plan in Inventory order. Earlier matches reserve space
+and influence equipment grouping for later ones. A bare `*` matches everything
+in Inventory, so preview broad patterns first.
+
+- `//gbt store -preview beitetsu` shows destinations and totals without moving anything.
+- `//gbt store -keep 10 beitetsu` leaves at least 10 in Inventory.
+- `//gbt store Amini Gapette +3` uses enabled wardrobes. Matching ignores
+  upgrade suffixes for destination selection only.
+- `//gbt store -mh beitetsu` uses only Safe, Safe 2, Storage and Locker inside
+  the Mog House, including for equipment.
+- `-bag sack`, `-bag wardrobe2` or `-mh -bag safe2` restricts the selection
+  to a single bag in the eligible group.
+
+Ordinary items go to Satchel, Sack or Case. Gambit prefers partial stacks,
+then identical items, other upgrade tiers of the same piece, and likely armor
+set matches based on name, jobs and level. Free slots break ties. A bag needs
+one empty slot to receive items before sorting. If space runs out, excess
+stays in Inventory. Wait for confirmation before issuing another store command.
+
+## Other commands
+
 `gbt events sg` saves equipped gear and, on BLU or /BLU, current Blue Magic
 assignments. Use `gbt blu save` for spells alone. `gbt blu status` lists spells,
 points and slots. `gbt blu check` previews the loaded list and `gbt blu apply`

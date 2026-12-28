@@ -100,9 +100,13 @@ function guard.eligible(action,context,results)
             context.action=condition
             local ok,value=guard.evaluate(action,context,condition.fn,condition.stage,condition.expression)
             context.action=previous
-            allowed=ok and not not value
+            -- Audience gates share a state index. Each branch accepts its own
+            -- subset, so cache the index before checking membership.
+            if condition.audience then allowed=ok and value
+            else allowed=ok and not not value end
             if results then results[condition.key]=allowed end
         end
+        if condition.audience then allowed=condition.audience[allowed] end
         if not allowed then return false end
     end
     return true

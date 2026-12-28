@@ -318,13 +318,14 @@ For shared files targeting a common hook on selected jobs:
 }
 ```
 
-`for` controls which jobs receive the contribution and, by default, which jobs
-require the slot. An explicit `required_for` narrows or overrides that warning
-audience, but only among characters selected by `for`.
+`for` controls participation, including replacements and fallbacks.
+`nuker` and `healer` follow SCH Arts, and `leader` follows party leadership.
+A `precondition` only gates execution. Use `required_for` to adjust load-time
+warnings. See [conditional replacements](action-slots.md#conditional-replacements).
 
 Contribution names prefixed with `^` are defaults. A slot placeholder containing
 a nested array is a different mechanism: ordered alternative names, selecting
-the first declared contribution. See the detailed slot reference before editing
+the first name with a participating contribution. See the detailed slot reference before editing
 entrypoint placeholders. Contributions can import libraries that define further
 contributions to existing slots, including earlier setup slots. Self-references,
 indirect contribution cycles, and recursive file imports are rejected.
@@ -483,6 +484,41 @@ healer eligibility. Dark enables Aspir, magic bursts and normal nukes.
 The burst and nuke slots stay off while this character is the primary healer
 or forced to use main cures. Configure `black_magic_burst` and
 `black_magic_nuke` in the same common file to change tiers or frequency.
+
+### Testing Helix bursts in battle/ep
+
+The base SCH entry has an empty `helix-burst` slot ahead of conventional
+bursts. Only `battle/ep` opts in to `nukes/helix-burst`. Its SCH prepares
+Dark Arts and Addendum: Black in battle zones, keeps Firestorm on herself,
+and gives Aurorastorm to `primary_healer`. The self assignment wins if SCH
+is also the primary healer. Changing the healer affects future Storm casts.
+
+The four-part Light route offers Fire bursts on Fusion and both Light steps.
+The EP profile also accepts Liquefaction when you switch routes.
+The import prefers a matching Storm, then matching zone weather, then the
+highest ready tier among compatible elements. Ties follow the skillchain's
+element order. A SCH who only knows Pyrohelix will use it immediately.
+Learning Pyrohelix II upgrades that choice automatically. Set
+`helix_burst.allow_tier_down` to `true` to allow Tier I when a learned II
+is temporarily unavailable.
+
+The trial checks the first three seconds of each closure, with at least
+30% MP and 40% target HP. Ebullience is attempted in Dark Arts during
+the first second if available. Immanence blocks the attempt. A primary
+healer or forced main healer also waits for participants to reach 80% HP.
+An active Helix normally leaves the window open for conventional Dark Arts
+bursts. EP sets `helix_burst.retry_unbursted_below` to `9999`. If the SCH's
+own Helix landed without a magic burst for less than that much initial damage,
+she can retry the same spell on a later compatible closure once its recast
+is ready. The normal HP, MP and timing checks still apply. A confirmed burst,
+another caster's effect or an unknown result stays protected. Set the threshold
+to `0` (the library default) to disable retries. Keep `overwrite` false for
+these protections. Tracking relies on observed messages and estimated duration.
+
+Use `//gbt varget helix_burst` to inspect the loaded settings. Set
+`helix_burst.debug_timing` to `false` to silence timing reports or
+`helix_burst.disabled` to `true` to pause this import. The attempt log
+records spell selection. Check the actual combat message for a magic burst.
 
 ## Configure positioning and camp behavior
 
@@ -738,7 +774,7 @@ Copy the pattern, not encounter-specific coordinates, restrictions, or target
 names. Merge new variables into the existing `vars` object and append contribution
 entries to the existing ordered `contributions` array instead of duplicating
 either top-level key. Every contribution entry requires `slot` and `actions`;
-an optional `for` array filters it at load time. Repeated slot entries are allowed.
+an optional `for` array selects its audience. Repeated slot entries are allowed.
 
 In particular, `xp/cleave` currently inherits `base` directly, not `xp`. Its
 physical nesting does not mean it receives XP's camp or chain contributions.
