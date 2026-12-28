@@ -1,6 +1,6 @@
 local profiling=require('./lib/load-profile')
 profiling.begin('startup modules')
-__version = '1.0.12.0'
+__version = '1.0.13.0'
 __name = 'Gambit'
 __shortName = 'gbt'
 __author = '@Kaiconure'
@@ -1263,7 +1263,14 @@ local function reaction_statusAddition(action, actor, target, reaction, param, b
     local buff = buffId and resources.buffs[buffId]
     if not buff then return end
 
+    local helix
     if category==4 then
+        -- Helix reports spell damage rather than a status application.
+        -- Never mistake its damage amount for a resisted status ID.
+        if buffId==186 and (message==2 or message==252) and param>0 then
+            reaction=0
+            helix={spell=action.name,damage=param,burst=message==252,time=os.clock()}
+        end
         if message==114 or message==86 then return end
         if resistedSpell[message] then
             -- A resisted refresh does not disprove a stronger existing buff.
@@ -1337,7 +1344,8 @@ local function reaction_statusAddition(action, actor, target, reaction, param, b
             true,
             action.duration or ((target.spawn_type ~= SPAWN_TYPE_TRUST or actor.id ~= me.id) and 60 or nil),
             actor.id == me.id,
-            actor
+            actor,
+            helix
         )
 
         -- writeJsonToFile('data/add-status/%d_%s_%s_on_%s.json':format(

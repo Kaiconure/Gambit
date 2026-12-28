@@ -8157,6 +8157,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     require('./lib/bard-context').attach(context)
     require('./lib/runes').attach(context)
     require('./lib/storms').attach(context)
+    require('./lib/helix-burst').attach(context,actionStateManager)
     if globals.blue_magic then context.blueMagic=globals.blue_magic.helpers end
 
     return context

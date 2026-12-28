@@ -923,3 +923,112 @@ do
  end
 end
 print('PASS: role, file, contribution and import conditions once per pass, child scope isolation and opt-out')
+
+-- Reuse the same flattened layout while Arts and party leadership change.
+do
+ local base='./settings/namespaces/base/actions/lib/common/common.json'
+ local role='./settings/namespaces/child/actions/lib/common/(nukers).json'
+ local child='./settings/namespaces/child/actions/lib/common/common.json'
+ env.settingsPaths.commonFiles=function()return {base,role,child}end
+ local function rule(name,command,targets,condition)
+    return {slot=name,['for']=targets,precondition=condition,actions=command and {{commands={command}}} or {}}
+ end
+ documents[base]={contributions={
+    rule('buffs','base'), rule('file','original'),rule('clear','inherited'),
+    rule('^fallback','default'),rule('second','second'),rule('all','old'),
+    rule('^empty','never'),rule('^ordinary','preserved'),rule('nested','base-nested'),
+ }}
+ documents[role]={contributions={rule('!file','role')}}
+ local provider='./settings/namespaces/child/actions/lib/role-provider.json'
+ documents[provider]={contributions={rule('!nested','nested')},
+    actions={{commands={'one'}},{commands={'two'}}}}
+ documents[child]={contributions={
+    rule('!battle.buffs','burst',{'nuker','~RDM'},'ready()'),
+    rule('!clear',nil,{'NUKERS'}),
+    rule('fallback','heal',{'healers'}),
+    rule('first','first',{'leader','~nuker'}),
+    rule('!all'),rule('!all','only',{'nuker'}),
+    rule('!empty',nil,{'SCH'}),rule('!ordinary','off',nil,'false'),
+    rule('combo','combo',{'leader','healer','~nukers'}),
+    {slot='provider',['for']={'nukers'},actions={{import=provider}}},
+    {slot='impossible',['for']={'nuker','~SCH'},actions={{import='filtered-cycle'}}}
+ }}
+ local sch={main_job='SCH',name='Tester',main_job_level=99}
+ local function build()
+    local layout={battle={{slots={'buffs','file','clear','fallback',{'first','second'},
+        'all','empty','ordinary','combo','nested','provider'}}},idle={{slot='buffs'}}}
+    warnings={}
+    load('Tester',layout,sch,'entry')
+    assert(#warnings==0 and not layout.vars.must_not_load,table.concat(warnings,','))
+    for _,area in ipairs({'battle','idle'}) do
+        for _,action in ipairs(layout[area]) do assert(preconditions.compile(action,guard)) end
+    end
+    return layout
+ end
+ local layout=build()
+ local ready,checks=true,0
+ local ctx={me=sch,isNuker=function()checks=checks+1;return realSelectors.isNuker(sch)end,
+    isHealer=function()return realSelectors.isHealer(sch)end,ready=function()return ready end}
+ local function check(buff,leader,expected)
+    sch.buffs={buff}
+    sch.is_party_leader=leader
+    checks=0
+    local cache,commands={},{}
+    for _,action in ipairs(layout.battle) do
+        if guard.eligible(action,ctx,cache) then commands[#commands+1]=action.commands[1] end
+    end
+    assert(table.concat(commands,',')==expected,table.concat(commands,','))
+    assert(checks==1,'All dynamic contributions must share one role observation per pass')
+    assert(#layout.idle==1 and layout.idle[1].commands[1]=='base' and guard.eligible(layout.idle[1],ctx,{}))
+ end
+ check(nil,false,'base,original,inherited,default,second,base-nested')
+ check(358,false,'base,original,inherited,heal,second,combo,base-nested')
+ check(401,true,'base,original,inherited,heal,first,combo,base-nested')
+ check(359,true,'burst,role,default,second,only,nested,one,two')
+ ready=false
+ check(402,false,'role,default,second,only,nested,one,two')
+ check(nil,true,'base,original,inherited,default,first,combo,base-nested')
+ documents[role].implicit_role=false
+ layout=build()
+ check(358,false,'base,role,inherited,heal,second,combo,base-nested')
+ -- The same metadata import may be reachable from overlapping audiences.
+ documents[child].contributions={
+    {slot='one',['for']={'nuker'},actions={{import=provider}}},
+    {slot='two',['for']={'leader'},actions={{import=provider}}},
+ }
+ documents[role]={}
+ documents[base]={contributions={rule('nested','base-nested')}}
+ layout={battle={{slots={'one','two','nested'}}}}
+ load('Tester',layout,sch,'entry')
+ for _,action in ipairs(layout.battle) do assert(preconditions.compile(action,guard)) end
+ for _,test in ipairs({{358,false,'base-nested'},{358,true,'nested'},{359,true,'nested'},{359,false,'nested'}}) do
+    sch.buffs,sch.is_party_leader={test[1]},test[2]
+    local found,cache={},{}
+    for _,action in ipairs(layout.battle) do
+        local name=action.commands[1]
+        if name:find('nested') and guard.eligible(action,ctx,cache) then found[#found+1]=name end
+    end
+    assert(#found==1 and found[1]==test[3],table.concat(found,','))
+ end
+ -- Leadership is live even on jobs with fixed roles. RDM is always both
+ -- healer and nuker, and the exclusion must still discard the cyclic import.
+ documents[child]={contributions={
+    rule('!nested','lead',{'leader'}),
+    rule('support','heal',{'healer'}),rule('support','burst',{'nuker'}),
+    {slot='nested',['for']={'nuker','~rdm'},actions={{import='filtered-cycle'}}},
+ }}
+ layout={battle={{slots={'nested','support'}}}}
+ load('Tester',layout,player,'entry')
+ assert(#layout.battle==4 and not layout.vars.must_not_load)
+ for _,action in ipairs(layout.battle) do assert(preconditions.compile(action,guard)) end
+ for _,leader in ipairs({false,true}) do
+    local cache,commands={},{}
+    for _,action in ipairs(layout.battle) do
+        if guard.eligible(action,{me={is_party_leader=leader}},cache) then
+            commands[#commands+1]=action.commands[1]
+        end
+    end
+    assert(table.concat(commands,',')==(leader and 'lead,heal,burst' or 'base-nested,heal,burst'))
+ end
+end
+print('PASS: live Arts and leadership, role files, nested providers, conditional replacements and alternatives')

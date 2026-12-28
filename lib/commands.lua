@@ -1,4 +1,7 @@
 local handlers = {}
+handlers['store'] = function(args)
+    require('./lib/store').run(args, windower.ffxi, resources, writeMessage, coroutine.schedule)
+end
 handlers['songs'] = function()
     local songs = require('./lib/bard-songs')
     for _, line in ipairs(songs.lines(windower.ffxi.get_party() or {})) do

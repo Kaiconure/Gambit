@@ -27,7 +27,7 @@ local function slotNames(entry)
     return table.concat(entry.slots, ',')
 end
 
-function M.read(definitions,matches,warn,supportsWhen)
+function M.read(definitions,matches,warn,supportsWhen,resolveAudience)
     if definitions==nil then return {} end
     assert(type(definitions)=='table','contributions must be an array or legacy object')
     local ordered=definitions[1]~=nil
@@ -70,8 +70,15 @@ function M.read(definitions,matches,warn,supportsWhen)
         assert(entry.optional==nil or type(entry.optional)=='boolean','Contribution optional must be boolean')
         if entry.required_for~=nil then selectors(entry.required_for,'Contribution required_for') end
         if entry['for']~=nil then selectors(entry['for'],'Contribution for') end
-        if entry['for']==nil or (matches and matches(entry['for'])) then
-            result[#result+1]={slot=names,actions=entry.actions,['for']=entry['for'],
+        local audience,selected
+        if resolveAudience then
+            audience=resolveAudience(entry['for'])
+            selected=audience~=false
+        else
+            selected=entry['for']==nil or (matches and matches(entry['for']))
+        end
+        if selected then
+            result[#result+1]={slot=names,actions=entry.actions,['for']=entry['for'],audience=audience,
                 optional=entry.optional,required_for=entry.required_for,
                 when=supportsWhen and entry.when or nil,
                 precondition=not supportsWhen and entry.precondition or nil}

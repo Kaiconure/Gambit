@@ -49,6 +49,23 @@ local function apply(target,status,actor)
     state:setMobBuff(target,status,true,300,false,actor or mob)
 end
 local function has(target,id) return find(state:getBuffsForEntity(target,player),id) end
+res.buffs[186]={id=186,name='Helix'}
+res.spells[281]={id=281,status=186,duration=230,name='Pyrohelix'}
+act(player,4,281,mob,85,0,1)
+assert(not has(mob,186))
+act(player,4,281,mob,2,480,1)
+local observed=state:getBuffInfoForMob(mob).details[186]
+assert(observed.byMe and observed.helix.burst==false and observed.helix.damage==480)
+assert(observed.helix.spell=='Pyrohelix' and observed.helix.time==now)
+act(player,4,281,mob,252,2350,1)
+assert(has(mob,186))
+observed=state:getBuffInfoForMob(mob).details[186]
+assert(observed.helix.burst and observed.helix.damage==2350)
+act(player,4,281,mob,85,0,1)
+assert(state:getBuffInfoForMob(mob).details[186].helix.burst)
+now=231
+assert(not has(mob,186))
+now=0
 for _,id in ipairs({3,4,9,13,15,40}) do apply(trust,id,id==40 and player or mob) end
 act(player,4,14,trust,75,0,1)
 assert(not has(trust,3) and has(trust,4) and has(trust,13))

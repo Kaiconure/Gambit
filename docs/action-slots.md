@@ -115,7 +115,7 @@ checks in commands so an initially false condition does not defer the reset unti
 after another action changes state. A fallback action follows normal actions but
 is not guaranteed to run if higher-priority actions keep consuming opportunities.
 
-## Ordered contributions and load-time filters
+## Ordered contributions and selectors
 
 `contributions` is an ordered array of objects. Every entry requires either
 `slot` or `slots`, plus an `actions` array. Use `"slots": ["idle-priority", "mounted-priority"]`
@@ -130,14 +130,59 @@ during compilation. Other unknown entry fields produce source-qualified warnings
 and are ignored rather than preventing the namespace from loading. Known fields
 and their values remain strictly validated.
 
-An optional `for` selector array filters entries for the character loading the
-configuration. It supports the same jobs, groups, names, `leader`, and exclusions
-as other target selectors. Nonmatching entries have no effect: their imports,
-variables, nested definitions, missing-slot warnings, and replacement/fallback
-rules are skipped. An empty `for` list matches nobody; omitting it matches all.
-Use runtime `precondition` for conditions that can change during a fight.
-Unless `required_for` is explicitly supplied, `for` also defines the audience
-for missing-slot warnings.
+The optional `for` array determines who participates in slot selection.
+Any positive selector can match. An exclusion such as `~RDM` wins over every
+positive match. An empty list matches nobody. Omitting `for` matches everyone
+within the containing file's audience.
+
+Job, subjob, character name and fixed group membership are resolved at load
+time. Impossible branches contribute no imports, variables, nested definitions
+or warnings. Three selectors can change during play.
+
+| Selector | Current match |
+| --- | --- |
+| `nuker` or `nukers` | BLM, BLU, GEO, RDM, or SCH with Dark Arts or Addendum: Black |
+| `healer` or `healers` | WHM, RDM, or SCH with Light Arts or Addendum: White |
+| `leader` | The current party leader |
+
+The loader prepares every branch that can participate. Shared variables and
+macros from these imports are loaded up front. Use `with_vars` for settings
+that belong to one branch. The scheduler checks Arts and leadership once
+per pass and scope. Changes take effect on the next pass without a reload.
+Event contributions and filename selection retain their load-time rules.
+
+### Conditional replacements
+
+This example replaces inherited battle buffs only while the character is a
+nuker other than RDM or BLU.
+
+```json
+{
+  "contributions": [
+    {
+      "slot": "!battle.priority-buffs",
+      "for": ["nuker", "~RDM", "~BLU"],
+      "precondition": ["me.mpp >= 50"],
+      "actions": [{ "import": "buffs/keep-aquaveil" }]
+    }
+  ]
+}
+```
+
+On SCH, switching to Light Arts restores inherited buffs. In Dark Arts the
+replacement stays in force even below 50% MP, when its action cannot run.
+The same rule applies to a replacement with an empty `actions` array.
+
+To clear inherited buffs for everyone and run Aquaveil only for nukers,
+omit `for` and use `"precondition": ["isNuker()"]` on the replacement.
+Alternatively, start with an unconditional empty replacement and follow it
+with role-specific additions in the same ordered list.
+
+The implicit role of a [healer or nuker common file](actions.md#role-based-common-files)
+also controls participation. A file-level or contribution-level `precondition`
+only controls execution. Missing-slot warnings remain load-time checks.
+
+### Job and group examples
 
 ```json
 {
@@ -196,13 +241,13 @@ Without `required_for`, comma-separated warnings retain their existing independe
 behavior. Requirements affect warnings only, not execution; use `for` to select jobs.
 
 Prefix a contribution name with `^` to supply a fallback definition. If any
-ordinary or `!` definition exists for that name, all `^` definitions are ignored,
+ordinary or `!` definition participates for that name, all `^` definitions are ignored,
 even if they are more specific. Explicit empty arrays also suppress defaults.
 Otherwise the closest fallback source is selected using the precedence below;
 equal priorities use first discovery. Repeated fallback entries in that source's
 ordered array combine in declaration order; fallbacks from other files do not.
-Selection is at load time: disabled actions or failing preconditions do not revive
-discarded defaults. An empty selected fallback still counts as present for slot
+Changing roles can restore a fallback. Disabled actions and failing
+preconditions cannot. An empty selected fallback still counts as present for slot
 alternative selection.
 
 For example, `{"slot": "^black-magic-burst", "for": ["BLM"], "actions": [{"import": "nukes/black-magic-burst"}]}`
@@ -266,9 +311,9 @@ An entry may itself be an ordered fallback array:
 ```
 
 The outer list expands sequentially. Each inner list selects the first name with
-registered contributions, then expands all contributions under that name using
-the usual namespace ordering. Selection happens at load time, after collection;
-disabled actions or failing runtime preconditions never trigger fallback.
+participating contributions using the usual namespace ordering. A change in
+Arts or leadership can change which name wins. Disabled actions and failing
+runtime preconditions never trigger fallback.
 An explicitly empty contribution array counts as present and prevents selection
 of later alternatives. It does not erase other contributions under the same name.
 If no alternative exists, or the inner list is empty, nothing is inserted.

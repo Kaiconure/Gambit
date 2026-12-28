@@ -3,6 +3,7 @@ local preconditions = require('./lib/action-preconditions')
 local scopes = require('./lib/variable-scopes')
 local slots = {}
 local contributionEntries = require('./lib/contribution-entries')
+local audience = require('./lib/action-audience')
 local priorityAliases = {highest=-1000, high=-100, normal=0, low=100, lowest=1000}
 local function actionPriority(value)
     if value == nil then return 0 end
@@ -126,7 +127,7 @@ function slots.names(action, eventSlots)
     return result
 end
 
-function slots.new(container, priority, warn, matchesRequired, defaultSource, contributionWhen)
+function slots.new(container, priority, warn, matchesRequired, defaultSource, contributionWhen, player)
     local groups, seen, used = {}, {}, {}
     local selections={}
     local serial = 0
@@ -153,9 +154,12 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
             return
         end
         if discovering then discoveredSources[source]=true end
+        local function resolveAudience(targets)
+            return audience.forPlayer(player,targets,parent)
+        end
         local entries,ordered = contributionEntries.read(document.contributions, matchesRequired,function(message)
             warn((source or defaultSource or '(unknown source)')..': '..message)
-        end,contributionWhen)
+        end,contributionWhen,player and resolveAudience)
         local path=parent and parent._contributionPath
         local origin=path and path[#path]
         if origin then
@@ -171,8 +175,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
             end
         end
         local key = source .. ':' .. tostring(parent and parent._variableScope or 0)..':'..tostring(occurrence or '')
-        if seen[key] then return end
-        seen[key] = true
+        if not audience.claim(seen,key,player,parent,entries) then return end
         selections={} -- New providers can change the selection for earlier hooks.
         local declared = {}
         for _,entry in ipairs(entries) do
@@ -221,10 +224,21 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
             groups[name][#groups[name]+1] = {
                 actions=values.copy(actions), parent=provider, name=name, kind=kind,
                 source=source, priority=priority(source), order=#groups[name]+1, replace=replace, fallback=fallback, optional=optional,
-                requiredAliases=requiredAliases, ordered=ordered,
+                requiredAliases=requiredAliases, ordered=ordered, audience=entry.audience,
             }
             end
         end
+    end
+    local function collectInlineProvider(action,source,occurrence)
+        -- The hook supplies ordinary checks and scopes at each occurrence.
+        -- Only its enclosing audience affects selection at other placements.
+        local parent={_contributionPath=action._contributionPath,_inheritedPreconditions={}}
+        for _,condition in ipairs(action._inheritedPreconditions or {}) do
+            if condition.audience or condition.role then
+                table.insert(parent._inheritedPreconditions,condition)
+            end
+        end
+        result.collect({contributions={[action.slot]=action.actions}},source,parent,occurrence)
     end
     local function collectInline(types)
         for _,kind in ipairs(types) do
@@ -234,7 +248,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
                     local source=placeholder._slotSource or defaultSource or placeholder.importedFrom or '(inline slot)'
                     local identity=placeholder.id or placeholder.source or (kind..':'..index)
                     local occurrence='inline-'..identity..':'..tostring(placeholder._variableScope or 0)
-                    result.collect({contributions={[placeholder.slot]=placeholder.actions}},source,nil,occurrence)
+                    collectInlineProvider(placeholder,source,occurrence)
                 end
             end
         end
@@ -243,7 +257,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
         return value.ordered and value.source==first.source and value.priority==first.priority
             and value.kind==first.kind
     end
-    local function selected(group, specific)
+    local function orderedGroups(group, specific)
         if not group and not specific then return nil end
         local result={}
         for _,value in ipairs(group or {}) do result[#result+1]=value end
@@ -253,14 +267,20 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
             if a.kind~=b.kind then return a.kind~=nil end
             return a.order<b.order
         end)
+        return result
+    end
+    local function selected(result,state)
         local explicit=false
-        for _,value in ipairs(result) do if not value.fallback then explicit=true;break end end
+        for _,value in ipairs(result) do
+            if not value.fallback and (not value.audience or value.audience[state]) then explicit=true;break end
+        end
         local filtered={}
         local cutoff
         for _,value in ipairs(result) do
             if cutoff and not sibling(value,cutoff) then break end
             local sameFallback=not explicit and filtered[1] and sibling(value,filtered[1])
-            if (explicit and not value.fallback) or (not explicit and (#filtered==0 or sameFallback)) then
+            if (not value.audience or value.audience[state]) and
+                ((explicit and not value.fallback) or (not explicit and (#filtered==0 or sameFallback))) then
                 filtered[#filtered+1]=value
                 if value.replace then
                     if value.ordered then cutoff=value else break end
@@ -269,12 +289,52 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
         end
         return filtered
     end
-    local function resolve(kind,name)
-        local key=qualified(kind,name)
-        local specific=groups[key]
-        if not specific then key=name end
-        if not selections[key] then selections[key]=selected(groups[name],specific) end
-        return selections[key]
+    -- Keep provider identity stable across discovery rounds and repeated hooks.
+    local function variant(group,states)
+        local gate,key=audience.gate(states,player)
+        if not gate then return group end
+        group.variants=group.variants or {}
+        if not group.variants[key] then
+            group.variants[key]=setmetatable({participation=gate},{__index=group})
+        end
+        return group.variants[key]
+    end
+    -- Select once per possible role/leadership state, then fold identical
+    -- providers back together. Empty providers still claim their alternative.
+    local function resolve(kind,names)
+        local key=kind..'\0'..table.concat(names,'\0')
+        if selections[key] then return selections[key] end
+        local matches,claimed={},{}
+        local dynamic=false
+        for _,name in ipairs(names) do
+            local ordered=orderedGroups(groups[name],groups[qualified(kind,name)])
+            if ordered then
+                for _,group in ipairs(ordered) do
+                    if group.audience then dynamic=true;break end
+                end
+                if not dynamic then
+                    matches=selected(ordered)
+                    break
+                end
+                local active={}
+                for state=1,audience.count do
+                    if not claimed[state] then
+                        for _,group in ipairs(selected(ordered,state)) do
+                            claimed[state]=true
+                            active[group]=active[group] or {}
+                            active[group][state]=true
+                        end
+                    end
+                end
+                for _,group in ipairs(ordered) do
+                    if active[group] then
+                        matches[#matches+1]=variant(group,active[group])
+                    end
+                end
+            end
+        end
+        selections[key]=matches
+        return matches
     end
     -- Discovery walks only selected contribution branches. Register their hooks
     -- before expansion so nested providers can still populate earlier slots.
@@ -296,9 +356,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
                 kinds=fixedKind and {[fixedKind]=true} or discoveryKinds,origin=origin}
         end
         if action.actions~=nil then
-            -- The hook itself supplies conditions/scopes at each occurrence.
-            result.collect({contributions={[action.slot]=action.actions}},source,
-                {_contributionPath=action._contributionPath},'nested-inline-'..occurrence)
+            collectInlineProvider(action,source,'nested-inline-'..occurrence)
         end
     end
     -- A contribution inherits the placeholder's scope and then a private
@@ -315,11 +373,14 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
             return proxy._variableScope
         end
         local inherited=preconditions.collect(placeholder,true)
+        if group.participation then inherited[#inherited+1]=values.copy(group.participation) end
         local conditions=preconditions.collect(parent,true)
         parent._variableScope=cloneScope(parent._variableScope)
         for _,condition in ipairs(conditions) do
             condition.scope=remap[condition.scope] or placeholder._variableScope
-            inherited[#inherited+1]=condition
+            if not (condition.role and player and player.main_job:upper()=='SCH') then
+                inherited[#inherited+1]=condition
+            end
         end
         parent.precondition=nil
         parent._inheritedPreconditions=inherited
@@ -365,14 +426,8 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
                 changed=false
                 for _,hook in ipairs(hooks) do
                     for kind in pairs(hook.kinds) do
-                        for _,name in ipairs(hook.names) do
-                            local matches=resolve(kind,name)
-                            if matches then
-                                for _,group in ipairs(matches) do
-                                    if queue(hook,kind,group,pending) then changed=true end
-                                end
-                                break
-                            end
+                        for _,group in ipairs(resolve(kind,hook.names)) do
+                            if queue(hook,kind,group,pending) then changed=true end
                         end
                     end
                 end
@@ -421,17 +476,15 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
                     output[#output+1] = placeholder
                 else
                     for _, entry in ipairs(slots.names(placeholder,contributionWhen)) do
-                    local matches
                     local alternatives = type(entry) == 'table' and entry or {entry}
                     for _, alternative in ipairs(alternatives) do
                         -- Unselected fallbacks are intentional, not unmatched slots.
                         used[alternative] = true
                         local key=qualified(kind,alternative)
                         if key then used[key]=true end
-                        matches=matches or resolve(kind,alternative)
                     end
                     local contributed = {}
-                    for _, group in ipairs(matches or {}) do
+                    for _, group in ipairs(resolve(kind,alternatives)) do
                         local parent=bindProvider(group,placeholder)
                         local inherited=parent._inheritedPreconditions
                         for _, definition in ipairs(group.actions) do
@@ -467,7 +520,7 @@ function slots.new(container, priority, warn, matchesRequired, defaultSource, co
         local names = {}
         for name, group in pairs(groups) do
             if not used[name] then
-                for _, contribution in ipairs(selected(group)) do
+                for _, contribution in ipairs(resolve('',{name})) do
                     local satisfied = false
                     for _, alias in ipairs(contribution.requiredAliases or {}) do
                         if used[alias] then satisfied = true; break end

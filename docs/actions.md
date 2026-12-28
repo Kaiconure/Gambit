@@ -43,6 +43,17 @@ Spell timing Fire III (ms) | prep 20 | setup 30 | events 30 | gear 400 (swaps 1)
 
 A dash means the measurement was unavailable. If no cast start was observed, the line includes the outcome. Spells skipped before submission produce no timing line.
 
+### Choosing a Helix burst tier
+
+For fast skillchains, set `"force_tier_down": true` in `vars.helix_burst`. The
+`nukes/helix-burst` import then considers only Tier I spells across all eligible
+elements. If none are ready, it skips the Helix burst. This takes precedence
+over `allow_tier_down`.
+
+Both flags default to `false`. For each element, Gambit uses Tier II if learned
+and Tier I otherwise. Set `"allow_tier_down": true` to also permit Tier I when
+a learned Tier II is unavailable, such as during recast.
+
 ## The Basics
 
 ### Library imports versus in-place actions
@@ -99,10 +110,11 @@ and add a second check just for the nuke contribution.
 }
 ```
 
-Preconditions control execution. Variables and macros still load, and slot
-replacement and fallback selection still happen at load time. A failed check
-does not restore a replaced contribution. Explicit `loading` steps ignore
-file and contribution checks and retain existing caller import checks.
+Preconditions control execution. Variables and macros still load. A failed
+precondition leaves replacements in force. Changes to a contribution's
+`for` match can restore inherited actions or select a fallback. Explicit
+`loading` steps ignore file and contribution preconditions and retain
+existing caller import checks.
 Entries in `functions` retain their own conditions. Processed action output
 lists inherited expressions and sources in `_inheritedPreconditions`.
 
@@ -113,6 +125,11 @@ Gambit loads matching job groups as usual. It automatically applies
 `isNuker()` to those from `lib/common/(nukers).json`. Singular filenames
 work too. The checks follow nested imports and contributions. An independent
 import of the same action from a job file remains independent.
+
+For [action contributions](action-slots.md#conditional-replacements) the
+implicit role also determines whether a replacement participates. For example,
+an empty replacement in `(nukers).json` stops suppressing inherited actions
+when SCH leaves Dark Arts. An explicit `precondition` only gates execution.
 
 Set `"implicit_role": false` at the top of a common file to skip its automatic
 check. Explicit preconditions still apply. Other groups, inverse filenames,

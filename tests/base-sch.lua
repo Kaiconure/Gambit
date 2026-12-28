@@ -150,4 +150,22 @@ knownStorms['Voidstorm II'].recast=10
 assert(not cast(182))
 assert(cast()=='Thunderstorm II' and env.member==target)
 config.disabled=true;assert(not cast())
+env.vars.keep_storm={assignments={
+    {element='Fire',targets={'me'}},
+    {element='Light',targets={'primary_healer'}},
+    {element='Fire',targets={'primary_tank','melee','fighters'}}
+}}
+knownStorms.Firestorm={name='Firestorm',status=178}
+resources.buffs[178]={id=178}
+env.p1={id=11,name='Rose',main_job='RDM',is_participant=true,buffs={}}
+env.p2=nil
+assert(cast(359)=='Firestorm' and env.member==target)
+assert(cast(178)=='Aurorastorm II' and env.member==env.p1)
+env.p2={id=12,name='White',main_job='WHM',is_participant=true,buffs={}}
+assert(cast(178)=='Aurorastorm II' and env.member==env.p2)
+selectors.setPrimaryHealer(env.p1)
+assert(cast(178)=='Aurorastorm II' and env.member==env.p1)
+env.p1.buffs={184}
+assert(not cast(178))
+selectors.setPrimaryHealer(false)
 print('PASS: SCH Arts, Addenda, offensive gates, spell access, charges and storms')

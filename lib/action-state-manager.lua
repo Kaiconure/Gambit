@@ -962,11 +962,13 @@ state_manager.validateBuffsForMob = function (self, id)
                 local expiration = obj.expirations and obj.expirations[buffId]
                 -- A missed wear-off should not suppress crowd control indefinitely.
                 local control = buffId==2 or buffId==19 or buffId==193 or buffId==7 or buffId==28 or buffId==10
-                if (useTimer or not byMe or control)
+                -- Also expire our own Helix if its wear-off message was missed.
+                if (useTimer or not byMe or control or buffId==186)
                     and ((expiration and expiration <= now) or (not expiration and not byMe)) then
                     obj.byMe[buffId] = nil
                     if obj.actors then obj.actors[buffId] = nil end
                     if obj.expirations then obj.expirations[buffId] = nil end
+                    if buffId==186 then obj.helix=nil end
                     table.remove(obj.buffs, index)
                 end
             end
@@ -1002,7 +1004,7 @@ state_manager.removeBuffsForMob = function(self, id)
 end
 
 -- Set the buff state of a trust
-state_manager.setMobBuff = function(self, mob, buffId, activate, timer, byMe, actor)
+state_manager.setMobBuff = function(self, mob, buffId, activate, timer, byMe, actor, helix)
     if not activate and mob.spawn_type == SPAWN_TYPE_TRUST then
         require('./lib/bard-songs').removeTrustEffect(mob.id,buffId,os.time())
     end
@@ -1039,6 +1041,7 @@ state_manager.setMobBuff = function(self, mob, buffId, activate, timer, byMe, ac
             if obj.byMe then obj.byMe[buffId] = nil end
             if obj.actors then obj.actors[buffId] = nil end
             if obj.expirations then obj.expirations[buffId] = nil end
+            if buffId==186 then obj.helix=nil end
 
             return
         end
@@ -1064,6 +1067,7 @@ state_manager.setMobBuff = function(self, mob, buffId, activate, timer, byMe, ac
 
     obj.byMe[buffId] = byMe
     obj.actors[buffId] = actor
+    if buffId==186 then obj.helix=helix end
     obj.buffs[location] = buffId
     
     obj.expirations = obj.expirations or {}
@@ -1173,7 +1177,8 @@ state_manager.getBuffInfoForMob = function(self, id)
                         expiry = expiration,
                         timer = (expiration and expiration - now) or nil,
                         actor = actor,
-                        byMe = byMe
+                        byMe = byMe,
+                        helix = buffId==186 and root.helix or nil
                     }
                 end
             end
