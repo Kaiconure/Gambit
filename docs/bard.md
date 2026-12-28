@@ -64,6 +64,11 @@ then fills missing area songs on unassigned members if catch-up is enabled.
 
 ## Enemy songs and Magic Finale
 
+Enemy songs start from the first resolved `enemy_songs` entry on each new
+battle target, even when you stay engaged. Put `best:LightningThrenody` first
+to try it before Elegy and Requiem. The rotation advances on subsequent checks
+against the same enemy. Party songs and Pianissimo keep their own rotations.
+
 This example adds Carnage Elegy and Foe Requiem VII to the Bard's enemy songs.
 
 ```json

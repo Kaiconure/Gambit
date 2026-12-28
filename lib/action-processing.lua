@@ -700,6 +700,20 @@ local function getNextBattleAction(context)
 
     actionStateManager:setActionType(context.actionType)
 
+    -- Contexts are built before setActionType advances the battle counter.
+    -- Track each section separately because idle and idle_battle can alternate
+    -- with different targets. Observe switches even when a higher action wins.
+    local manager = actionStateManager
+    manager.targetScopes = manager.targetScopes or {}
+    local previous = manager.targetScopes[context.actionType]
+    local battle = manager.actionTransitionCounter
+    local id = context.bt and context.bt.id
+    if not previous or previous.battle ~= battle or previous.id ~= id then
+        previous = {battle=battle, id=id, revision=previous and previous.revision+1 or 1}
+        manager.targetScopes[context.actionType] = previous
+    end
+    context.scopes.target = previous.revision
+
     -- Do not proceed further if actions are not enabled
     if not globals.actionsEnabled then
         return nil
@@ -727,7 +741,7 @@ local function getNextBattleAction(context)
                 -- this action rather than the previously inspected action.
                 context.action = action
                 local variableReady = variableActionScope.ready(action,variableActionScope.capture(action,context))
-                if action.scope == 'battle' or action.scope == 'zone' then
+                if action.scope == 'battle' or action.scope == 'zone' or action.scope == 'target' then
                     --
                     -- Handle execution scoping. This is updated only when the action conditions are met.
                     local last_scope = action.scopes.execution[action.scope]
@@ -786,6 +800,7 @@ local function getNextBattleAction(context)
 
                     -- Save the iteration scope. This is done anytime the action is evaluated.
                     action.scopes.iteration.battle  = context.scopes.battle
+                    action.scopes.iteration.target  = context.scopes.target
                     action.scopes.iteration.zone   = context.scopes.zone
                     
                     -- Reload the enumerator data
@@ -827,6 +842,7 @@ local function getNextBattleAction(context)
                         -- Save the execution scope. This is done anytime the action is triggered, or if it uses a miss_frequency
                         -- value as that controls execution scheduling.
                         action.scopes.execution.battle  = context.scopes.battle
+                        action.scopes.execution.target  = context.scopes.target
                         action.scopes.execution.zone   = context.scopes.zone
 
                         return action
@@ -839,6 +855,7 @@ local function getNextBattleAction(context)
                             -- Save the execution scope. This is done anytime the action is triggered, or if it uses a miss_frequency
                             -- value as that controls execution scheduling.
                             action.scopes.execution.battle  = context.scopes.battle
+                            action.scopes.execution.target  = context.scopes.target
                             action.scopes.execution.zone   = context.scopes.zone
                         end
                     end
@@ -914,7 +931,7 @@ local function doNextActionCycle(time, player, party)
     local mob = globals.target:mob()
     local mobTime = globals.target:runtime()
     local mobDistance = mob and math.sqrt(mob.distance) or 0
-    local battleScope = actionStateManager.actionTransitionCounter --globals.target:scopeId()
+    local battleScope = actionStateManager.actionTransitionCounter
     local actionsExecuted = false
     local restingActionsExecuted = false
     local idleActionsExecuted = false

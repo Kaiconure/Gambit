@@ -106,6 +106,8 @@
         "canUseSpell(enemy_songs[indices['enemy_song_' .. #enemy_songs]]) and not hasEffectOf(bt, spell)"
       ],
       "commands": ["useSpell(bt)"],
+      "scope": "target",
+      "scoped_enumerators": true,
       "frequency": 5
     }
   ]

@@ -275,7 +275,8 @@ branch can also use an object with `command_lua` and/or `commands`.
 
 - **import** - *Optional* This allows you to pull in externally defined actions. Those actions will be inserted in place of the importing action. An **import** directive causes all other action properties to be ignored, with the exception of **disable** (which will cause the import to be skipped).
 
-- **scope** - *Optional* This allows you to control how the `frequency` value is evaluated. By default, the global scope is used and frequency is applied literally. However, if you specify a scope if `battle`, then frequency tracking is cleared once you become disengaged. For example, if you specify a frequency of 30 without a scope, the action will have no chance of executing until 30 seconds has elapsed; however, with a scope of `battle` the action *could* execute sooner if you acquire a new target. A scope of `battle` with a frequency of `infinite` allows you to specify once-per-battle actions.
+- **scope** (optional) controls when frequency and miss timers reset. By default they run globally. Use `zone` for zone changes, `battle` for action mode transitions, or `target` for both battle transitions and changes to the current battle target (`bt.id`). Switching A → B → A while engaged starts a fresh target scope each time. Refreshing the same enemy or moving the cursor leaves it intact.
+- **scoped_enumerators** (optional) resets an action's iterators on a `zone`, `battle`, or `target` scope change when set to `true`. Otherwise the rotation continues from its previous position.
 
 - **scope_variable** - Required with `"scope": "variable"`. A variable path or a
   non-empty array of paths, using `getVar` path syntax (optional `vars.` prefix).
