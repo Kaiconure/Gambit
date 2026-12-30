@@ -54,6 +54,20 @@ Both flags default to `false`. For each element, Gambit uses Tier II if learned
 and Tier I otherwise. Set `"allow_tier_down": true` to also permit Tier I when
 a learned Tier II is unavailable, such as during recast.
 
+### Dragoon wyvern maintenance
+
+Import `{"import": "gambit:buffs/keep-wyvern"}` in idle and battle actions.
+The import runs for main-job DRG in pet-friendly zones. Set
+`vars.keep_wyvern.disabled` to `true` to suspend all maintenance.
+
+| Ability in priority order | Stock behavior | Setting in `vars.keep_wyvern` |
+| --- | --- | --- |
+| Call Wyvern | Summon when no pet is present | Enabled with the import |
+| Restoring Breath | Off | Enable `use_restoring_breath` to trigger in battle at or below `restoring_breath_max_hpp` (50% Dragoon HP). The wyvern chooses the recipient. |
+| Steady Wing | On in battle | Set `use_steady_wing` to `false` to skip it. |
+| Spirit Link | Off | Enable `use_spirit_link` to spend HP in idle or battle when wyvern HP is at or below `max_pet_hpp` (50%) and Dragoon HP is at or above `min_player_hpp` (90%). |
+| Deep Breathing | Off | Enable `use_deep_breathing` to enhance the next breath whenever ready in battle. It is not reserved for healing. |
+
 ## The Basics
 
 ### Library imports versus in-place actions

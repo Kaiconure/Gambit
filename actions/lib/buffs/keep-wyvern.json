@@ -1,0 +1,58 @@
+{
+  "vars": {
+    "^keep_wyvern": {
+      "disabled": false,
+      "use_steady_wing": true,
+      "use_spirit_link": false,
+      "max_pet_hpp": 50,
+      "min_player_hpp": 90,
+      "use_restoring_breath": false,
+      "restoring_breath_max_hpp": 50,
+      "use_deep_breathing": false
+    }
+  },
+  "precondition": [
+    "not vars.keep_wyvern.disabled and me.main_job == 'DRG' and isBattleZone()"
+  ],
+  "actions": [
+    {
+      "when": ["not pet and canUseAbility('Call Wyvern')"],
+      "commands": ["useAbility(me)"],
+      "frequency": 5
+    },
+    {
+      "when": [
+        "vars.keep_wyvern.use_restoring_breath and actionType == 'battle'",
+        "pet and pet.hpp > 0 and me.hpp <= vars.keep_wyvern.restoring_breath_max_hpp",
+        "canUseAbility('Restoring Breath')"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequency": 5
+    },
+    {
+      "when": [
+        "vars.keep_wyvern.use_steady_wing and actionType == 'battle'",
+        "pet and pet.hpp > 0 and canUseAbility('Steady Wing')"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequency": 5
+    },
+    {
+      "when": [
+        "vars.keep_wyvern.use_spirit_link and pet and pet.hpp > 0",
+        "pet.hpp <= vars.keep_wyvern.max_pet_hpp and me.hpp >= vars.keep_wyvern.min_player_hpp",
+        "canUseAbility('Spirit Link')"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequency": 5
+    },
+    {
+      "when": [
+        "vars.keep_wyvern.use_deep_breathing and actionType == 'battle'",
+        "pet and pet.hpp > 0 and canUseAbility('Deep Breathing')"
+      ],
+      "commands": ["useAbility(me)"],
+      "frequency": 5
+    }
+  ]
+}

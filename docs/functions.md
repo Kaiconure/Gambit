@@ -1024,13 +1024,131 @@ In plain English, this says:
 
 `align(target, angle, distance, duration, noFace, tolerance)` supports exact angles and flexible positioning. Optional positional tolerance is in yalms; `aligned` and `aligning` accept it as their fourth argument. Frontline engagement uses `vars.frontline_engagement.tolerance`, defaulting to 0.5, for its alignment check and movement completion. Other callers retain their existing defaults. The same angle values work with `vars.frontline_engagement.angle`.
 
+### AoE coverage
+
+Use `cover_front` for a rectangle or cone extending from the player toward the
+battle target. Use `cover_radial` for a circle centered on the player. Distances
+are in yalms. The following example shows the stock defaults
+when you select frontal coverage.
+
+```json
+{
+  "vars": {
+    "frontline_engagement": {
+      "angle": "cover_front",
+      "angle_period": 2,
+      "coverage": {
+        "range": 10,
+        "width": 3,
+        "min_mobs": 2,
+        "min_gain": 1,
+        "refresh_period": 3,
+        "aggro_only": true,
+        "avoid_sleeping": true,
+        "fallback": "aside"
+      }
+    }
+  }
+}
+```
+
+The search scores the current bearing and 10-degree steps around the target
+at the usual model-adjusted melee distance. It counts mob centers, including
+the battle target. Frontal coverage defaults to a rectangle with full width
+`width`. For a cone, set `coverage.shape` to `"cone"`. The nested
+`coverage.angle` is the full opening in degrees (default 45, maximum 180).
+For example, the cleave DRG setup models Sonic Thrust with 22.5° on either
+side of the line to the target. Both cones and circles use `range` as the
+maximum distance from the player and ignore `width`. Radial coverage ignores
+`shape` and `angle`.
+
+By default, positions hitting sleeping adds, enemies without evidence of
+party aggro, or enemies with an outside claim are rejected. Set `aggro_only`
+to `false` to include unclaimed passive enemies, or `avoid_sleeping` to `false` to
+include sleeping adds. These settings are estimates based on visible enemies
+and tracked effects. They cannot guarantee that an AoE will avoid a new add.
+
+If no eligible position reaches `min_mobs`, the ordinary `fallback` angle
+applies. By default a tie favors staying put, then the shortest move.
+For `cover_front`, set `coverage.min_angle_gain` to favor more centered
+positions at equal hit counts. For example, `5` requires at least a 5°
+reduction in the average angle of secondary targets from the attack
+centerline before leaving an equally productive position. Equally centered
+positions still favor the shortest move. Omit this setting to disable it.
+Use `frontline_engagement.distance_offset` to adjust the planned melee
+distance in yalms before model padding.
+
+To search multiple distances, add `"distance": {"min": 0.5, "max": 3.5, "step": 0.5}`
+inside `coverage`. These are base distances in yalms, before model padding.
+The target's configured minimum still applies. Both endpoints are included,
+and the planner limits the search to 32 intervals per refresh. All distances
+share one mob snapshot. The planner can keep the current position between
+steps if it already provides good coverage.
+
+At equal hit counts, the planner compares the best bearing at each distance.
+Within `min_angle_gain` of the best centering, it favors the shortest move,
+then the closer distance. Following and alignment use the selected distance.
+The ordinary melee distance including `distance_offset` applies when the range
+is omitted or no position reaches `min_mobs`. Weapon skill readiness always
+checks the player's actual position.
+
+`min_gain` specifies the additional hits needed to leave a safe bearing.
+Coverage takes precedence over `distribute`. The chosen direction stays
+fixed when the enemy turns. A target switch refreshes the search immediately.
+Other angles perform no coverage scans.
+
+`refresh_period` controls how often the search runs, in seconds. The separate
+`angle_period` timer controls when a correction starts. For weapon skill rules,
+`frontlineCoverageReady(vars.frontline_engagement)` checks the current position
+against the cached neighbors' live positions and effects. Newly arrived enemies
+are discovered on the next scan.
+
+Set `coverage.wait_for_coverage` to a number of seconds (for example, 1.5)
+to let all-out melee defer a weapon skill when the planned position would
+reach `min_mobs` and gain at least `min_gain` additional targets (minimum one).
+During the wait, the single-target fallback is held and alignment can start
+without waiting for `angle_period`. Each check scores both positions against
+the same live neighbors. Equal coverage releases the wait immediately.
+Refreshing the plan does not restart the timer. Switching targets resets it.
+At expiry the usual safety and hit-count checks apply on the next evaluation.
+Omit the setting or use zero to disable the wait.
+
+`coverage.wait_for_minimum_coverage` overrides that timeout only when the
+current position falls short of `min_mobs`. Cleave DRG sets it to `1` with
+`wait_for_coverage` set to `0`. This holds Impulse Drive for up to one second
+if the planned position can safely reach the minimum. Sonic Thrust can fire
+as soon as two targets are covered, even if moving farther could reach more.
+If the opportunity disappears, the fallback becomes available immediately.
+Both timeouts count from the first deferral on the current target.
+
+For a temporary trace, set `coverage.diagnostics` to
+`{"player":"Ladrian","weapon_skill":"Sonic Thrust","limit":150}`.
+Gambit appends one JSON line per matching attempt to
+`.data/coverage/<player>-YYYYMMDD.jsonl` up to the limit per addon load.
+Remove the object to disable tracing. A prediction counts the primary target
+plus neighbors marked `inside`. Bearings run from target to player in radians.
+The last successful validation samples those neighbors again without a zone
+scan. It records client positions before dispatch, which can differ from
+positions at impact. Check `dispatched` and `outcome` before counting results.
+Add `"fallback_skill":"Impulse Drive"` to also log that skill and the last
+coverage check for the same target in that scheduler pass. The two skills
+share the limit. `checked=false` means no matching check was recorded.
+Otherwise `prediction.reason` distinguishes a ready position, insufficient
+hits, a protected mob, insufficient cached neighbors, or excessive range.
+When a protected mob vetoes the position, scoring stops at that neighbor.
+
+### Alignment timing and distance
+
 Set `vars.frontline_engagement.angle_period` to the number of seconds the
 character must remain outside the configured angle before repositioning.
 Returning to the angle or completing an angular correction resets the timer,
 even if the enemy turns again before the next check. The library default is
 `2` seconds. Set it to `0` for immediate corrections. Distance corrections
 and facing can continue while the angle timer runs. Unfinished moves can
-retry without waiting another full period.
+retry without waiting another full period on the same target. Switching
+targets clears the alignment action's retry delay and starts a fresh
+`angle_period` if the new target needs an angular correction. The first
+eligible check assesses the new position immediately.
 
 `executeLua(source, ...)` accepts a Lua source string or an array of Lua
 source lines. It runs them as one chunk with shared locals and returns the
