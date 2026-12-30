@@ -1025,6 +1025,55 @@ end
 -----------------------------------------------------------------------------------------
 -- 
 local function setAggroFinders(context, findMobMatching)
+    -- Count the whole engaged group, but only center sleep on an awake add.
+    -- An unclaimed enemy fighting another party is not evidence of our aggro.
+    local function lullabyCandidate(mob, btId, now)
+        return mob.id and mob.index and mob.valid_target and not mob.charmed
+            and mob.spawn_type == SPAWN_TYPE_MOB and mob.status == STATUS_ENGAGED
+            and (mob.hpp or 0) > 0 and partyInfo:canShareClaimOnMob(mob)
+            and (mob.id == btId or context.party1_by_index[mob.target_index]
+                or partyAggro.eligible(mob, partyInfo, now))
+    end
+
+    local function nearestLullabyAdd(options, btId)
+        local range, minimum = options.range, options.min_mobs
+        if type(range) ~= 'number' or range <= 0 or type(minimum) ~= 'number'
+            or minimum < 1 or minimum % 1 ~= 0 then return end
+        local limit = math.min(range, context.constants.spell_distance)^2
+        local count, nearest, now = 0, nil, os.time()
+        for _, mob in pairs(windower.ffxi.get_mob_array() or {}) do
+            if mob.distance and mob.distance <= range * range and lullabyCandidate(mob, btId, now) then
+                count = count + 1
+                if mob.id ~= btId and mob.distance <= limit
+                    and (not nearest or mob.distance < nearest.distance
+                        or (mob.distance == nearest.distance and mob.id < nearest.id))
+                    and not context.hasEffect(mob, 'Sleep', 'Lullaby') then
+                    nearest = mob
+                end
+            end
+        end
+        if count >= minimum then return nearest end
+    end
+
+    context.findLullabyTarget = function(options)
+        local nearest = nearestLullabyAdd(options, context.bt and context.bt.id)
+        context.mob = nil
+        if nearest then
+            return findMobMatching(nearest.id, context.constants.spell_distance, true)
+        end
+    end
+
+    context.castHordeLullaby = function(options)
+        local target = context.mob
+        if not target then return end
+        local function valid()
+            local current = globals.target and globals.target:mob()
+            local live = nearestLullabyAdd(options, current and current.id)
+            return live and live.id == target.id
+        end
+        return context.useSpell(target, context.spell, false, valid)
+    end
+
     local function matchingMembers(targets)
         local id = type(targets) == 'table' and targets.id or targets
         local expression
@@ -3621,8 +3670,16 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
                     return live and facing(live) and (not guard or guard())
                 end
             end
-            return sendObservedAction(actionCategories.WEAPON_SKILL,weaponSkill,targetId,context,
-                {result_timeout=3,padding=1,validate=validate,require_landed=requireLanded},false)
+            local policy = {result_timeout=3,padding=1,validate=validate,require_landed=requireLanded}
+            local options = context.vars and context.vars.frontline_engagement
+            local trace
+            if options and (options.angle=='cover_front' or options.angle=='cover_radial')
+                and options.coverage and options.coverage.diagnostics then
+                trace = require('./lib/coverage-diagnostics').begin(context,options,weaponSkill,targetId,policy,windower)
+            end
+            local success,result = sendObservedAction(actionCategories.WEAPON_SKILL,weaponSkill,targetId,context,policy,false)
+            if trace then trace(result) end
+            return success,result
         end
         return false,require('./lib/action-wait').result({outcome='failed'})
     end
@@ -4940,7 +4997,8 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         -- Use the nearest allowed position so arrival tolerance also applies at
         -- arc boundaries. A strict angular check can repeatedly reject a move
         -- that correctly stopped within its positional tolerance.
-        local angle = arrived and bearing or alignment.closest(spec, bearing)
+        local angle = arrived and bearing or (spec.world and math.deg(spec.world-(target.heading or 0)))
+            or alignment.closest(spec, bearing)
         tolerance = tonumber(tolerance) or smartMove.tolerance
         if angleOnly then
             local dx, dy = position.x - target.x, position.y - target.y
@@ -4979,7 +5037,35 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         return false
     end
 
-    local function preferredAlignment(target, angle, distance, options)
+    local function coverageMode(angle)
+        return angle == 'cover_front' or angle == 'cover_radial'
+    end
+
+    -- Following and distance-only corrections during the angle delay must use
+    -- the same base distance as the full alignment, before model padding.
+    local function frontlinePosition(target, distance, options, angle)
+        distance = targetDistance(target,distance)
+        local mode = angle
+        if mode == nil and options and options.coverage and type(options.coverage.distance)=='table' then
+            mode = options.angle
+        end
+        if not coverageMode(mode) then return distance end
+        local spec, plan = require('./lib/coverage-alignment').resolve(context,target,mode,distance,
+            options,smartMove,windower.ffxi,partyInfo,targetDistance(target,0))
+        return plan and plan.distance or distance,spec,plan
+    end
+
+    context.frontlineCoverageReady = function(options)
+        if not options or not coverageMode(options.angle) or not context.bt then return false end
+        local coverage = require('./lib/coverage-alignment')
+        local _, _, plan = frontlinePosition(context.bt,options._distance,options,options.angle)
+        return coverage.ready(plan,context,context.bt,options,windower.ffxi,partyInfo)
+    end
+
+    local function preferredAlignment(target, angle, distance, options, coverageSpec)
+        if coverageMode(angle) then
+            return coverageSpec,nil,coverageSpec,false
+        end
         local spec=alignment.parse(angle)
         local plan=options and options.distribute~=nil and require('./lib/party-alignment').plan(target,spec,distance,options) or nil
         local preferred=plan and plan.preferred or spec
@@ -5013,38 +5099,39 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     end
 
     context.aligned = function(target, angle, distance, tolerance, options)
-        distance = targetDistance(target, distance)
-        local spec, _, _, spreading = preferredAlignment(target,angle,distance,options)
+        local distance, coverageSpec = frontlinePosition(target,distance,options,angle)
+        local spec, _, _, spreading = preferredAlignment(target,angle,distance,options,coverageSpec)
         return alignmentPositionMatches(target, spec, distance,
             windower.ffxi.get_mob_by_target('me'), tolerance, options, spreading)
     end
 
     context.alignedAngle = function(target, angle, distance, tolerance, options)
-        distance = targetDistance(target, distance)
-        local spec, _, _, spreading = preferredAlignment(target, angle, distance, options)
+        local distance, coverageSpec = frontlinePosition(target,distance,options,angle)
+        local spec, _, _, spreading = preferredAlignment(target,angle,distance,options,coverageSpec)
         return alignmentPositionMatches(target, spec, distance,
             windower.ffxi.get_mob_by_target('me'), tolerance, options, spreading, true)
     end
 
     context.aligning = function(target, angle, distance, tolerance, options)
-        distance = targetDistance(target, distance)
+        local distance, coverageSpec = frontlinePosition(target,distance,options,angle)
         local job = smartMove:getJobInfo()
-        local spec, _, _, spreading = preferredAlignment(target,angle,distance,options)
+        local spec, _, _, spreading = preferredAlignment(target,angle,distance,options,coverageSpec)
         return job and job.position and alignmentPositionMatches(target, spec, distance,
             {x=job.position[1], y=job.position[2]}, tolerance, options, spreading) or false
     end
 
     context.align = function(target, angle, distance, duration, noFace, tolerance, options)
-        distance = targetDistance(target, distance)
         if not context.movementAvailable() then return nil, 'reserved' end
         if require('./lib/movement-afflictions').current(windower.ffxi) then return false,'immobilized' end
-        local preferredSpec,plan,spec,spreading = preferredAlignment(target,angle,distance,options)
+        local distance, coverageSpec = frontlinePosition(target,distance,options,angle)
+        local preferredSpec,plan,spec,spreading = preferredAlignment(target,angle,distance,options,coverageSpec)
         if alignmentPositionMatches(target,preferredSpec,distance,windower.ffxi.get_mob_by_target('me'),tolerance,options,spreading) then return true end
         if not target or not target.id then return false end
         local me = windower.ffxi.get_mob_by_target('me')
         if not me then return false end
         local cache = context.action and context.action._alignment
         local key = tostring(angle) .. ':' .. tostring(distance) .. ':' .. tostring(options and options.radius_multiplier) .. ':' .. (plan and plan.key or '')
+        if coverageMode(angle) then key = key .. ':' .. tostring(spec.world or spec.exact or 'fallback') end
         if spreading then key = key .. ':spread' end
         if not cache or cache.target ~= target.id or not plan and cache.scope ~= context.battleScope or cache.key ~= key then
             cache = {target=target.id, scope=context.battleScope, key=key}
@@ -5056,12 +5143,16 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
         cache.pending = nil
         cache.preferred = candidates[1]
         local deadline = os.clock() + math.max(tonumber(duration) or (spec.exact and 3 or 6), 1)
+        if spec.world and context._coverageMoveDeadline then
+            deadline = math.min(deadline,context._coverageMoveDeadline)
+        end
         for i, candidate in ipairs(candidates) do
             local remaining = deadline - os.clock()
             if remaining <= 0 then break end
             local current = windower.ffxi.get_mob_by_id(target.id)
             if not current or not current.valid_target or current.hpp <= 0 then return false end
-            local position = smartMove:findMobOffset(current, candidate * math.pi / 180, distance, options)
+            local offset = spec.world and spec.world-(current.heading or 0) or math.rad(candidate)
+            local position = smartMove:findMobOffset(current, offset, distance, options)
             local startX, startY, startHeading = current.x, current.y, current.heading
             local startMe = windower.ffxi.get_mob_by_target('me')
             local startGap = startMe and math.sqrt((startMe.x-position[1])^2 + (startMe.y-position[2])^2)
@@ -5499,7 +5590,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
     --------------------------------------------------------------------------------------
     -- 
     context.followDistance = function(target, distance, options)
-        return smartMove:followDistance(target, targetDistance(target, distance), options)
+        return smartMove:followDistance(target, frontlinePosition(target,distance,options), options)
     end
 
     context.follow = function (target, distance, options)
@@ -5524,7 +5615,7 @@ local function makeActionContext(actionType, time, target, mobEngagedTime, battl
             distance = require('./lib/follow-distance').get(settings)
         end
 
-        distance = targetDistance(target, distance)
+        distance = frontlinePosition(target,distance,options)
 
         local effectiveMultiplier=options and options._radius_multiplier
         if type(effectiveMultiplier)~='number' then effectiveMultiplier=options and options.radius_multiplier end

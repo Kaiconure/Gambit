@@ -2,6 +2,11 @@
   "vars": {
     "^bardic": {
       "panel_tracking": "bard_songs",
+      "horde_lullaby": {
+        "enabled": false,
+        "min_mobs": 2,
+        "range": 15
+      },
       "songs": ["best:March", "best:Minuet"],
       "max_songs": 2,
       "party_songs": [
@@ -66,6 +71,17 @@
   ],
   "actions": [
     {
+      "when": [
+        "vars.bardic.horde_lullaby.enabled",
+        "not execute(vars.bardic.pianissimo_reserved)",
+        "canUseSpell('ready:HordeLullaby')",
+        "findLullabyTarget(vars.bardic.horde_lullaby)"
+      ],
+      "commands": ["castHordeLullaby(vars.bardic.horde_lullaby)"],
+      "frequency": 3,
+      "miss_frequency": 0.5
+    },
+    {
       "import": "debuffs/use-dispel",
       "precondition": ["not execute(vars.bardic.pianissimo_reserved)"]
     },
@@ -106,6 +122,8 @@
         "canUseSpell(enemy_songs[indices['enemy_song_' .. #enemy_songs]]) and not hasEffectOf(bt, spell)"
       ],
       "commands": ["useSpell(bt)"],
+      "scope": "target",
+      "scoped_enumerators": true,
       "frequency": 5
     }
   ]

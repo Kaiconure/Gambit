@@ -8,7 +8,7 @@ options.angle_period=10
 options.angle='aside'
 local target={id=42,x=0,y=0,heading=0}
 local me={x=2,y=0}
-local env={bt=target,scopes={battle=1},vars={frontline_engagement=options}}
+local env={bt=target,scopes={battle=1,target=1},vars={frontline_engagement=options}}
 env.canAlign=function()return true end
 env.alignedAngle=function(mob,angle)
     return alignment.contains(alignment.parse(angle),alignment.bearing(mob,me))
@@ -19,11 +19,15 @@ env.setVar=function(path,value)
 end
 env.executeLua=function(code)return factory.executeLua(code,env)end
 env.execute=function(code)return factory.execute(code,env)end
-local check,move
+local check,move,distanceCheck
 for _,rule in ipairs(doc.actions) do
     if type(rule.when)=='table' then
         for _,condition in ipairs(rule.when) do
-            if condition:find('reposition_angle',1,true) then check=condition;move=rule.commands end
+            if condition:find('not frontline_angle_waiting',1,true) then distanceCheck=condition end
+            if condition:find('reposition_angle',1,true) then
+                assert(rule.scope=='target', 'A previous target must not delay alignment retries')
+                check=condition;move=rule.commands
+            end
         end
     end
 end
@@ -58,4 +62,38 @@ env.alignedAngle=function()return false end
 assert(not tick(23) and options.angle_misalignment)
 env.canAlign=function()return false end
 assert(not tick(34) and not env.frontline_angle_waiting and not options.angle_misalignment)
+env.canAlign=function()return true end
+assert(not tick(35))
+target.id=43
+env.scopes.target=2
+assert(not tick(44) and options.angle_misalignment.since==44)
+-- Switch away and back while another action takes priority.
+env.scopes.target=4
+assert(not tick(54) and options.angle_misalignment.since==54)
+assert(not tick(63.9) and tick(64)=='aside')
+-- A radius selected for the far side of a mob should not send us farther
+-- away on this side while the angular correction is still pending.
+options.angle='cover_front'
+options.angle_period=2
+options.coverage.distance={min=0.5,max=3.5,step=0.5}
+target.center_distance=1.44
+env.followDistance=function()return 3.4 end
+assert(not tick(65) and env.frontline_angle_waiting)
+assert(not env.execute(distanceCheck))
+env.frontline_coverage_waiting=true
+assert(tick(65.1)=='cover_front' and not env.frontline_angle_waiting)
+env.canAlign=function()return false end
+assert(not tick(65.2))
+env.canAlign=function()return true end
+env.frontline_coverage_waiting=false
+assert(not tick(66) and env.frontline_angle_waiting)
+target.center_distance=4.2
+assert(env.execute(distanceCheck))
+target.center_distance=1.44
+assert(tick(68)=='cover_front' and env.execute(distanceCheck))
+options.angle='cover_radial'
+assert(not tick(68) and not env.execute(distanceCheck))
+options.coverage.distance=nil
+assert(env.execute(distanceCheck))
+print('PASS: adaptive coverage waits to retreat while preserving inward and fixed-distance moves')
 print('PASS: angular corrections reset immediately, preserving distance moves and unfinished retries')

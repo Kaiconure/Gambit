@@ -62,7 +62,45 @@ already active can be spent on an eligible recipient before area singing resumes
 After the area songs are restored, the Bard checks the explicit profiles and
 then fills missing area songs on unassigned members if catch-up is enabled.
 
+## Optional Horde Lullaby
+
+Horde Lullaby is off by default. To enable it, merge this block into the
+BRD configuration for the namespace where you want crowd control.
+
+```json
+{
+  "vars": {
+    "bardic": {
+      "horde_lullaby": {
+        "enabled": true,
+        "min_mobs": 2,
+        "range": 15
+      }
+    }
+  }
+}
+```
+
+The Bard checks for at least `min_mobs` engaged enemies within `range` yalms
+of the Bard. This includes the current battle target and sleeping enemies
+that remain engaged. Unclaimed adds need evidence of party aggro, such as
+targeting a party member or a tracked attack.
+
+The Bard casts Horde Lullaby II if ready, otherwise Horde Lullaby I, on the
+nearest awake add within both the configured radius and spell range. The
+current battle target is excluded as a direct target but can still be inside
+the area of effect. With no battle target, any eligible enemy can be selected.
+
+This check runs before other Bard actions wherever the role is imported,
+including idle and battle. It respects pending Pianissimo casts and leaves
+the ordinary enemy song rotation unchanged.
+
 ## Enemy songs and Magic Finale
+
+Enemy songs start from the first resolved `enemy_songs` entry on each new
+battle target, even when you stay engaged. Put `best:LightningThrenody` first
+to try it before Elegy and Requiem. The rotation advances on subsequent checks
+against the same enemy. Party songs and Pianissimo keep their own rotations.
 
 This example adds Carnage Elegy and Foe Requiem VII to the Bard's enemy songs.
 

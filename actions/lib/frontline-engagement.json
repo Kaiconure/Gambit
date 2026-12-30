@@ -8,6 +8,16 @@
       "distribute": false,
       "angle": null,
       "angle_period": 2,
+      "coverage": {
+        "range": 10,
+        "width": 3,
+        "min_mobs": 2,
+        "min_gain": 1,
+        "refresh_period": 3,
+        "aggro_only": true,
+        "avoid_sleeping": true,
+        "fallback": "aside"
+      },
       "reposition_angle": [
         "local options = vars.frontline_engagement",
         "local angle = options.angle",
@@ -17,12 +27,12 @@
         "    if pending then setVar('frontline_engagement.angle_misalignment', nil) end",
         "    return",
         "end",
-        "if angle == nil or period <= 0 or alignedAngle(bt, angle, options._distance, options.tolerance, options) then",
+        "if frontline_coverage_waiting or angle == nil or period <= 0 or alignedAngle(bt, angle, options._distance, options.tolerance, options) then",
         "    if pending then setVar('frontline_engagement.angle_misalignment', nil) end",
         "    return angle",
         "end",
-        "if not pending or pending.battle ~= scopes.battle or pending.target ~= bt.id or pending.angle ~= angle then",
-        "    pending = {battle=scopes.battle, target=bt.id, angle=angle, since=time}",
+        "if not pending or pending.scope ~= scopes.target or pending.target ~= bt.id or pending.angle ~= angle then",
+        "    pending = {scope=scopes.target, target=bt.id, angle=angle, since=time}",
         "    setVar('frontline_engagement.angle_misalignment', pending)",
         "end",
         "if time - pending.since >= period then return angle end",
@@ -191,6 +201,7 @@
         "state_time >= (vars.frontline_engagement.initial_delay or 2)",
         "bt",
         "execute([[frontline_angle, frontline_angle_waiting = executeLua(vars.frontline_engagement.reposition_angle); return true]])",
+        "not frontline_angle_waiting or (vars.frontline_engagement.angle ~= 'cover_front' and vars.frontline_engagement.angle ~= 'cover_radial') or not (vars.frontline_engagement.coverage and vars.frontline_engagement.coverage.distance) or (bt.center_distance or bt.distance) > followDistance(bt, vars.frontline_engagement._distance, vars.frontline_engagement)",
         "(bt.center_distance or bt.distance) <= followDistance(bt, vars.frontline_engagement._distance, vars.frontline_engagement) + 2",
         "not aligned(bt, frontline_angle, vars.frontline_engagement._distance, vars.frontline_engagement.tolerance, vars.frontline_engagement)"
       ],
@@ -198,11 +209,12 @@
         "alignWithRetry(bt, frontline_angle, vars.frontline_engagement._distance, vars.frontline_engagement, false) and not frontline_angle_waiting and setVar('frontline_engagement.arrived', true) and setVar('frontline_engagement.angle_misalignment', nil)"
       ],
       "comment": [
-        "Angle supports an exact number, frontside/backside/left/right/side, or a range such as 180+/-30.",
+        "Angle supports an exact number, frontside/backside/left/right/side, cover_front, cover_radial, or a range such as 180+/-30.",
+        "While waiting to turn, approach if needed but do not back out to a radius chosen for another bearing.",
         "A value of null allows alternate directions after a movement timeout."
       ],
       "frequency": 1,
-      "scope": "battle",
+      "scope": "target",
       "delay": 0
     },
     {

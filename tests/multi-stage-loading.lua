@@ -68,7 +68,7 @@ for index,selector in ipairs(configured) do
 end
 print('PASS: real nested import loader preserves multi-stage preset and loading action order')
 
-for _,name in ipairs({'four-part-light','wind-earth-forever','tier2-forever','light','light-light','three-part-darkness','four-part-darkness'}) do
+for _,name in ipairs({'four-part-light','fragmentation-light-light','wind-earth-forever','tier2-forever','light','light-light','three-part-darkness','four-part-darkness'}) do
     local path='ws/staged/'..name
     documents[path]=readJson('settings/namespaces/_base/actions/lib/'..path..'.json')
     local layout={battle={{import=path}}}
@@ -100,8 +100,14 @@ for _,action in ipairs(layout.battle) do
     local opener=stage.stages[1].open_for
     assert(preconditions.collect(action)[1].expression==(opener=='Fusion' and 'not vars.ep' or 'vars.ep'))
     local prefs=table.concat(stage.preferred_weapon_skills,',')
-    local preset=private.multi_stage_settings.default
-    if opener=='Gravitation' then
+    local preset=private.multi_stage_settings and private.multi_stage_settings.default
+    if opener=='Fragmentation' then
+        assert(not stage.settings_name and not stage.participant_shuffle and not stage.stage_participants)
+        assert(table.concat(stage.participants,',')=='melee,fighter,*')
+        assert(not prefs:find('Goten') and not stage.stages[1].include_self and not stage.stages[1].allow_restart)
+        assert(#stage.stages==3 and stage.stages[2].continue_from=='Fragmentation' and stage.stages[2].continue_to=='Light I')
+        assert(stage.stages[3].continue_from=='Light I' and stage.stages[3].continue_to=='Light II')
+    elseif opener=='Gravitation' then
         assert(stage.stages[1].allow_restart and stage.preferred_weapon_skills[1]=='Tachi: Jinpu')
         assert(preset.stage_participants['1'][1]=='WAR' and preset.stage_participants['5'][1]=='THF')
     elseif opener=='Detonation' then
@@ -118,8 +124,8 @@ for _,action in ipairs(layout.battle) do
     end
     seen[opener]=action._variableScope
 end
-local continuous=seen.Gravitation or seen.Detonation
-assert(seen.Fusion and continuous and seen.Fusion~=continuous)
+local ep=seen.Fragmentation or seen.Gravitation or seen.Detonation
+assert(seen.Fusion and ep and seen.Fusion~=ep)
 for _,action in ipairs(layout.loading) do
     if action.name=='multi-stage-compile' then
         local opener=get(action).multi_stage.stages[1].open_for

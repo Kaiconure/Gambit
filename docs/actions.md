@@ -54,6 +54,20 @@ Both flags default to `false`. For each element, Gambit uses Tier II if learned
 and Tier I otherwise. Set `"allow_tier_down": true` to also permit Tier I when
 a learned Tier II is unavailable, such as during recast.
 
+### Dragoon wyvern maintenance
+
+Import `{"import": "gambit:buffs/keep-wyvern"}` in idle and battle actions.
+The import runs for main-job DRG in pet-friendly zones. Set
+`vars.keep_wyvern.disabled` to `true` to suspend all maintenance.
+
+| Ability in priority order | Stock behavior | Setting in `vars.keep_wyvern` |
+| --- | --- | --- |
+| Call Wyvern | Summon when no pet is present | Enabled with the import |
+| Restoring Breath | Off | Enable `use_restoring_breath` to trigger in battle at or below `restoring_breath_max_hpp` (50% Dragoon HP). The wyvern chooses the recipient. |
+| Steady Wing | On in battle | Set `use_steady_wing` to `false` to skip it. |
+| Spirit Link | Off | Enable `use_spirit_link` to spend HP in idle or battle when wyvern HP is at or below `max_pet_hpp` (50%) and Dragoon HP is at or above `min_player_hpp` (90%). |
+| Deep Breathing | Off | Enable `use_deep_breathing` to enhance the next breath whenever ready in battle. It is not reserved for healing. |
+
 ## The Basics
 
 ### Library imports versus in-place actions
@@ -275,7 +289,8 @@ branch can also use an object with `command_lua` and/or `commands`.
 
 - **import** - *Optional* This allows you to pull in externally defined actions. Those actions will be inserted in place of the importing action. An **import** directive causes all other action properties to be ignored, with the exception of **disable** (which will cause the import to be skipped).
 
-- **scope** - *Optional* This allows you to control how the `frequency` value is evaluated. By default, the global scope is used and frequency is applied literally. However, if you specify a scope if `battle`, then frequency tracking is cleared once you become disengaged. For example, if you specify a frequency of 30 without a scope, the action will have no chance of executing until 30 seconds has elapsed; however, with a scope of `battle` the action *could* execute sooner if you acquire a new target. A scope of `battle` with a frequency of `infinite` allows you to specify once-per-battle actions.
+- **scope** (optional) controls when frequency and miss timers reset. By default they run globally. Use `zone` for zone changes, `battle` for action mode transitions, or `target` for both battle transitions and changes to the current battle target (`bt.id`). Switching A → B → A while engaged starts a fresh target scope each time. Refreshing the same enemy or moving the cursor leaves it intact.
+- **scoped_enumerators** (optional) resets an action's iterators on a `zone`, `battle`, or `target` scope change when set to `true`. Otherwise the rotation continues from its previous position.
 
 - **scope_variable** - Required with `"scope": "variable"`. A variable path or a
   non-empty array of paths, using `getVar` path syntax (optional `vars.` prefix).

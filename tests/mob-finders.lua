@@ -239,3 +239,81 @@ tracker.reset()
 assert(context.findMobTargeting('mages')==nil and context.mob==nil and context.member==nil)
 assert(context.findMemberTargetedBy(100)==nil)
 print('PASS: attack target finders, selectors and IDs, context resets, distance, retained observations and claim checks')
+
+-- Exercise the actual opt-in BRD action, including family choice and the
+-- pre-dispatch check after a potential equipment swap.
+local function role(name)
+    local file=assert(io.open('actions/lib/roles/'..name..'.json'))
+    local doc=require('./lib/jsonlua').parse(file:read('*a'))
+    file:close()
+    return doc
+end
+local bard=role('bardic')
+local rule=bard.actions[1]
+local vars=bard.vars['^bardic']
+vars.pianissimo_reserved=role('bardic-pianissimo').vars['^bardic'].pianissimo_reserved
+local config=vars.horde_lullaby
+local choice=require('./lib/spell-choice')
+local ready={['Horde Lullaby II']=true,['Horde Lullaby']=true}
+local asleep, reserved, scans, validate={},false,0,nil
+context.vars={bardic=vars}
+context.constants={spell_distance=20}
+context.party1_by_index={[9]=context.p0}
+context.unixTime=os.time
+context.hasEffect=function(mob)
+    if mob=='Pianissimo' then return reserved end
+    return asleep[mob.id]
+end
+context.execute=function(expr) return env.executionFactory.execute(expr,context) end
+context.canUseSpell=function(name)
+    context.spell=choice.select(name,function(s)return {name=s} end,function(s)return ready[s.name],0 end)
+    return context.spell
+end
+context.useSpell=function(target,spell,_,check)
+    validate=check
+    assert(target.id~=context.bt.id and check())
+    return spell.name
+end
+env.globals={target={mob=function()return context.bt end}}
+local function enemy(id,distance,claim)
+    return {id=id,index=id,distance=distance^2,claim_id=claim,valid_target=true,spawn_type=16,hpp=100,status=1}
+end
+local enemies={enemy(100,1,10),enemy(101,15,10),enemy(102,6,0),enemy(103,2,999),enemy(104,3,0)}
+enemies[3].target_index=9
+env.windower.ffxi.get_mob_array=function() scans=scans+1;return enemies end
+env.windower.ffxi.get_mob_by_id=function(id)
+    for _,mob in ipairs(enemies) do if mob.id==id then return require('./lib/variable-values').copy(mob) end end
+end
+local function cast()
+    for _,expr in ipairs(rule.when) do
+        if not env.executionFactory.execute(expr,context) then return end
+    end
+    return env.executionFactory.execute(rule.commands[1],context)
+end
+assert(not cast() and scans==0)
+config.enabled=true
+reserved=true
+assert(not cast() and scans==0)
+reserved=false
+config.min_mobs=4
+assert(not cast())
+config.min_mobs=3
+assert(cast()=='Horde Lullaby II' and context.mob.id==102 and context.mob.distance==6)
+context.bt={id=102}
+assert(not validate())
+context.bt={id=100}
+enemies[2].distance=16^2
+assert(not validate() and not cast())
+enemies[2].distance=15^2
+ready['Horde Lullaby II']=false
+asleep[102]=true
+assert(cast()=='Horde Lullaby' and context.mob.id==101)
+asleep[101]=true
+assert(not cast())
+asleep={}
+config.min_mobs=2
+enemies[3].charmed=true
+assert(cast()=='Horde Lullaby' and context.mob.id==101)
+enemies[2].status=0
+assert(not cast())
+print('PASS: optional Horde Lullaby, aggro threshold, nearest awake add, tier fallback and target revalidation')
